@@ -4260,7 +4260,9 @@ body.density-compact .filament-card-body {
   .nav-item { padding: 0 10px; }
 }
 @media (max-width: 1200px) {
-  .nav-item-left span { display: none; }
+  .sidebar-nav { margin-left: 6px; }
+  .nav-item { padding: 0 9px; font-size: 12.5px; gap: 6px; }
+  .nav-item-left { gap: 6px; }
   .queue-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .queue-card.st-queued, .queue-card.st-printing, .queue-card.st-ready, .queue-card.st-done { grid-column: auto; }
   .metrics-row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -4269,9 +4271,28 @@ body.density-compact .filament-card-body {
   .editor-split { grid-template-columns: 1fr; }
 }
 @media (max-width: 880px) {
-  .sidebar, body.sidebar-collapsed .sidebar { height: auto; flex-wrap: wrap; padding: 8px 12px; position: static; }
-  .sidebar-nav { order: 5; width: 100%; margin-left: 0; height: 44px; overflow-x: auto; }
-  .command-bar { top: 0; padding: 9px 14px; }
+  .sidebar, body.sidebar-collapsed .sidebar {
+    position: sticky;
+    top: 0;
+    z-index: 60;
+    height: auto;
+    flex-wrap: wrap;
+    padding: 8px 12px 0;
+    row-gap: 6px;
+  }
+  .sidebar-nav {
+    order: 5;
+    width: calc(100% + 24px);
+    margin: 0 -12px;
+    padding: 0 8px;
+    height: 44px;
+    overflow-x: auto;
+    border-top: 1px solid var(--frame-line);
+    scrollbar-width: none;
+  }
+  .sidebar-nav::-webkit-scrollbar { display: none; }
+  .sidebar-nav .nav-item { flex-shrink: 0; padding: 0 11px; }
+  .command-bar { position: static; top: auto; padding: 9px 14px; }
   .parts-grid, .filaments-grid { grid-template-columns: 1fr; }
   .part-card { grid-template-columns: 120px minmax(0, 1fr); }
   .card-overlay-top, .card-bottom-pills { width: 100px; }
@@ -4492,7 +4513,7 @@ body.density-compact .card-overlay-top .id-pill { font-size: 11px; padding: 2px 
   .editor-camera-bar { display: flex; }
 }
 
-/* v5.1.0 — Smooth fade-in for decoded cover & preview photos */
+/* v5.1.1 — Smooth fade-in for decoded cover & preview photos */
 @keyframes pvImgFadeIn {
   from { opacity: 0; }
   to { opacity: 1; }
@@ -4512,7 +4533,7 @@ body.density-compact .card-overlay-top .id-pill { font-size: 11px; padding: 2px 
   }
 }
 
-/* v5.1.0: Catalog chunked pagination & device storage quota indicator */
+/* v5.1.1: Catalog chunked pagination & device storage quota indicator */
 .catalog-load-more {
   display: flex;
   justify-content: center;
@@ -4530,7 +4551,7 @@ body.density-compact .card-overlay-top .id-pill { font-size: 11px; padding: 2px 
 }
 
 /* ==========================================================================
-   v5.1.0 — UX / UI / Ergonomia: Card Pulite, Settings a Tab, Editor Rapido,
+   v5.1.1 — UX / UI / Ergonomia: Card Pulite, Settings a Tab, Editor Rapido,
    Onboarding, Skeleton Loader & Lock-Screen Adattiva al Tema
    ========================================================================== */
 
@@ -4809,7 +4830,7 @@ body.density-compact .card-overlay-top .id-pill { font-size: 11px; padding: 2px 
 }
 
 /* ==========================================================================
-   v5.1.0 — VISUAL POLISH 10/10
+   v5.1.1 — VISUAL POLISH 10/10
    Motion, Kanban Drag-and-Drop, Bobine Radiali, Micro-feedback,
    Header Pulito, Logo Studio, Stati Vuoti Vettoriali & Assi XYZ 3D
    ========================================================================== */
@@ -4978,7 +4999,7 @@ svg.ico { stroke-width: var(--ico-stroke); }
 }
 
 /* ==========================================================================
-   v5.1.0 — FLUID MOTION ENGINE (60/120fps GPU-Composited Choreography)
+   v5.1.1 — FLUID MOTION ENGINE (60/120fps GPU-Composited Choreography)
    ========================================================================== */
 
 /* 1) Tactile Press & Micro-Elevation on Interactive Controls */
@@ -5076,9 +5097,9 @@ svg.ico { stroke-width: var(--ico-stroke); }
   animation-delay: calc(var(--stagger-i, 0) * 20ms);
 }
 
-/* 5) Sliding Spring Tab Ink Indicator (#main-nav-tabs & #settings-tabs) */
-#main-nav-tabs,
-#settings-tabs {
+/* 5) Sliding Spring Tab Ink Indicator (.sidebar-nav & .settings-tabs — class specificity!) */
+.sidebar-nav,
+.settings-tabs {
   position: relative;
 }
 .pv-tab-ink {
@@ -5096,7 +5117,7 @@ svg.ico { stroke-width: var(--ico-stroke); }
     opacity 0.16s ease;
   will-change: transform, width;
 }
-#settings-tabs .pv-tab-ink {
+.settings-tabs .pv-tab-ink {
   height: 2px;
   bottom: -1px;
   background: var(--primary);
@@ -5104,14 +5125,14 @@ svg.ico { stroke-width: var(--ico-stroke); }
 .pv-tab-ink.is-ready {
   opacity: 1;
 }
-#main-nav-tabs:has(> .pv-tab-ink.is-ready) .nav-item.active {
+.sidebar-nav:has(> .pv-tab-ink.is-ready) .nav-item.active {
   box-shadow: none;
 }
-#settings-tabs:has(> .pv-tab-ink.is-ready) .settings-tab-btn.active {
+.settings-tabs:has(> .pv-tab-ink.is-ready) .settings-tab-btn.active {
   border-bottom-color: transparent;
 }
 @media (max-width: 1180px) {
-  body.is-pwa #main-nav-tabs > .pv-tab-ink { display: none !important; }
+  body.is-pwa .sidebar-nav > .pv-tab-ink { display: none !important; }
 }
 
 /* 6) Choreographed Overlay Entry & Progressive Smooth Exit (allow-discrete) */

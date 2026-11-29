@@ -1338,6 +1338,11 @@
   // ---------- Sliding Tab Ink Indicator ----------
   function syncSlidingTabInk(containerEl, activeSelector) {
     if (!containerEl || containerEl.offsetParent === null) return;
+    if (containerEl.id === 'main-nav-tabs' && document.body.classList.contains('is-pwa') && window.innerWidth <= 1180) {
+      const oldInk = containerEl.querySelector(':scope > .pv-tab-ink');
+      if (oldInk) oldInk.remove();
+      return;
+    }
     const activeEl = containerEl.querySelector(activeSelector);
     if (!activeEl) return;
     let ink = containerEl.querySelector(':scope > .pv-tab-ink');
@@ -8829,7 +8834,7 @@
       };
       const manifest = {
         app: 'PartVault',
-        version: '5.1.0',
+        version: '5.1.1',
         format: 'zip-v1',
         exportedAt: new Date().toISOString(),
         studioPrefs,
@@ -10193,7 +10198,7 @@
 
     $('btn-copy-apps-script').addEventListener('click', async () => {
       await navigator.clipboard.writeText(DriveSync.APPS_SCRIPT_TEMPLATE);
-      showToast('Script v5.1.0 copiato! Incollalo su script.google.com.', 'success');
+      showToast('Script v5.1.1 copiato! Incollalo su script.google.com.', 'success');
     });
 
     const onAutoSyncSettingChange = async () => {
