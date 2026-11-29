@@ -1,17 +1,31 @@
-// PartVault mobile — service worker: l'app si apre anche senza rete.
-// Per pubblicare un aggiornamento basta cambiare VERSION.
-const VERSION = 'pv-studio-4.3.5';
+// PartVault Studio PWA — service worker v4.3.6
+// Per pubblicare un aggiornamento incrementa VERSION.
+// L'installazione scarica i file scavalcando la cache HTTP del browser (GitHub Pages
+// la tiene 10 minuti): senza { cache: 'reload' } la nuova versione partiva con file vecchi.
+const VERSION = 'pv-studio-4.3.6-app1';
 const ASSETS = [
   './',
-  './app.js',
-  './combobox.js',
+  './index.html',
+  './manifest.webmanifest',
+  './styles.css',
+  './pwa.css',
+  './platform.js',
   './db.js',
+  './combobox.js',
+  './parser3mf.js',
+  './viewer3d.js',
+  './qrcode.js',
   './drive_sync.js',
-  './fonts/FiraSans-Bold.woff',
+  './sheets_sync.js',
+  './spoolmandb.js',
+  './team_config.js',
+  './app.js',
+  './pwa.js',
   './fonts/FiraSans-Light.woff',
-  './fonts/FiraSans-Medium.woff',
   './fonts/FiraSans-Regular.woff',
+  './fonts/FiraSans-Medium.woff',
   './fonts/FiraSans-SemiBold.woff',
+  './fonts/FiraSans-Bold.woff',
   './icons/apple-touch-icon.png',
   './icons/favicon-32.png',
   './icons/icon-192.png',
@@ -19,23 +33,15 @@ const ASSETS = [
   './icons/icon-maskable-512.png',
   './icons/icon128.png',
   './icons/icon16.png',
-  './icons/icon48.png',
-  './index.html',
-  './manifest.webmanifest',
-  './parser3mf.js',
-  './platform.js',
-  './pwa.css',
-  './pwa.js',
-  './qrcode.js',
-  './sheets_sync.js',
-  './spoolmandb.js',
-  './styles.css',
-  './team_config.js',
-  './viewer3d.js'
+  './icons/icon48.png'
 ];
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(VERSION).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting()));
+  event.waitUntil(
+    caches.open(VERSION)
+      .then((c) => c.addAll(ASSETS.map((u) => new Request(u, { cache: 'reload' }))))
+      .then(() => self.skipWaiting())
+  );
 });
 
 self.addEventListener('activate', (event) => {
@@ -46,8 +52,8 @@ self.addEventListener('activate', (event) => {
   );
 });
 
-// Solo i file dell'app (stessa origine) passano dalla cache.
-// Le chiamate a Google Apps Script e SpoolmanDB vanno sempre in rete.
+// Solo i file statici dell'app (stessa origine) passano dalla cache.
+// Tutte le chiamate esterne (Google Apps Script, Drive, SpoolmanDB) vanno sempre in rete.
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
@@ -58,8 +64,10 @@ self.addEventListener('fetch', (event) => {
   event.respondWith((async () => {
     const cache = await caches.open(VERSION);
     const cached = await cache.match(isPage ? './index.html' : req, { ignoreSearch: isPage });
-    const network = fetch(req).then((res) => {
-      if (res && res.ok) cache.put(isPage ? './index.html' : req, res.clone());
+    const network = fetch(req, { cache: 'no-cache' }).then((res) => {
+      if (res && res.ok) {
+        cache.put(isPage ? './index.html' : req, res.clone());
+      }
       return res;
     }).catch(() => null);
     if (cached) {

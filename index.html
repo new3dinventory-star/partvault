@@ -2,8 +2,8 @@
 <html lang="it" data-theme="dark">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <title>PartVault Studio v4.3.5</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>PartVault Studio v4.3.6</title>
   <meta name="theme-color" content="#15191E">
   <meta name="description" content="PartVault Studio: catalogo ricambi, bobine e coda di stampa dell'officina 3D, sincronizzati con Google Drive.">
   <link rel="manifest" href="manifest.webmanifest">
@@ -13,6 +13,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="PartVault">
+  <meta name="format-detection" content="telephone=no">
   <link rel="stylesheet" href="styles.css">
   <link rel="stylesheet" href="pwa.css">
 </head>
@@ -46,7 +47,7 @@
         <div class="sidebar-brand-text" style="min-width:0; flex:1;">
           <div class="brand-name" id="brand-name-display">PartVault Studio</div>
           <div class="brand-meta">
-            <span class="ver-pill">v4.3.5</span>
+            <span class="ver-pill">v4.3.6</span>
             <span id="sidebar-operator-label" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">Operatore</span>
           </div>
         </div>
@@ -718,7 +719,7 @@
 
             <div id="sync-panel-bridge">
               <div class="info-banner success">
-                <strong>Zero Google Cloud Console e Zero Drive Desktop:</strong> 1) Clicca <em>Copia Script v4.3.5 (.gs)</em> &rarr; 2) Incollalo su <strong>script.google.com</strong> (imposta <code>SECRET_KEY</code>) &rarr; 3) <em>Deployment &rarr; App Web</em> &rarr; 4) Incolla URL e chiave qui sotto.
+                <strong>Zero Google Cloud Console e Zero Drive Desktop:</strong> 1) Clicca <em>Copia Script v4.3.6 (.gs)</em> &rarr; 2) Incollalo su <strong>script.google.com</strong> (imposta <code>SECRET_KEY</code>) &rarr; 3) <em>Deployment &rarr; App Web</em> &rarr; 4) Incolla URL e chiave qui sotto.
               </div>
               <div class="form-grid">
                 <div class="form-group">
@@ -731,7 +732,7 @@
                 </div>
               </div>
               <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:11px;">
-                <button type="button" id="btn-copy-apps-script" class="btn btn-sm">Copia Script v4.3.5 (.gs)</button>
+                <button type="button" id="btn-copy-apps-script" class="btn btn-sm">Copia Script v4.3.6 (.gs)</button>
                 <button type="button" id="btn-save-sync-config" class="btn btn-sm">Salva Configurazione</button>
                 <button type="button" id="btn-test-bridge" class="btn btn-sm">Testa Connessione</button>
                 <button type="button" id="btn-run-bridge-sync" class="btn btn-sm btn-primary">Sincronizza Ora</button>
@@ -920,6 +921,7 @@
             </div>
             <div style="display:flex; gap:7px; flex-wrap:wrap; margin-top:8px;">
               <button type="button" id="btn-reset-panatta-only" class="btn btn-xs">Reset Marche (Solo Panatta [PAN])</button>
+              <button type="button" id="btn-clear-media-cache" class="btn btn-xs" title="Elimina solo foto/file già sincronizzati su Drive per liberare spazio su questo dispositivo">Svuota Cache Media</button>
               <button type="button" id="btn-wipe-all" class="btn btn-xs btn-danger">Svuota Archivio Locale</button>
             </div>
           </div>
@@ -1326,6 +1328,10 @@
                   <div>Trascina foto qui o <strong>clicca per selezionare</strong></div>
                   <div class="dropzone-hint">Rinomina auto: <code>[CODICE]_[Nome]_foto01</code></div>
                   <input id="photo-input" type="file" accept="image/*" multiple class="hidden">
+                </div>
+                <div class="editor-camera-bar">
+                  <button type="button" id="btn-editor-camera" class="btn btn-sm btn-primary" style="width:100%;">Scatta Foto con Fotocamera</button>
+                  <input id="photo-camera-input" type="file" accept="image/*" capture="environment" class="hidden">
                 </div>
                 <div id="editor-photo-list" class="photo-list"></div>
                 <div id="photo-rename-preview" class="photo-filename-strip hidden"></div>

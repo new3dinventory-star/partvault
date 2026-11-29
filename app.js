@@ -7340,6 +7340,13 @@
     const cleanAutodesk = sanitizeExternalUrl($('f-autodesk').value);
     const cleanLink3mf = sanitizeExternalUrl($('f-link3mf').value);
 
+    const parseNonNegFloat = (raw) => {
+      const s = String(raw ?? '').trim();
+      if (!s) return '';
+      const v = parseFloat(s.replace(',', '.'));
+      return Number.isFinite(v) ? Math.max(0, v) : '';
+    };
+
     const partRecord = {
       id,
       revision: state.editorRevision || 'Rev. A',
@@ -7354,19 +7361,19 @@
       status: $('f-status').value,
       autodeskUrl: cleanAutodesk,
       link3mf: cleanLink3mf,
-      weight: $('f-weight').value !== '' ? parseFloat($('f-weight').value) : '',
+      weight: parseNonNegFloat($('f-weight').value),
       dimensions: $('f-dimensions').value.trim(),
       filamentId: $('f-filament-id').value || '',
       filamentCode: (findFilamentById($('f-filament-id').value) || {}).code || '',
       printerId: $('f-printer-id').value || '',
       printerName: (findPrinterById($('f-printer-id').value) || {}).name || '',
-      cost: $('f-cost').value !== '' ? parseFloat($('f-cost').value) : '',
-      powerKwh: $('f-power-kwh').value !== '' ? parseFloat($('f-power-kwh').value) : '',
-      powerCost: $('f-power-cost').value !== '' ? parseFloat($('f-power-cost').value) : '',
-      wearCost: $('f-wear-cost').value !== '' ? parseFloat($('f-wear-cost').value) : '',
-      hardwareCost: $('f-hardware-cost').value !== '' ? parseFloat($('f-hardware-cost').value) : '',
-      laborCost: $('f-labor-cost').value !== '' ? parseFloat($('f-labor-cost').value) : '',
-      price: $('f-price').value !== '' ? parseFloat($('f-price').value) : '',
+      cost: parseNonNegFloat($('f-cost').value),
+      powerKwh: parseNonNegFloat($('f-power-kwh').value),
+      powerCost: parseNonNegFloat($('f-power-cost').value),
+      wearCost: parseNonNegFloat($('f-wear-cost').value),
+      hardwareCost: parseNonNegFloat($('f-hardware-cost').value),
+      laborCost: parseNonNegFloat($('f-labor-cost').value),
+      price: parseNonNegFloat($('f-price').value),
       stock: $('f-stock').value !== '' ? Math.max(0, parseInt($('f-stock').value, 10)) : '',
       stockMin: $('f-stock-min').value !== '' ? Math.max(0, parseInt($('f-stock-min').value, 10)) : '',
       stockLocation: $('f-stock-loc').value.trim(),
@@ -8156,7 +8163,7 @@
     }
     const payload = {
       app: 'PartVault',
-      version: '4.3.5',
+      version: '4.3.6',
       exportedAt: new Date().toISOString(),
       taxonomy: state.taxonomy,
       filaments: state.filaments,
@@ -9311,6 +9318,15 @@
     $('f-print-h').addEventListener('blur', autoPowerOnTimeBlur);
 
     bindDropzone($('photo-dropzone'), $('photo-input'), (files) => addPhotosToEditor(files));
+    $('btn-editor-camera').addEventListener('click', () => {
+      $('photo-camera-input').value = '';
+      $('photo-camera-input').click();
+    });
+    $('photo-camera-input').addEventListener('change', (e) => {
+      if (e.target.files && e.target.files.length > 0) {
+        addPhotosToEditor(Array.from(e.target.files));
+      }
+    });
     bindDropzone($('attach-dropzone'), $('attach-input'), (files) => addGenericFilesToEditor('attachment', files));
     bindDropzone($('asset-dropzone'), $('asset-input'), (files) => addGenericFilesToEditor('asset', files));
 
@@ -9408,7 +9424,7 @@
 
     $('btn-copy-apps-script').addEventListener('click', async () => {
       await navigator.clipboard.writeText(DriveSync.APPS_SCRIPT_TEMPLATE);
-      showToast('Script v4.3.5 copiato! Incollalo su script.google.com.', 'success');
+      showToast('Script v4.3.6 copiato! Incollalo su script.google.com.', 'success');
     });
 
     const onAutoSyncSettingChange = async () => {
@@ -9631,24 +9647,70 @@
       showToast('Lista marche azzerata: presente solo Panatta [PAN].', 'success');
     });
 
+    $('btn-clear-media-cache').addEventListener('click', async () => {
+      const ok = await showConfirm({
+        title: 'Svuota Cache Media Locale',
+        message: 'Eliminare da questo dispositivo solo foto, file 3D e documenti già sincronizzati su Google Drive? I file non ancora caricati su Drive, il catalogo e le impostazioni restano al sicuro.',
+        okText: 'Libera Spazio'
+      });
+      if (!ok) return;
+      const metaList = await PartDB.getAllFilesMeta();
+      const syncedIds = metaList.filter((f) => f && f.id && f.driveFileId).map((f) => f.id);
+      if (syncedIds.length === 0) {
+        showToast('Nessun file in cache già sincronizzato da rimuovere.', 'info');
+        return;
+      }
+      await PartDB.deleteFilesBatch(syncedIds);
+      for (const id of syncedIds) {
+        if (state.photoUrlCache.has(id)) {
+          try { URL.revokeObjectURL(state.photoUrlCache.get(id)); } catch { /* ignore */ }
+          state.photoUrlCache.delete(id);
+        }
+      }
+      state.filesMetaDirty = true;
+      await reloadData();
+      broadcastDataChanged('cache-clear');
+      showToast(`Cache liberata: ${syncedIds.length} file locali rimossi (restano su Google Drive).`, 'success');
+    });
+
     $('btn-wipe-all').addEventListener('click', async () => {
       const ok = await showConfirm({
         title: 'Svuota Archivio Locale',
-        message: 'Cancellare tutte le schede, foto, file e documenti salvati in locale?',
+        message: 'Cancellare schede, foto, file, filamenti, stampanti e coda salvati in locale? (I dati già su Google Drive non vengono toccati.)',
         okText: 'Svuota Tutto',
         danger: true
       });
       if (!ok) return;
       await PartDB.clearAll();
-      state.photoUrlCache.forEach((u) => URL.revokeObjectURL(u));
+      state.photoUrlCache.forEach((u) => { try { URL.revokeObjectURL(u); } catch { /* ignore */ } });
       state.photoUrlCache.clear();
       state.selectedQuoteIds.clear();
       state.pendingDriveDeletions = [];
+      state.filaments = [];
+      state.printers = createDefaultPrinters();
+      state.printQueue = [];
+      state.settings.lastRemoteModifiedTime = '';
+      state.settings.sheetsSpreadsheetId = '';
+      state.settings.sheetsLastSyncAt = null;
+      state.settings.hasPendingSync = false;
       await Platform.setStorage('pendingDriveDeletions', []);
+      await Platform.setStorage('filaments_v1', []);
+      await Platform.setStorage('printers_v1', state.printers);
+      await Platform.setStorage('printQueue_v1', []);
+      await saveSettings();
       state.filesMetaDirty = true;
       await reloadData();
       broadcastDataChanged('clear');
-      showToast('Archivio locale svuotato.', 'info');
+      showToast('Archivio locale completamente svuotato.', 'info');
+    });
+
+    // Warn before closing tab/window with unsaved Editor changes or active Drive upload
+    window.addEventListener('beforeunload', (e) => {
+      const editorOpen = !$('editor-modal').classList.contains('hidden');
+      if ((editorOpen && state.editorDirty) || state.syncInFlight) {
+        e.preventDefault();
+        e.returnValue = '';
+      }
     });
 
     // Global Keyboard Shortcuts (v3.3 Ergonomic Power Controls)

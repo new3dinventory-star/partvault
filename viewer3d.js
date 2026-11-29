@@ -256,11 +256,33 @@ const Viewer3D = (() => {
     return sh;
   }
 
+  function cleanupWebGLResources() {
+    if (!gl) return;
+    try {
+      if (posBuffer) { gl.deleteBuffer(posBuffer); posBuffer = null; }
+      if (normBuffer) { gl.deleteBuffer(normBuffer); normBuffer = null; }
+      if (wireBuffer) { gl.deleteBuffer(wireBuffer); wireBuffer = null; }
+      if (gridBuffer) { gl.deleteBuffer(gridBuffer); gridBuffer = null; }
+      if (program) { gl.deleteProgram(program); program = null; }
+    } catch { /* ignore */ }
+  }
+
   function initWebGL(canvasEl) {
+    cleanupWebGLResources();
     canvas = canvasEl;
+    canvas.style.touchAction = 'none';
     const ctxOpts = { antialias: true, alpha: true, premultipliedAlpha: false, preserveDrawingBuffer: true };
     gl = canvas.getContext('webgl', ctxOpts) || canvas.getContext('experimental-webgl', ctxOpts);
     if (!gl) throw new Error('WebGL non disponibile su questo dispositivo.');
+
+    if (!canvas._pvCtxBound) {
+      canvas._pvCtxBound = true;
+      canvas.addEventListener('webglcontextlost', (e) => {
+        e.preventDefault();
+        stop();
+        gl = null;
+      }, false);
+    }
 
     const vs = compileShader(gl.VERTEX_SHADER, `
       attribute vec3 aPos;
@@ -299,6 +321,8 @@ const Viewer3D = (() => {
     gl.attachShader(program, vs);
     gl.attachShader(program, fs);
     gl.linkProgram(program);
+    gl.deleteShader(vs);
+    gl.deleteShader(fs);
     gl.useProgram(program);
 
     locs = {
@@ -337,18 +361,50 @@ const Viewer3D = (() => {
     if (canvas._pvBound) return;
     canvas._pvBound = true;
 
+    const activePointers = new Map();
+    let lastPinchDist = 0;
+
+    const getPinchDist = () => {
+      const pts = Array.from(activePointers.values());
+      if (pts.length < 2) return 0;
+      const dx = pts[0].x - pts[1].x;
+      const dy = pts[0].y - pts[1].y;
+      return Math.hypot(dx, dy);
+    };
+
     canvas.addEventListener('pointerdown', (e) => {
-      dragging = true;
+      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (autoRotate) {
         autoRotate = false;
         if (typeof onAutoRotateChangeCb === 'function') onAutoRotateChangeCb(false);
       }
-      lastX = e.clientX;
-      lastY = e.clientY;
+      if (activePointers.size === 1) {
+        dragging = true;
+        lastX = e.clientX;
+        lastY = e.clientY;
+      } else if (activePointers.size === 2) {
+        dragging = false;
+        lastPinchDist = getPinchDist();
+      }
       try { canvas.setPointerCapture(e.pointerId); } catch { /* ignore */ }
       requestRender();
     });
+
     canvas.addEventListener('pointermove', (e) => {
+      if (!activePointers.has(e.pointerId)) return;
+      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+      if (activePointers.size === 2) {
+        const dist = getPinchDist();
+        if (lastPinchDist > 0 && dist > 0) {
+          const delta = lastPinchDist - dist;
+          distance = Math.max(1.05, Math.min(7.2, distance + delta * 0.0085));
+          requestRender();
+        }
+        lastPinchDist = dist;
+        return;
+      }
+
       if (!dragging) return;
       const dx = e.clientX - lastX;
       const dy = e.clientY - lastY;
@@ -358,8 +414,21 @@ const Viewer3D = (() => {
       pitch = Math.max(-1.48, Math.min(1.48, pitch + dy * 0.01));
       requestRender();
     });
-    canvas.addEventListener('pointerup', () => { dragging = false; });
-    canvas.addEventListener('pointercancel', () => { dragging = false; });
+
+    const onPointerEnd = (e) => {
+      activePointers.delete(e.pointerId);
+      if (activePointers.size < 2) lastPinchDist = 0;
+      if (activePointers.size === 1) {
+        const rem = Array.from(activePointers.values())[0];
+        dragging = true;
+        lastX = rem.x;
+        lastY = rem.y;
+      } else if (activePointers.size === 0) {
+        dragging = false;
+      }
+    };
+    canvas.addEventListener('pointerup', onPointerEnd);
+    canvas.addEventListener('pointercancel', onPointerEnd);
     canvas.addEventListener('dblclick', () => { resetCamera(); });
     canvas.addEventListener('wheel', (e) => {
       e.preventDefault();

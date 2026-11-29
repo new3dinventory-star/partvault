@@ -3834,27 +3834,6 @@ body.density-compact .price-main { font-size: 18px; }
 /* ==========================================================================
    9. CODA DI STAMPA → TABELLONE A COLONNE
    ========================================================================== */
-.queue-board-head {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px;
-  margin-bottom: 10px;
-}
-.queue-board-head:has(+ #queue-list.hidden) { display: none; }
-.queue-board-head > span {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text);
-  padding: 9px 12px 8px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-top: 3px solid var(--text-muted);
-  border-radius: 4px;
-}
-.queue-board-head > span:nth-child(1) { border-top-color: var(--warning); }
-.queue-board-head > span:nth-child(2) { border-top-color: var(--primary); }
-.queue-board-head > span:nth-child(3) { border-top-color: var(--success); }
-
 .queue-list {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -4259,9 +4238,8 @@ body.density-compact .filament-card-body {
 }
 @media (max-width: 1200px) {
   .nav-item-left span { display: none; }
-  .queue-list, .queue-board-head { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .queue-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .queue-card.st-queued, .queue-card.st-printing, .queue-card.st-ready, .queue-card.st-done { grid-column: auto; }
-  .queue-board-head { display: none; }
   .metrics-row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .metric-card:nth-child(4) { border-left: none; }
   .metric-card:nth-child(n + 4) { border-top: 1px solid var(--border); }
@@ -4479,4 +4457,14 @@ body.density-compact .card-overlay-top .id-pill { font-size: 10px; padding: 2px 
 @media (max-width: 1100px) {
   .drawer-header { height: auto; min-height: var(--header-h); padding: 8px 16px; flex-wrap: wrap; row-gap: 6px; }
   .drawer-header > div > span[style] { display: none; }
+}
+
+/* v4.3.6 — Viewer 3D multi-touch pinch-to-zoom & Editor quick camera action */
+#viewer3d-canvas { touch-action: none; }
+.editor-camera-bar {
+  display: none;
+  margin-top: 8px;
+}
+@media (hover: none), (max-width: 760px) {
+  .editor-camera-bar { display: flex; }
 }

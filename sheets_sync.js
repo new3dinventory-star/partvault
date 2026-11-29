@@ -1,4 +1,4 @@
-// PartVault v4.3 — Google Sheets API v4 Live Gestionale Engine
+// PartVault v4.3.6 — Google Sheets API v4 Live Gestionale Engine
 // Sincronizza automaticamente un Foglio Google vivo ("PartVault_Gestionale") nella cartella Drive condivisa:
 //   1. Dashboard KPI      -> Formule native (Valore stock, Margini, Filamenti residui kg, Ordini, Stampanti)
 //   2. Catalogo & Margini -> Articoli, Costo Reale, Prezzo, Margine, Giacenza, Link progetto Drive
@@ -54,7 +54,23 @@ const SheetsSync = (() => {
     const headers = Object.assign({}, opts.headers || {}, {
       Authorization: 'Bearer ' + accessToken
     });
-    const res = await fetch(url, Object.assign({}, opts, { headers }));
+    let res;
+    if (typeof AbortController !== 'undefined') {
+      const ctrl = new AbortController();
+      const tm = setTimeout(() => ctrl.abort(), 35000);
+      try {
+        res = await fetch(url, Object.assign({}, opts, { headers, signal: ctrl.signal }));
+      } catch (err) {
+        if (err && err.name === 'AbortError') {
+          throw new Error('Timeout di rete Google Sheets (35s). Riprova.');
+        }
+        throw err;
+      } finally {
+        clearTimeout(tm);
+      }
+    } else {
+      res = await fetch(url, Object.assign({}, opts, { headers }));
+    }
     if (res.status === 401) {
       await DriveSync.disconnectOAuth();
       throw parseSheetsError(401, '');
@@ -196,6 +212,20 @@ const SheetsSync = (() => {
 
   async function applyExecutiveFormatting(spreadsheetId, idMap) {
     const reqs = [];
+    // Clear existing conditional formatting rules on managed tabs to prevent duplicate rules on re-format
+    try {
+      const cfMeta = await sheetsApiJson(`/${encodeURIComponent(spreadsheetId)}?fields=sheets(properties.sheetId,conditionalFormats)`);
+      const managedIds = new Set(Object.values(idMap));
+      for (const sh of (cfMeta.sheets || [])) {
+        const sid = sh && sh.properties && sh.properties.sheetId;
+        const count = Array.isArray(sh && sh.conditionalFormats) ? sh.conditionalFormats.length : 0;
+        if (managedIds.has(sid) && count > 0) {
+          for (let i = count - 1; i >= 0; i--) {
+            reqs.push({ deleteConditionalFormatRule: { sheetId: sid, index: i } });
+          }
+        }
+      }
+    } catch { /* ignore rule cleanup errors */ }
     const headerBg = rgb('#181c24');
     const softBlueBg = rgb('#eef2ff');
     const white = rgb('#ffffff');
