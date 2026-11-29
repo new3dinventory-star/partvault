@@ -1,0 +1,1502 @@
+// PartVault v4.3 — Two-Speed Auto-Sync Engine (Struttura a Progetto + Auto-Delete)
+// Struttura su Google Drive:
+//   [Cartella Root]/
+//     ├── Asset/                                  -> partvault_catalog.json, catalogo_partvault.csv
+//     └── [Marca]/[Modello o Universale]/[Codice_Nome]/
+//           -> Tutti i file del progetto (_foto01, _file01, _asset01) in un'unica cartella
+//
+// Retrocompatibile con file legacy in /[Marca]/[Foto|File|Asset]/ e /[Foto|File|Asset]/.
+
+const DriveSync = (() => {
+  const SUB_FOTO = 'Foto';
+  const SUB_FILE = 'File';
+  const SUB_ASSET = 'Asset';
+  const CATALOG_FILENAME = 'partvault_catalog.json';
+  const CSV_FILENAME = 'catalogo_partvault.csv';
+
+  const APPS_SCRIPT_TEMPLATE = "// =========================================================================\n// PartVault v4.3 \u2014 Google Apps Script Bridge (Batch Upload + Cache Cartelle)\n// =========================================================================\n// STRUTTURA SU GOOGLE DRIVE:\n//   [Cartella Root]/\n//     \u251c\u2500\u2500 Asset/                                  -> partvault_catalog.json, catalogo_partvault.csv\n//     \u251c\u2500\u2500 Panatta/\n//     \u2502     \u251c\u2500\u2500 Monolith/\n//     \u2502     \u2502     \u2514\u2500\u2500 PAN-MON-001_Boccola/        -> Foto, .3mf, .stl, .f3d, PDF del progetto\n//     \u2502     \u2514\u2500\u2500 Universale/\n//     \u2502           \u2514\u2500\u2500 PAN-UNI-001_Perno/          -> File dei ricambi senza modello\n//     \u2514\u2500\u2500 [Altra Marca]/\n//           \u2514\u2500\u2500 [Modello]/\n//                 \u2514\u2500\u2500 [Codice_Nome]/\n//\n// NOVITA v3.9:\n// - Azione \"uploadFilesBatch\" per caricare piu file in un singolo round-trip HTTP.\n// - Cache cartelle in-request per azzerare ricerche ripetute su DriveApp.\n//\n// COME ATTIVARLO / AGGIORNARLO IN 60 SECONDI:\n// 1. Vai su https://script.google.com (nuovo progetto o progetto esistente).\n// 2. Sostituisci il codice con tutto questo file.\n// 3. Imposta la tua chiave segreta personale qui sotto in SECRET_KEY.\n// 4. Clicca \"Esegui il deployment\" -> \"Gestisci deployment\" -> Modifica (matita)\n//    -> Versione: \"Nuova versione\" -> \"Esegui il deployment\"\n//    (oppure \"Nuovo deployment\": App web | Esegui come: Me | Accesso: Chiunque).\n// 5. Verifica URL Web App + SECRET_KEY in PartVault -> Impostazioni.\n// =========================================================================\n\nvar SECRET_KEY = 'CAMBIA_QUESTA_CHIAVE_SEGRETA';\n\nfunction cleanSeg(name, fallback) {\n  var c = String(name || '').replace(/[\\/\\\\:*?\"<>|]/g, '').replace(/\\s+/g, ' ').trim();\n  return c || (fallback || '');\n}\n\nfunction getOrCreateSubfolder(parentFolder, name, cache) {\n  var key = parentFolder.getId() + '::' + name;\n  if (cache && cache[key]) return cache[key];\n  var it = parentFolder.getFoldersByName(name);\n  var dir = it.hasNext() ? it.next() : parentFolder.createFolder(name);\n  if (cache) cache[key] = dir;\n  return dir;\n}\n\nfunction findSubfolder(parentFolder, name, cache) {\n  if (!parentFolder || !name) return null;\n  var key = parentFolder.getId() + '::' + name;\n  if (cache && cache.hasOwnProperty(key)) return cache[key];\n  var it = parentFolder.getFoldersByName(name);\n  var dir = it.hasNext() ? it.next() : null;\n  if (cache) cache[key] = dir;\n  return dir;\n}\n\nfunction resolveProjectFolder(root, brandFolder, modelFolder, projectFolder, legacySub, createIfMissing, cache) {\n  var bClean = cleanSeg(brandFolder, 'Generale');\n  var mClean = cleanSeg(modelFolder, 'Universale');\n  var pClean = cleanSeg(projectFolder, '');\n\n  if (pClean) {\n    var bDir = createIfMissing ? getOrCreateSubfolder(root, bClean, cache) : findSubfolder(root, bClean, cache);\n    if (!bDir) return null;\n    var mDir = createIfMissing ? getOrCreateSubfolder(bDir, mClean, cache) : findSubfolder(bDir, mClean, cache);\n    if (!mDir) return null;\n    return createIfMissing ? getOrCreateSubfolder(mDir, pClean, cache) : findSubfolder(mDir, pClean, cache);\n  }\n\n  var sName = cleanSeg(legacySub, 'File');\n  var parent = root;\n  var rawBrand = cleanSeg(brandFolder, '');\n  if (rawBrand) {\n    parent = createIfMissing ? getOrCreateSubfolder(root, rawBrand, cache) : findSubfolder(root, rawBrand, cache);\n    if (!parent) return null;\n  }\n  return createIfMissing ? getOrCreateSubfolder(parent, sName, cache) : findSubfolder(parent, sName, cache);\n}\n\nfunction findFileByName(folder, name) {\n  if (!folder || !name) return null;\n  var it = folder.getFilesByName(name);\n  return it.hasNext() ? it.next() : null;\n}\n\nfunction trashFolderIfEmpty(folder, rootId) {\n  if (!folder) return;\n  try {\n    if (folder.getId() === rootId || folder.isTrashed()) return;\n    if (folder.getName() === 'Asset') return;\n    if (!folder.getFiles().hasNext() && !folder.getFolders().hasNext()) {\n      folder.setTrashed(true);\n    }\n  } catch (err) {\n    // ignore permission/trash errors\n  }\n}\n\nfunction jsonOut(obj) {\n  return ContentService\n    .createTextOutput(JSON.stringify(obj))\n    .setMimeType(ContentService.MimeType.JSON);\n}\n\nfunction doPost(e) {\n  try {\n    var req = JSON.parse(e.postData.contents);\n    if (!req.secret || req.secret !== SECRET_KEY) {\n      return jsonOut({ ok: false, error: 'Chiave segreta non valida.' });\n    }\n    if (!req.folderId) {\n      return jsonOut({ ok: false, error: 'ID cartella Google Drive mancante.' });\n    }\n\n    var root = DriveApp.getFolderById(req.folderId);\n    var rootId = root.getId();\n    var action = req.action;\n    var dirCache = {};\n\n    if (action === 'ping') {\n      return jsonOut({ ok: true, folderName: root.getName(), version: '3.9' });\n    }\n\n    if (action === 'checkMeta') {\n      var assetDir0 = getOrCreateSubfolder(root, 'Asset', dirCache);\n      var f0 = findFileByName(assetDir0, 'partvault_catalog.json');\n      if (!f0) return jsonOut({ ok: true, exists: false, modifiedTime: '' });\n      return jsonOut({\n        ok: true,\n        exists: true,\n        modifiedTime: f0.getLastUpdated().toISOString()\n      });\n    }\n\n    if (action === 'readCatalog') {\n      var assetDir = getOrCreateSubfolder(root, 'Asset', dirCache);\n      var f = findFileByName(assetDir, 'partvault_catalog.json');\n      if (!f) return jsonOut({ ok: true, found: false, catalog: null, modifiedTime: '' });\n      return jsonOut({\n        ok: true,\n        found: true,\n        modifiedTime: f.getLastUpdated().toISOString(),\n        catalog: JSON.parse(f.getBlob().getDataAsString('UTF-8'))\n      });\n    }\n\n    if (action === 'writeCatalog') {\n      var assetDir2 = getOrCreateSubfolder(root, 'Asset', dirCache);\n      var existing = findFileByName(assetDir2, 'partvault_catalog.json');\n      var jsonStr = JSON.stringify(req.catalog);\n      var targetFile;\n      if (existing) {\n        existing.setContent(jsonStr);\n        targetFile = existing;\n      } else {\n        targetFile = assetDir2.createFile('partvault_catalog.json', jsonStr, MimeType.PLAIN_TEXT);\n      }\n\n      if (req.csvText) {\n        var csvExisting = findFileByName(assetDir2, 'catalogo_partvault.csv');\n        if (csvExisting) csvExisting.setContent(req.csvText);\n        else assetDir2.createFile('catalogo_partvault.csv', req.csvText, MimeType.CSV);\n      }\n      return jsonOut({\n        ok: true,\n        modifiedTime: targetFile.getLastUpdated().toISOString()\n      });\n    }\n\n    if (action === 'uploadFile') {\n      var targetDir = resolveProjectFolder(\n        root,\n        req.brandFolder || '',\n        req.modelFolder || '',\n        req.projectFolder || '',\n        req.subfolder || 'File',\n        true,\n        dirCache\n      );\n      var bytes = Utilities.base64Decode(req.base64);\n      var blob = Utilities.newBlob(bytes, req.mime || 'application/octet-stream', req.name);\n      var old = findFileByName(targetDir, req.name);\n      if (old) old.setTrashed(true);\n      var created = targetDir.createFile(blob);\n      return jsonOut({ ok: true, fileId: created.getId(), url: created.getUrl() });\n    }\n\n    if (action === 'uploadFilesBatch') {\n      var batch = Array.isArray(req.files) ? req.files : [];\n      var results = [];\n      for (var bi = 0; bi < batch.length; bi++) {\n        var item = batch[bi];\n        try {\n          var bTargetDir = resolveProjectFolder(\n            root,\n            item.brandFolder || '',\n            item.modelFolder || '',\n            item.projectFolder || '',\n            item.subfolder || 'File',\n            true,\n            dirCache\n          );\n          var bBytes = Utilities.base64Decode(item.base64);\n          var bBlob = Utilities.newBlob(bBytes, item.mime || 'application/octet-stream', item.name);\n          var bOld = findFileByName(bTargetDir, item.name);\n          if (bOld) bOld.setTrashed(true);\n          var bCreated = bTargetDir.createFile(bBlob);\n          results.push({ id: item.id || '', ok: true, fileId: bCreated.getId(), url: bCreated.getUrl() });\n        } catch (bErr) {\n          results.push({ id: item.id || '', ok: false, error: String(bErr) });\n        }\n      }\n      return jsonOut({ ok: true, results: results });\n    }\n\n    if (action === 'downloadFile') {\n      var file = null;\n      if (req.fileId) {\n        try { file = DriveApp.getFileById(req.fileId); } catch (err) { file = null; }\n      }\n      if (!file && req.name) {\n        if (req.projectFolder) {\n          var pDir = resolveProjectFolder(root, req.brandFolder || '', req.modelFolder || '', req.projectFolder, '', false, dirCache);\n          file = findFileByName(pDir, req.name);\n        }\n        if (!file && req.brandFolder) {\n          var legBrandSub = resolveProjectFolder(root, req.brandFolder, '', '', req.subfolder || 'File', false, dirCache);\n          file = findFileByName(legBrandSub, req.name);\n        }\n        if (!file) {\n          var legRootSub = findSubfolder(root, req.subfolder || 'File', dirCache);\n          file = findFileByName(legRootSub, req.name);\n        }\n      }\n      if (!file) return jsonOut({ ok: false, error: 'File non trovato su Drive.' });\n      var b = file.getBlob();\n      return jsonOut({\n        ok: true,\n        fileId: file.getId(),\n        mime: b.getContentType(),\n        base64: Utilities.base64Encode(b.getBytes())\n      });\n    }\n\n    if (action === 'deleteFiles') {\n      var items = Array.isArray(req.files) ? req.files : [];\n      var trashedCount = 0;\n      var dirsToCheckEmpty = [];\n\n      for (var i = 0; i < items.length; i++) {\n        var it = items[i];\n        var trashed = false;\n        if (it.fileId) {\n          try {\n            var byId = DriveApp.getFileById(it.fileId);\n            if (byId && !byId.isTrashed()) {\n              var parents = byId.getParents();\n              while (parents.hasNext()) dirsToCheckEmpty.push(parents.next());\n              byId.setTrashed(true);\n              trashed = true;\n              trashedCount++;\n            }\n          } catch (errId) {\n            // fallback by name below\n          }\n        }\n        if (!trashed && it.name) {\n          var dirs = [];\n          if (it.projectFolder) {\n            var pj = resolveProjectFolder(root, it.brandFolder || '', it.modelFolder || '', it.projectFolder, '', false, dirCache);\n            if (pj) dirs.push(pj);\n          }\n          if (it.brandFolder) {\n            var lb = resolveProjectFolder(root, it.brandFolder, '', '', it.subfolder || 'File', false, dirCache);\n            if (lb) dirs.push(lb);\n          }\n          var lr = findSubfolder(root, it.subfolder || 'File', dirCache);\n          if (lr) dirs.push(lr);\n\n          for (var d = 0; d < dirs.length; d++) {\n            var fIt = dirs[d].getFilesByName(it.name);\n            while (fIt.hasNext()) {\n              var candidate = fIt.next();\n              if (!candidate.isTrashed()) {\n                candidate.setTrashed(true);\n                trashedCount++;\n                dirsToCheckEmpty.push(dirs[d]);\n              }\n            }\n          }\n        }\n      }\n\n      var partIds = Array.isArray(req.deletedPartIds) ? req.deletedPartIds : [];\n      if (partIds.length > 0) {\n        var matchesPartId = function(nameStr) {\n          for (var p = 0; p < partIds.length; p++) {\n            var pid = String(partIds[p]);\n            if (nameStr === pid || nameStr.indexOf(pid + '_') === 0) return true;\n          }\n          return false;\n        };\n\n        var sweepFilesInFolder = function(folderObj) {\n          if (!folderObj) return;\n          var allFiles = folderObj.getFiles();\n          while (allFiles.hasNext()) {\n            var cur = allFiles.next();\n            var curName = cur.getName();\n            if (curName === 'partvault_catalog.json' || curName === 'catalogo_partvault.csv') continue;\n            if (matchesPartId(curName) && !cur.isTrashed()) {\n              cur.setTrashed(true);\n              trashedCount++;\n            }\n          }\n        };\n\n        var subNames = ['Foto', 'File', 'Asset'];\n        for (var s = 0; s < subNames.length; s++) {\n          sweepFilesInFolder(findSubfolder(root, subNames[s], dirCache));\n        }\n\n        var brandFolders = root.getFolders();\n        while (brandFolders.hasNext()) {\n          var bf = brandFolders.next();\n          var bfName = bf.getName();\n          if (bfName === 'Foto' || bfName === 'File' || bfName === 'Asset') continue;\n\n          var level2 = bf.getFolders();\n          while (level2.hasNext()) {\n            var mf = level2.next();\n            var mfName = mf.getName();\n            if (mfName === 'Foto' || mfName === 'File' || mfName === 'Asset') {\n              sweepFilesInFolder(mf);\n              continue;\n            }\n            var projFolders = mf.getFolders();\n            while (projFolders.hasNext()) {\n              var pf = projFolders.next();\n              var pfName = pf.getName();\n              if (matchesPartId(pfName) && !pf.isTrashed()) {\n                pf.setTrashed(true);\n                trashedCount++;\n              } else {\n                sweepFilesInFolder(pf);\n                dirsToCheckEmpty.push(pf);\n              }\n            }\n          }\n        }\n      }\n\n      for (var c = 0; c < dirsToCheckEmpty.length; c++) {\n        trashFolderIfEmpty(dirsToCheckEmpty[c], rootId);\n      }\n\n      return jsonOut({ ok: true, trashedCount: trashedCount });\n    }\n\n    return jsonOut({ ok: false, error: 'Azione non riconosciuta: ' + action });\n  } catch (err) {\n    return jsonOut({ ok: false, error: String(err) });\n  }\n}\n";
+
+  let tokenCache = null;
+
+  // ---------- Readable Mnemonic Code Generator ----------
+  function cleanAlphaNum(text) {
+    return String(text || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toUpperCase()
+      .replace(/[^A-Z0-9\s]/g, ' ')
+      .trim();
+  }
+
+  function generateReadableCode(name, usedSet = new Set()) {
+    const cleaned = cleanAlphaNum(name);
+    const words = cleaned.split(/\s+/).filter(Boolean);
+    const joined = words.join('');
+
+    const candidates = [];
+    if (words.length >= 1) {
+      if (words[0].length >= 3) candidates.push(words[0].slice(0, 3));
+      else if (joined.length >= 3) candidates.push(joined.slice(0, 3));
+      if (words.length >= 2) {
+        if (words.length >= 3) candidates.push((words[0][0] + words[1][0] + words[2][0]).slice(0, 3));
+        candidates.push((words[0].slice(0, 2) + words[1][0]).slice(0, 3));
+        candidates.push((words[0][0] + words[1].slice(0, 2)).slice(0, 3));
+      }
+      if (words[0].length >= 4) {
+        candidates.push(words[0][0] + words[0][2] + words[0][3]);
+        candidates.push(words[0].slice(0, 2) + words[0][3]);
+      }
+    }
+
+    const base = (joined.slice(0, 3) || 'GEN').padEnd(3, 'X');
+    candidates.push(base);
+
+    const upperUsed = new Set(Array.from(usedSet || []).map((c) => String(c || '').toUpperCase()));
+    upperUsed.add('UNI');
+
+    for (const cand of candidates) {
+      const c = cand.replace(/[^A-Z0-9]/g, '').slice(0, 3);
+      if (c.length >= 2 && !upperUsed.has(c)) return c;
+    }
+
+    const prefix2 = base.slice(0, 2);
+    for (let n = 2; n <= 99; n++) {
+      const c = (n < 10 ? prefix2 + String(n) : base[0] + String(n));
+      if (!upperUsed.has(c)) return c;
+    }
+    return 'X' + Math.floor(10 + Math.random() * 89);
+  }
+
+  function normalizeTaxonomy(raw) {
+    if (raw && raw.version === 4 && Array.isArray(raw.brands)) {
+      const usedB = new Set();
+      const brands = [];
+      for (const b of raw.brands) {
+        const bName = String(b && b.name || '').trim();
+        if (!bName) continue;
+        let bCode = String(b.code || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);
+        if (!bCode || /^[0-9A-F]{2}$/.test(bCode) || usedB.has(bCode)) {
+          bCode = generateReadableCode(bName, usedB);
+        }
+        usedB.add(bCode);
+
+        const usedM = new Set();
+        const models = [];
+        for (const m of (Array.isArray(b.models) ? b.models : [])) {
+          const mName = String(m && m.name || '').trim();
+          if (!mName) continue;
+          let mCode = String(m.code || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);
+          if (!mCode || /^[0-9A-F]{2}$/.test(mCode) || usedM.has(mCode)) {
+            mCode = generateReadableCode(mName, usedM);
+          }
+          usedM.add(mCode);
+          models.push({ code: mCode, name: mName });
+        }
+        brands.push({ code: bCode, name: bName, models });
+      }
+      if (brands.length === 0) brands.push({ code: 'PAN', name: 'Panatta', models: [] });
+      return {
+        version: 4,
+        brands,
+        materials: Array.isArray(raw.materials) ? raw.materials.filter(Boolean) : []
+      };
+    }
+
+    const usedB = new Set();
+    const brands = [];
+    if (raw && Array.isArray(raw.brands)) {
+      for (const b of raw.brands) {
+        const bName = String(b && b.name || '').trim();
+        if (!bName) continue;
+        const bCode = generateReadableCode(bName, usedB);
+        usedB.add(bCode);
+        const usedM = new Set();
+        const models = [];
+        for (const m of (Array.isArray(b.models) ? b.models : [])) {
+          const mName = String(m && m.name || '').trim();
+          if (!mName) continue;
+          const mCode = generateReadableCode(mName, usedM);
+          usedM.add(mCode);
+          models.push({ code: mCode, name: mName });
+        }
+        brands.push({ code: bCode, name: bName, models });
+      }
+    }
+    if (brands.length === 0) brands.push({ code: 'PAN', name: 'Panatta', models: [] });
+    return {
+      version: 4,
+      brands,
+      materials: Array.isArray(raw && raw.materials) ? raw.materials.filter(Boolean) : []
+    };
+  }
+
+  function mergeTaxonomies(localRaw, remoteRaw) {
+    const local = normalizeTaxonomy(localRaw);
+    const remote = normalizeTaxonomy(remoteRaw);
+
+    const outBrands = [];
+    const byName = new Map();
+    const usedB = new Set();
+
+    const ingest = (b) => {
+      const key = b.name.toLowerCase();
+      if (!byName.has(key)) {
+        let code = b.code;
+        if (!code || usedB.has(code)) code = generateReadableCode(b.name, usedB);
+        usedB.add(code);
+        const entry = { code, name: b.name, models: [], _usedM: new Set(), _mByName: new Map() };
+        byName.set(key, entry);
+        outBrands.push(entry);
+      }
+      const target = byName.get(key);
+      for (const m of b.models || []) {
+        const mKey = m.name.toLowerCase();
+        if (!target._mByName.has(mKey)) {
+          let mCode = m.code;
+          if (!mCode || target._usedM.has(mCode)) mCode = generateReadableCode(m.name, target._usedM);
+          target._usedM.add(mCode);
+          const mEntry = { code: mCode, name: m.name };
+          target._mByName.set(mKey, mEntry);
+          target.models.push(mEntry);
+        }
+      }
+    };
+
+    for (const b of remote.brands) ingest(b);
+    for (const b of local.brands) ingest(b);
+
+    const cleanBrands = outBrands.map((b) => ({
+      code: b.code,
+      name: b.name,
+      models: b.models.sort((a, b2) => a.name.localeCompare(b2.name, 'it', { sensitivity: 'base' }))
+    }));
+
+    const materials = Array.from(new Set([...(remote.materials || []), ...(local.materials || [])]))
+      .map((s) => String(s || '').trim())
+      .filter(Boolean)
+      .sort((a, b) => a.localeCompare(b, 'it', { sensitivity: 'base' }));
+
+    return { version: 4, brands: cleanBrands, materials };
+  }
+
+  // ---------- Team Invite Code & team_config.js Export ----------
+  const INVITE_PREFIX = 'PVTEAM-1-';
+  const OBF_KEY = 'PartVaultStudio2026';
+
+  function xorBytes(bytes, keyStr) {
+    const out = new Uint8Array(bytes.length);
+    for (let i = 0; i < bytes.length; i++) {
+      out[i] = bytes[i] ^ keyStr.charCodeAt(i % keyStr.length);
+    }
+    return out;
+  }
+
+  function encodeTeamInvite(settings) {
+    const folderId = parseFolderId(settings.driveFolderUrl);
+    if (!folderId) throw new Error('Incolla prima il link della cartella Google Drive.');
+    const engine = settings.syncEngine || 'bridge';
+    if (engine === 'bridge' && (!settings.bridgeUrl || !settings.bridgeSecret)) {
+      throw new Error('Compila prima URL Web App e Chiave Segreta del Bridge.');
+    }
+    if (engine === 'oauth' && !settings.driveClientId) {
+      throw new Error('Compila prima il Client ID Google OAuth.');
+    }
+
+    const payload = {
+      v: 1,
+      c: settings.companyName || 'PartVault Studio',
+      f: settings.driveFolderUrl.trim(),
+      e: engine,
+      bu: engine === 'bridge' ? (settings.bridgeUrl || '').trim() : '',
+      bs: engine === 'bridge' ? (settings.bridgeSecret || '').trim() : '',
+      ci: engine === 'oauth' ? (settings.driveClientId || '').trim() : '',
+      sm: settings.syncMedia !== false,
+      as: settings.autoSyncEnabled !== false,
+      pi: Number(settings.pollIntervalSeconds ?? 60)
+    };
+
+    const rawBytes = new TextEncoder().encode(JSON.stringify(payload));
+    const mixed = xorBytes(rawBytes, OBF_KEY);
+    let bin = '';
+    for (let i = 0; i < mixed.length; i++) bin += String.fromCharCode(mixed[i]);
+    const b64 = btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    return INVITE_PREFIX + b64;
+  }
+
+  function decodeTeamInvite(codeStr) {
+    const clean = String(codeStr || '').trim();
+    if (!clean.startsWith(INVITE_PREFIX)) {
+      throw new Error('Codice Invito Team non valido (deve iniziare con PVTEAM-1-).');
+    }
+    const b64 = clean.slice(INVITE_PREFIX.length).replace(/-/g, '+').replace(/_/g, '/');
+    const pad = b64.length % 4 ? '='.repeat(4 - (b64.length % 4)) : '';
+    const bin = atob(b64 + pad);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const unmixed = xorBytes(bytes, OBF_KEY);
+    const obj = JSON.parse(new TextDecoder().decode(unmixed));
+    if (!obj || !obj.f || !parseFolderId(obj.f)) {
+      throw new Error('Il Codice Invito non contiene una cartella Google Drive valida.');
+    }
+    return {
+      companyName: obj.c || 'PartVault Studio',
+      driveFolderUrl: obj.f,
+      syncEngine: obj.e === 'oauth' ? 'oauth' : 'bridge',
+      bridgeUrl: obj.bu || '',
+      bridgeSecret: obj.bs || '',
+      driveClientId: obj.ci || '',
+      syncMedia: obj.sm !== false,
+      autoSyncEnabled: obj.as !== false,
+      pollIntervalSeconds: typeof obj.pi === 'number' ? obj.pi : 60
+    };
+  }
+
+  function generateTeamConfigSource(settings) {
+    const cfg = {
+      enabled: true,
+      companyName: settings.companyName || 'PartVault Studio',
+      driveFolderUrl: (settings.driveFolderUrl || '').trim(),
+      syncEngine: settings.syncEngine || 'bridge',
+      bridgeUrl: (settings.bridgeUrl || '').trim(),
+      bridgeSecret: (settings.bridgeSecret || '').trim(),
+      driveClientId: (settings.driveClientId || '').trim(),
+      autoSyncEnabled: settings.autoSyncEnabled !== false,
+      pollIntervalSeconds: Number(settings.pollIntervalSeconds ?? 60),
+      syncMedia: settings.syncMedia !== false,
+      defaultPin: ''
+    };
+    return (
+      '// PartVault v4.3 — Configurazione Zero-Setup del Team\n' +
+      '// Sostituisci il file team_config.js nella cartella dell\'estensione prima di\n' +
+      '// distribuirla ai PC del team: si colleghera e sincronizzera in automatico al primo avvio.\n\n' +
+      'const TEAM_CONFIG = ' + JSON.stringify(cfg, null, 2) + ';\n'
+    );
+  }
+
+  // ---------- Link Parsing & CSV Helper ----------
+  function parseFolderId(input) {
+    if (!input) return '';
+    const trimmed = input.trim();
+    const match = trimmed.match(/folders\/([a-zA-Z0-9_-]+)/);
+    if (match) return match[1];
+    const idMatch = trimmed.match(/[?&]id=([a-zA-Z0-9_-]+)/);
+    if (idMatch) return idMatch[1];
+    if (/^[a-zA-Z0-9_-]{15,}$/.test(trimmed)) return trimmed;
+    return '';
+  }
+
+  function computeTotalProductionCost(p) {
+    const hasSplit = (p.powerCost !== '' && p.powerCost !== null && p.powerCost !== undefined) ||
+                     (p.wearCost !== '' && p.wearCost !== null && p.wearCost !== undefined);
+    const list = hasSplit
+      ? [p.cost, p.powerCost, p.wearCost, p.hardwareCost, p.laborCost]
+      : [p.cost, p.machineCost, p.hardwareCost, p.laborCost];
+    const vals = list
+      .filter((v) => v !== '' && v !== null && v !== undefined && !isNaN(Number(v)))
+      .map(Number);
+    if (vals.length === 0) return '';
+    return Number(vals.reduce((a, b) => a + b, 0).toFixed(2));
+  }
+
+  function sanitizeFolderSegment(raw, fallback = 'Generale', maxLen = 60) {
+    const cleaned = String(raw || '')
+      .replace(/[\/\\:*?"<>|]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, maxLen);
+    return cleaned || fallback;
+  }
+
+  function sanitizeBrandFolderName(brandName) {
+    return sanitizeFolderSegment(brandName, 'Generale', 60);
+  }
+
+  function sanitizeModelFolderName(modelName) {
+    return sanitizeFolderSegment(modelName, 'Universale', 60);
+  }
+
+  function buildProjectFolderName(partId, partName) {
+    const idClean = String(partId || 'PROGETTO')
+      .replace(/[^a-zA-Z0-9_-]/g, '')
+      .trim()
+      .slice(0, 32) || 'PROGETTO';
+    const nameClean = String(partName || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[\/\\:*?"<>|]/g, ' ')
+      .replace(/[^a-zA-Z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '')
+      .slice(0, 42);
+    return nameClean ? `${idClean}_${nameClean}` : idClean;
+  }
+
+  function getProjectPathSegments(partOrFields) {
+    const src = partOrFields || {};
+    const brandFolder = sanitizeBrandFolderName(src.brand);
+    const modelFolder = sanitizeModelFolderName(src.model);
+    const projectFolder = buildProjectFolderName(src.id || src.partId, src.name);
+    return {
+      brandFolder,
+      modelFolder,
+      projectFolder,
+      displayPath: `/${brandFolder}/${modelFolder}/${projectFolder}/`
+    };
+  }
+
+  function mergeByIdTimestamp(localList = [], remoteList = []) {
+    const map = new Map();
+    for (const item of (Array.isArray(remoteList) ? remoteList : [])) {
+      if (item && item.id) map.set(item.id, item);
+    }
+    for (const loc of (Array.isArray(localList) ? localList : [])) {
+      if (!loc || !loc.id) continue;
+      const rem = map.get(loc.id);
+      if (!rem) {
+        map.set(loc.id, loc);
+      } else {
+        const lTime = Date.parse(loc.updatedAt || 0) || 0;
+        const rTime = Date.parse(rem.updatedAt || 0) || 0;
+        if (lTime >= rTime) map.set(loc.id, loc);
+      }
+    }
+    return Array.from(map.values());
+  }
+
+  function mergeFilaments(localList = [], remoteList = []) {
+    return mergeByIdTimestamp(localList, remoteList);
+  }
+
+  function buildCatalogCsvString(parts) {
+    const headers = [
+      'Codice', 'Revisione', 'Nome', 'Marca', 'Modello', 'Materiale Consigliato', 'Codice Filamento',
+      'Stampante', 'Tempo di Stampa', 'Stato Progetto', 'Giacenza', 'Scorta Minima', 'Posizione Scaffale',
+      'Peso (g)', 'Misure', 'Costo Materiale (EUR)', 'Corrente Usata (kWh)', 'Costo Corrente (EUR)',
+      'Usura Stampante (EUR)', 'Ferramenta/Inserti (EUR)', 'Manodopera (EUR)', 'Costo Produzione Totale (EUR)',
+      'Prezzo (EUR)', 'Margine Netto (EUR)', 'Link Autodesk', 'Link 3mf',
+      'N. Foto', 'N. File', 'N. Doc/Extra', 'Note Interne', 'Descrizione Cliente', 'Aggiornato', 'Operatore'
+    ];
+    const esc = (v) => '"' + (v === null || v === undefined ? '' : String(v)).replace(/"/g, '""') + '"';
+    const rows = [headers.map(esc).join(';')];
+    for (const p of parts) {
+      if (p.deleted) continue;
+      const totCost = computeTotalProductionCost(p);
+      const margin = (p.price !== '' && p.price !== null && totCost !== '')
+        ? (Number(p.price) - Number(totCost)).toFixed(2)
+        : '';
+      rows.push([
+        p.id, p.revision || 'Rev. A', p.name, p.brand, p.model,
+        p.recommendedMaterial || p.material || '', p.filamentCode || '',
+        p.printerName || '', p.printTime || '', p.status, p.stock ?? '', p.stockMin ?? '', p.stockLocation || '',
+        p.weight, p.dimensions, p.cost ?? '', p.powerKwh ?? '', p.powerCost ?? '',
+        p.wearCost ?? '', p.hardwareCost ?? '', p.laborCost ?? '', totCost,
+        p.price ?? '', margin, p.autodeskUrl, p.link3mf,
+        (p.photos || []).length, (p.attachments || []).length, (p.assets || []).length,
+        p.notes, p.clientNotes, p.updatedAt, p.updatedBy
+      ].map(esc).join(';'));
+    }
+    return '\uFEFF' + rows.join('\r\n');
+  }
+
+  function buildFilamentsCsvString(filaments) {
+    const headers = [
+      'Codice', 'Modello / Marca', 'Tipo Materiale', 'Colore', 'Colore Hex',
+      'Stato Disponibilità', 'Affidabilità (A-F)', 'Grammi Residui (g)', 'Peso Iniziale (g)', 'Tara Bobina (g)', 'Soglia Scorta (g)',
+      'Ubicazione', 'Costo (EUR/kg)', 'Link Acquisto', 'Note', 'Aggiornato', 'Operatore'
+    ];
+    const esc = (v) => '"' + (v === null || v === undefined ? '' : String(v)).replace(/"/g, '""') + '"';
+    const rows = [headers.map(esc).join(';')];
+    for (const f of filaments || []) {
+      if (f.deleted) continue;
+      rows.push([
+        f.code, f.model, f.type || '', f.colorName, f.colorHex || '',
+        f.availability || 'Disponibile', f.reliabilityGrade || '', f.remainingGrams ?? '', f.initialGrams ?? '', f.tareGrams ?? '', f.lowThresholdGrams ?? '',
+        f.location, f.pricePerKg ?? '', f.purchaseUrl || '', f.notes || '', f.updatedAt || '', f.updatedBy || ''
+      ].map(esc).join(';'));
+    }
+    return '\uFEFF' + rows.join('\r\n');
+  }
+
+  function getSubfolderForKind(kind) {
+    if (kind === 'photo') return SUB_FOTO;
+    if (kind === 'asset') return SUB_ASSET;
+    return SUB_FILE;
+  }
+
+  function isConfigured(settings) {
+    const hasFolder = !!parseFolderId(settings.driveFolderUrl);
+    if (!hasFolder) return false;
+    const engine = settings.syncEngine || 'bridge';
+    if (engine === 'oauth') return isOAuthConnected();
+    return !!(settings.bridgeUrl && settings.bridgeSecret);
+  }
+
+  // ---------- OAuth Token & Drive API Helpers ----------
+  function isOAuthConnected() {
+    return !!(tokenCache && tokenCache.accessToken && tokenCache.expiresAt > Date.now());
+  }
+
+  function hasSheetsScope() {
+    return !!(isOAuthConnected() && tokenCache && tokenCache.hasSheetsScope === true);
+  }
+
+  async function loadCachedToken() {
+    const saved = await Platform.getStorage('driveToken', null);
+    if (saved && saved.accessToken && saved.expiresAt > Date.now()) {
+      tokenCache = saved;
+      return saved;
+    }
+    return null;
+  }
+
+  async function connectOAuth(clientId) {
+    const token = await Platform.authenticateGoogleDrive(clientId);
+    tokenCache = token;
+    await Platform.setStorage('driveToken', token);
+    return token;
+  }
+
+  async function disconnectOAuth() {
+    tokenCache = null;
+    await Platform.setStorage('driveToken', null);
+  }
+
+  async function apiFetch(url, options = {}) {
+    if (!isOAuthConnected()) await loadCachedToken();
+    if (!isOAuthConnected()) {
+      throw new Error('Account Google non connesso. Clicca "Accedi con Google" nelle Impostazioni.');
+    }
+    const headers = Object.assign({}, options.headers || {}, {
+      Authorization: 'Bearer ' + tokenCache.accessToken
+    });
+    const res = await fetch(url, Object.assign({}, options, { headers }));
+    if (res.status === 401) {
+      await disconnectOAuth();
+      throw new Error('Sessione Google scaduta. Ripeti "Accedi con Google".');
+    }
+    if (!res.ok) {
+      const txt = await res.text().catch(() => '');
+      if (res.status === 404) {
+        throw new Error('Cartella Google Drive non trovata o non condivisa con il tuo account.');
+      }
+      throw new Error('Errore Google Drive (' + res.status + '): ' + txt.slice(0, 150));
+    }
+    return res;
+  }
+
+  async function findFileInFolder(folderId, name, mimeType = null) {
+    let q = `'${folderId}' in parents and name = '${name.replace(/'/g, "\\'")}' and trashed = false`;
+    if (mimeType) q += ` and mimeType = '${mimeType}'`;
+    const url =
+      'https://www.googleapis.com/drive/v3/files?q=' +
+      encodeURIComponent(q) +
+      '&fields=files(id,name,modifiedTime)&supportsAllDrives=true&includeItemsFromAllDrives=true';
+    const res = await apiFetch(url);
+    const data = await res.json();
+    return data.files && data.files.length > 0 ? data.files[0] : null;
+  }
+
+  async function findFilesByPrefixInFolder(folderId, prefix) {
+    const safePref = prefix.replace(/'/g, "\\'");
+    const q = `'${folderId}' in parents and name contains '${safePref}' and trashed = false`;
+    const url =
+      'https://www.googleapis.com/drive/v3/files?q=' +
+      encodeURIComponent(q) +
+      '&fields=files(id,name)&supportsAllDrives=true&includeItemsFromAllDrives=true';
+    const res = await apiFetch(url);
+    const data = await res.json();
+    return (data.files || []).filter((f) => f.name && f.name.startsWith(prefix));
+  }
+
+  async function trashDriveFileById(fileId) {
+    if (!fileId) return false;
+    try {
+      await apiFetch(
+        `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?supportsAllDrives=true`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ trashed: true })
+        }
+      );
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async function trashDriveFolderIfEmpty(dirId, protectedIds) {
+    if (!dirId || (protectedIds && protectedIds.has(dirId))) return false;
+    try {
+      const q = `'${escapeDriveQuery(dirId)}' in parents and trashed=false`;
+      const res = await apiFetch(
+        `https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(q)}&fields=files(id)&pageSize=1&supportsAllDrives=true&includeItemsFromAllDrives=true`
+      );
+      const data = await res.json();
+      if (!data.files || data.files.length === 0) {
+        return await trashDriveFileById(dirId);
+      }
+    } catch {
+      // ignore folder check error
+    }
+    return false;
+  }
+
+  async function ensureSubfolder(parentId, folderName) {
+    const existing = await findFileInFolder(parentId, folderName, 'application/vnd.google-apps.folder');
+    if (existing) return existing.id;
+    const res = await apiFetch('https://www.googleapis.com/drive/v3/files?supportsAllDrives=true&fields=id', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: folderName,
+        mimeType: 'application/vnd.google-apps.folder',
+        parents: [parentId]
+      })
+    });
+    const created = await res.json();
+    return created.id;
+  }
+
+  async function ensureBrandSubfolder(rootId, brandFolder, subName, oauthContext = null) {
+    const bName = sanitizeBrandFolderName(brandFolder);
+    const cache = (oauthContext && oauthContext.brandDirs) ? oauthContext.brandDirs : null;
+    const cacheKey = `${bName}::${subName}`;
+    if (cache && cache[cacheKey]) return cache[cacheKey];
+
+    let brandId = cache && cache[`__brand__${bName}`];
+    if (!brandId) {
+      brandId = await ensureSubfolder(rootId, bName);
+      if (cache) cache[`__brand__${bName}`] = brandId;
+    }
+    const subId = await ensureSubfolder(brandId, subName);
+    if (cache) cache[cacheKey] = subId;
+    return subId;
+  }
+
+  async function ensureFolderCached(cache, inFlight, key, parentId, name) {
+    if (cache && cache[key]) return cache[key];
+    if (inFlight && inFlight.has(key)) return inFlight.get(key);
+    const p = ensureSubfolder(parentId, name).then((id) => {
+      if (cache) cache[key] = id;
+      if (inFlight) inFlight.delete(key);
+      return id;
+    }).catch((err) => {
+      if (inFlight) inFlight.delete(key);
+      throw err;
+    });
+    if (inFlight) inFlight.set(key, p);
+    return p;
+  }
+
+  async function ensureProjectFolder(rootId, brandFolder, modelFolder, projectFolder, oauthContext = null) {
+    const bName = sanitizeBrandFolderName(brandFolder);
+    const mName = sanitizeModelFolderName(modelFolder);
+    const pName = sanitizeFolderSegment(projectFolder, 'Progetto', 80);
+    const cache = (oauthContext && oauthContext.brandDirs) ? oauthContext.brandDirs : null;
+    if (oauthContext && !oauthContext.inFlightFolders) oauthContext.inFlightFolders = new Map();
+    const inFlight = oauthContext ? oauthContext.inFlightFolders : null;
+
+    const projKey = `${bName}::${mName}::${pName}`;
+    if (cache && cache[projKey]) return cache[projKey];
+
+    const brandId = await ensureFolderCached(cache, inFlight, `__brand__${bName}`, rootId, bName);
+    const modelId = await ensureFolderCached(cache, inFlight, `__model__${bName}::${mName}`, brandId, mName);
+    return ensureFolderCached(cache, inFlight, projKey, modelId, pName);
+  }
+
+  async function listSubfolders(parentId) {
+    const q = `'${parentId}' in parents and mimeType = 'application/vnd.google-apps.folder' and trashed = false`;
+    const url =
+      'https://www.googleapis.com/drive/v3/files?q=' +
+      encodeURIComponent(q) +
+      '&fields=files(id,name)&supportsAllDrives=true&includeItemsFromAllDrives=true';
+    const res = await apiFetch(url);
+    const data = await res.json();
+    return data.files || [];
+  }
+
+  async function uploadMultipart({ fileId, folderId, name, mimeType, blob }) {
+    const boundary = '-------PartVaultBoundary' + Date.now();
+    const metadata = fileId ? { name, mimeType } : { name, mimeType, parents: [folderId] };
+    const metaPart =
+      `--${boundary}\r\n` +
+      'Content-Type: application/json; charset=UTF-8\r\n\r\n' +
+      JSON.stringify(metadata) +
+      `\r\n--${boundary}\r\n` +
+      `Content-Type: ${mimeType}\r\n\r\n`;
+    const closePart = `\r\n--${boundary}--`;
+    const body = new Blob([metaPart, blob, closePart], {
+      type: `multipart/related; boundary=${boundary}`
+    });
+    const url = fileId
+      ? `https://www.googleapis.com/upload/drive/v3/files/${encodeURIComponent(fileId)}?uploadType=multipart&supportsAllDrives=true&fields=id,modifiedTime`
+      : 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true&fields=id,modifiedTime';
+    const res = await apiFetch(url, { method: fileId ? 'PATCH' : 'POST', body });
+    return res.json();
+  }
+
+  // ---------- Bridge Helper ----------
+  async function callBridge(settings, payload) {
+    const url = (settings.bridgeUrl || '').trim();
+    const secret = (settings.bridgeSecret || '').trim();
+    const folderId = parseFolderId(settings.driveFolderUrl);
+
+    if (!folderId) throw new Error('Incolla prima il link della cartella Google Drive.');
+    if (!url) throw new Error('Incolla l\'URL della Web App di Google Apps Script.');
+    if (!secret) throw new Error('Inserisci la Chiave Segreta impostata nello script.');
+
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify(Object.assign({ secret, folderId }, payload))
+    });
+    if (!res.ok) {
+      throw new Error('Errore Bridge Apps Script (' + res.status + '). Verifica URL e deployment.');
+    }
+    const data = await res.json();
+    if (!data || !data.ok) {
+      throw new Error((data && data.error) || 'Risposta non valida dal Bridge Apps Script.');
+    }
+    return data;
+  }
+
+  async function testBridge(settings) {
+    return callBridge(settings, { action: 'ping' });
+  }
+
+  async function checkRemoteMeta(settings, engine = null) {
+    const eng = engine || settings.syncEngine || 'bridge';
+    const folderId = parseFolderId(settings.driveFolderUrl);
+    if (!folderId) return { exists: false, modifiedTime: '' };
+
+    if (eng === 'oauth') {
+      const assetDir = await findFileInFolder(folderId, SUB_ASSET, 'application/vnd.google-apps.folder');
+      if (!assetDir) return { exists: false, modifiedTime: '' };
+      const cat = await findFileInFolder(assetDir.id, CATALOG_FILENAME);
+      return { exists: !!cat, modifiedTime: cat ? (cat.modifiedTime || '') : '' };
+    }
+
+    const res = await callBridge(settings, { action: 'checkMeta' });
+    return { exists: !!res.exists, modifiedTime: res.modifiedTime || '' };
+  }
+
+  // ---------- AUTOMATIC DRIVE DELETION ENGINE (Marca/Modello/Progetto + Legacy) ----------
+  async function deleteRemoteFiles(settings, engine, filesToDelete = [], deletedPartIds = [], oauthContext = null) {
+    if (filesToDelete.length === 0 && deletedPartIds.length === 0) return { trashedCount: 0, success: true };
+    const eng = engine || settings.syncEngine || 'bridge';
+    const folderId = parseFolderId(settings.driveFolderUrl);
+
+    if (eng === 'oauth') {
+      const rootSubs = await listSubfolders(folderId);
+      const subMap = {};
+      for (const sf of rootSubs) subMap[sf.name] = sf.id;
+
+      let trashedCount = 0;
+      const seenIds = new Set();
+      const dirsToCheckEmpty = new Set();
+      const protectedDirs = new Set([folderId, ...rootSubs.map((sf) => sf.id)]);
+
+      for (const item of filesToDelete) {
+        let ok = false;
+        if (item.fileId && !seenIds.has(item.fileId)) {
+          try {
+            const pRes = await apiFetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(item.fileId)}?fields=parents&supportsAllDrives=true`);
+            const pMeta = await pRes.json();
+            if (pMeta && Array.isArray(pMeta.parents)) {
+              for (const pid of pMeta.parents) dirsToCheckEmpty.add(pid);
+            }
+          } catch { /* ignore */ }
+          ok = await trashDriveFileById(item.fileId);
+          if (ok) { seenIds.add(item.fileId); trashedCount++; }
+        }
+        if (!ok && item.name) {
+          const sName = item.subfolder || 'File';
+          const candidateDirs = [];
+          if (item.brandFolder) {
+            const bFolder = rootSubs.find((f) => f.name.toLowerCase() === sanitizeBrandFolderName(item.brandFolder).toLowerCase());
+            if (bFolder) {
+              if (item.projectFolder) {
+                const mName = sanitizeModelFolderName(item.modelFolder);
+                const mObj = await findFileInFolder(bFolder.id, mName, 'application/vnd.google-apps.folder');
+                if (mObj) {
+                  const pObj = await findFileInFolder(mObj.id, item.projectFolder, 'application/vnd.google-apps.folder');
+                  if (pObj) candidateDirs.push(pObj.id);
+                }
+              }
+              const subObj = await findFileInFolder(bFolder.id, sName, 'application/vnd.google-apps.folder');
+              if (subObj) candidateDirs.push(subObj.id);
+            }
+          }
+          if (subMap[sName]) candidateDirs.push(subMap[sName]);
+
+          for (const dirId of candidateDirs) {
+            const found = await findFileInFolder(dirId, item.name);
+            if (found && !seenIds.has(found.id)) {
+              if (await trashDriveFileById(found.id)) {
+                seenIds.add(found.id);
+                dirsToCheckEmpty.add(dirId);
+                trashedCount++;
+              }
+            }
+          }
+        }
+      }
+
+      // Sweep Marca/Modello/Progetto folders + legacy subfolders for deletedPartIds
+      if (deletedPartIds.length > 0) {
+        const matchesPartId = (nameStr) => deletedPartIds.some((pid) => {
+          const s = String(pid);
+          return nameStr === s || nameStr.startsWith(s + '_');
+        });
+
+        const sweepDirs = [];
+        for (const sn of [SUB_FOTO, SUB_FILE, SUB_ASSET]) {
+          if (subMap[sn]) sweepDirs.push(subMap[sn]);
+        }
+        for (const bf of rootSubs) {
+          if ([SUB_FOTO, SUB_FILE, SUB_ASSET].includes(bf.name)) continue;
+          try {
+            const level2 = await listSubfolders(bf.id);
+            for (const mf of level2) {
+              if ([SUB_FOTO, SUB_FILE, SUB_ASSET].includes(mf.name)) {
+                sweepDirs.push(mf.id);
+                continue;
+              }
+              try {
+                const projDirs = await listSubfolders(mf.id);
+                for (const pf of projDirs) {
+                  if (matchesPartId(pf.name) && !seenIds.has(pf.id)) {
+                    if (await trashDriveFileById(pf.id)) {
+                      seenIds.add(pf.id);
+                      trashedCount++;
+                    }
+                  } else {
+                    sweepDirs.push(pf.id);
+                  }
+                }
+              } catch { /* ignore */ }
+            }
+          } catch { /* ignore */ }
+        }
+
+        for (const pid of deletedPartIds) {
+          const pref = String(pid) + '_';
+          for (const dirId of sweepDirs) {
+            try {
+              const matches = await findFilesByPrefixInFolder(dirId, pref);
+              for (const m of matches) {
+                if (!seenIds.has(m.id)) {
+                  if (await trashDriveFileById(m.id)) {
+                    seenIds.add(m.id);
+                    trashedCount++;
+                  }
+                }
+              }
+            } catch (e) {
+              console.warn('Sweep OAuth prefix fallito:', pref, e);
+            }
+          }
+        }
+      }
+      for (const dId of dirsToCheckEmpty) {
+        await trashDriveFolderIfEmpty(dId, protectedDirs);
+      }
+      return { trashedCount, success: true };
+    }
+
+    // Apps Script Bridge batch deletion (with Brand -> Model -> Project support)
+    try {
+      const res = await callBridge(settings, {
+        action: 'deleteFiles',
+        files: filesToDelete.map((f) => ({
+          fileId: f.fileId || f.driveFileId || '',
+          brandFolder: f.brandFolder || '',
+          modelFolder: f.modelFolder || '',
+          projectFolder: f.projectFolder || '',
+          subfolder: f.subfolder || 'File',
+          name: f.name || ''
+        })),
+        deletedPartIds
+      });
+      return { trashedCount: res.trashedCount || 0, success: true };
+    } catch (err) {
+      console.warn('deleteFiles su Bridge fallito (aggiorna apps_script_bridge.gs a v3.9):', err);
+      return { trashedCount: 0, success: false, error: err.message };
+    }
+  }
+
+  // ---------- SPEED 1 (FAST LANE): Merge, Auto-Trash Deleted Files, Push Catalog JSON + CSV ----------
+  async function collectMediaTasks(mergedParts) {
+    const pendingUploads = [];
+    const pendingDownloads = [];
+    const localKeySet = new Set(await PartDB.getAllFileKeys());
+
+    for (const part of mergedParts) {
+      if (part.deleted) continue;
+      const groups = [
+        { list: part.photos || [], kind: 'photo' },
+        { list: part.attachments || [], kind: 'attachment' },
+        { list: part.assets || [], kind: 'asset' }
+      ];
+      const segs = getProjectPathSegments(part);
+      for (const g of groups) {
+        for (const ref of g.list) {
+          const hasLocal = localKeySet.has(ref.id);
+          if (hasLocal && !ref.driveFileId) {
+            pendingUploads.push({
+              partId: part.id,
+              brandFolder: segs.brandFolder,
+              modelFolder: segs.modelFolder,
+              projectFolder: segs.projectFolder,
+              ref,
+              kind: g.kind
+            });
+          } else if (!hasLocal && ref.driveFileId) {
+            pendingDownloads.push({
+              partId: part.id,
+              brandFolder: ref.driveBrandFolder || segs.brandFolder,
+              modelFolder: ref.driveModelFolder || segs.modelFolder,
+              projectFolder: ref.driveProjectFolder || segs.projectFolder,
+              ref,
+              kind: g.kind
+            });
+          }
+        }
+      }
+    }
+    return { pendingUploads, pendingDownloads };
+  }
+
+  async function syncCatalogFast(settings, localTaxonomy, localFilaments = [], localPrinters = [], localQueue = [], engine = null, pendingDeletions = [], onProgress = () => {}) {
+    const eng = engine || settings.syncEngine || 'bridge';
+    const folderId = parseFolderId(settings.driveFolderUrl);
+    if (!folderId) throw new Error('Incolla un link valido di una cartella Google Drive.');
+
+    let remoteParts = [];
+    let remoteTaxonomy = null;
+    let remoteFilaments = [];
+    let remotePrinters = [];
+    let remoteQueue = [];
+    let remoteSheetsSpreadsheetId = '';
+    let remoteModifiedTime = '';
+    let oauthContext = null;
+
+    if (eng === 'oauth') {
+      onProgress('Verifica cartella Asset centrale...', 14);
+      const assetDirId = await ensureSubfolder(folderId, SUB_ASSET);
+      onProgress('Lettura catalogo remoto...', 32);
+      const remoteCatalogMeta = await findFileInFolder(assetDirId, CATALOG_FILENAME);
+      if (remoteCatalogMeta) {
+        remoteModifiedTime = remoteCatalogMeta.modifiedTime || '';
+        const res = await apiFetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(remoteCatalogMeta.id)}?alt=media&supportsAllDrives=true`);
+        const remoteData = await res.json();
+        if (remoteData && Array.isArray(remoteData.parts)) remoteParts = remoteData.parts;
+        if (remoteData && remoteData.taxonomy) remoteTaxonomy = remoteData.taxonomy;
+        if (remoteData && Array.isArray(remoteData.filaments)) remoteFilaments = remoteData.filaments;
+        if (remoteData && Array.isArray(remoteData.printers)) remotePrinters = remoteData.printers;
+        if (remoteData && Array.isArray(remoteData.printQueue)) remoteQueue = remoteData.printQueue;
+        if (remoteData && remoteData.sheetsSpreadsheetId) remoteSheetsSpreadsheetId = String(remoteData.sheetsSpreadsheetId);
+      }
+      oauthContext = { assetDirId, remoteCatalogMeta, brandDirs: {} };
+    } else {
+      onProgress('Lettura catalogo Drive...', 28);
+      const readRes = await callBridge(settings, { action: 'readCatalog' });
+      remoteModifiedTime = readRes.modifiedTime || '';
+      if (readRes.found && readRes.catalog) {
+        if (Array.isArray(readRes.catalog.parts)) remoteParts = readRes.catalog.parts;
+        if (readRes.catalog.taxonomy) remoteTaxonomy = readRes.catalog.taxonomy;
+        if (Array.isArray(readRes.catalog.filaments)) remoteFilaments = readRes.catalog.filaments;
+        if (Array.isArray(readRes.catalog.printers)) remotePrinters = readRes.catalog.printers;
+        if (Array.isArray(readRes.catalog.printQueue)) remoteQueue = readRes.catalog.printQueue;
+        if (readRes.catalog.sheetsSpreadsheetId) remoteSheetsSpreadsheetId = String(readRes.catalog.sheetsSpreadsheetId);
+      }
+    }
+
+    const mergedTaxonomy = remoteTaxonomy
+      ? mergeTaxonomies(localTaxonomy, remoteTaxonomy)
+      : normalizeTaxonomy(localTaxonomy);
+
+    const localParts = await PartDB.getAllParts(true);
+    const mergedMap = new Map();
+    for (const p of remoteParts) mergedMap.set(p.id, p);
+
+    let uploadedCount = 0;
+    let downloadedCount = 0;
+    let needsRemoteWrite = false;
+
+    for (const local of localParts) {
+      const remote = mergedMap.get(local.id);
+      if (!remote) {
+        mergedMap.set(local.id, local);
+        uploadedCount++;
+        needsRemoteWrite = true;
+      } else {
+        const lTime = Date.parse(local.updatedAt || 0) || 0;
+        const rTime = Date.parse(remote.updatedAt || 0) || 0;
+        if (lTime > rTime) {
+          mergedMap.set(local.id, local);
+          uploadedCount++;
+          needsRemoteWrite = true;
+        } else if (rTime > lTime) {
+          mergedMap.set(local.id, remote);
+          downloadedCount++;
+        } else {
+          mergedMap.set(local.id, local);
+        }
+      }
+    }
+
+    const localIds = new Set(localParts.map((p) => p.id));
+    for (const r of remoteParts) {
+      if (!localIds.has(r.id)) downloadedCount++;
+    }
+
+    const mergedFilaments = mergeFilaments(localFilaments, remoteFilaments);
+    const mergedPrinters = mergeByIdTimestamp(localPrinters, remotePrinters);
+    const mergedQueue = mergeByIdTimestamp(localQueue, remoteQueue);
+    if (JSON.stringify(mergedTaxonomy) !== JSON.stringify(remoteTaxonomy || {})) needsRemoteWrite = true;
+    if (JSON.stringify(mergedFilaments) !== JSON.stringify(remoteFilaments || [])) needsRemoteWrite = true;
+    if (JSON.stringify(mergedPrinters) !== JSON.stringify(remotePrinters || [])) needsRemoteWrite = true;
+    if (JSON.stringify(mergedQueue) !== JSON.stringify(remoteQueue || [])) needsRemoteWrite = true;
+    if ((settings && settings.sheetsSpreadsheetId) && settings.sheetsSpreadsheetId !== remoteSheetsSpreadsheetId) needsRemoteWrite = true;
+
+    // --- AUTO-CLEANUP: Delete files on Google Drive & local blobs for deleted parts + removed files ---
+    const nowMs = Date.now();
+    const filesToTrashOnDrive = [];
+    const deletedPartIdsToSweep = [];
+    const partsCleanedThisRun = [];
+
+    for (const d of pendingDeletions || []) {
+      filesToTrashOnDrive.push({
+        fileId: d.driveFileId || d.fileId || '',
+        brandFolder: d.brandFolder || '',
+        modelFolder: d.modelFolder || '',
+        projectFolder: d.projectFolder || '',
+        subfolder: d.subfolder || getSubfolderForKind(d.kind),
+        name: d.name || ''
+      });
+    }
+
+    // Build set of all local file IDs still used by ANY active part (prevents data-loss on part ID rename!)
+    const activeFileIds = new Set();
+    for (const part of mergedMap.values()) {
+      if (part.deleted) continue;
+      for (const r of part.photos || []) activeFileIds.add(r.id);
+      for (const r of part.attachments || []) activeFileIds.add(r.id);
+      for (const r of part.assets || []) activeFileIds.add(r.id);
+    }
+
+    let nextUndoExpiryMs = 0;
+
+    for (const part of mergedMap.values()) {
+      if (!part.deleted) continue;
+      if (part.undoPendingUntil && nowMs < part.undoPendingUntil) {
+        if (!nextUndoExpiryMs || part.undoPendingUntil < nextUndoExpiryMs) {
+          nextUndoExpiryMs = part.undoPendingUntil;
+        }
+        continue;
+      }
+
+      // Always ensure local binary blobs are removed for finalized deleted parts ONLY if not referenced by an active part
+      const allRefs = [
+        ...(part.photos || []).map((r) => ({ r, kind: 'photo' })),
+        ...(part.attachments || []).map((r) => ({ r, kind: 'attachment' })),
+        ...(part.assets || []).map((r) => ({ r, kind: 'asset' }))
+      ];
+
+      const batchDelIds = [];
+      for (const entry of allRefs) {
+        if (!activeFileIds.has(entry.r.id)) batchDelIds.push(entry.r.id);
+      }
+      if (batchDelIds.length > 0) await PartDB.deleteFilesBatch(batchDelIds);
+
+      if (!part.driveCleaned) {
+        const pSegs = getProjectPathSegments(part);
+        for (const entry of allRefs) {
+          filesToTrashOnDrive.push({
+            fileId: entry.r.driveFileId || '',
+            brandFolder: entry.r.driveBrandFolder || pSegs.brandFolder,
+            modelFolder: entry.r.driveModelFolder || pSegs.modelFolder,
+            projectFolder: entry.r.driveProjectFolder || pSegs.projectFolder,
+            subfolder: getSubfolderForKind(entry.kind),
+            name: entry.r.name || ''
+          });
+        }
+        deletedPartIdsToSweep.push(part.id);
+        partsCleanedThisRun.push(part);
+      }
+    }
+
+    let driveDeletedCount = 0;
+    let deletionsCleared = false;
+
+    if (filesToTrashOnDrive.length > 0 || deletedPartIdsToSweep.length > 0) {
+      onProgress('Pulizia automatica file eliminati su Google Drive...', 58);
+      const delRes = await deleteRemoteFiles(
+        settings,
+        eng,
+        filesToTrashOnDrive,
+        deletedPartIdsToSweep,
+        oauthContext
+      );
+      if (delRes.success) {
+        driveDeletedCount = delRes.trashedCount || 0;
+        deletionsCleared = true;
+        for (const part of partsCleanedThisRun) {
+          part.driveCleaned = true;
+          part.photos = [];
+          part.attachments = [];
+          part.assets = [];
+          delete part.undoPendingUntil;
+          needsRemoteWrite = true;
+        }
+      }
+    }
+
+    const localPartById = new Map(localParts.map((p) => [p.id, p]));
+    const cleanedSet = new Set(partsCleanedThisRun.map((p) => p.id));
+    const mergedParts = Array.from(mergedMap.values());
+    const partsToPersist = mergedParts.filter((part) => {
+      if (cleanedSet.has(part.id)) return true;
+      const loc = localPartById.get(part.id);
+      if (!loc) return true;
+      return (Date.parse(part.updatedAt || 0) || 0) > (Date.parse(loc.updatedAt || 0) || 0);
+    });
+    if (partsToPersist.length > 0) {
+      await PartDB.savePartsBatch(partsToPersist);
+    }
+
+    const syncedAt = new Date().toISOString();
+    let finalModifiedTime = remoteModifiedTime;
+
+    if (needsRemoteWrite || !remoteModifiedTime) {
+      onProgress('Salvataggio catalogo su Drive...', 80);
+      finalModifiedTime = await writeCatalogOnly(settings, mergedParts, mergedTaxonomy, mergedFilaments, mergedPrinters, mergedQueue, eng, oauthContext, syncedAt);
+    }
+
+    const mediaTasks = settings.syncMedia !== false
+      ? await collectMediaTasks(mergedParts)
+      : { pendingUploads: [], pendingDownloads: [] };
+
+    onProgress('Catalogo sincronizzato!', 100);
+
+    return {
+      mode: eng,
+      total: mergedParts.filter((p) => !p.deleted).length,
+      uploadedCount,
+      downloadedCount,
+      driveDeletedCount,
+      deletionsCleared,
+      nextUndoExpiryMs,
+      sheetsSpreadsheetId: remoteSheetsSpreadsheetId || (settings && settings.sheetsSpreadsheetId) || '',
+      taxonomy: mergedTaxonomy,
+      filaments: mergedFilaments,
+      printers: mergedPrinters,
+      printQueue: mergedQueue,
+      syncedAt,
+      remoteModifiedTime: finalModifiedTime,
+      pendingUploads: mediaTasks.pendingUploads,
+      pendingDownloads: mediaTasks.pendingDownloads,
+      oauthContext
+    };
+  }
+
+  async function writeCatalogOnly(settings, parts, taxonomy, filaments = [], printers = [], printQueue = [], engine = null, oauthContext = null, syncedAt = null) {
+    const eng = engine || settings.syncEngine || 'bridge';
+    const folderId = parseFolderId(settings.driveFolderUrl);
+    const catalogPayload = {
+      schemaVersion: 8,
+      app: 'PartVault',
+      syncedAt: syncedAt || new Date().toISOString(),
+      sheetsSpreadsheetId: (settings && settings.sheetsSpreadsheetId) || '',
+      taxonomy,
+      filaments,
+      printers,
+      printQueue,
+      parts
+    };
+
+    if (eng === 'oauth') {
+      const assetDirId = (oauthContext && oauthContext.assetDirId)
+        ? oauthContext.assetDirId
+        : await ensureSubfolder(folderId, SUB_ASSET);
+      const remoteCatalogMeta = (oauthContext && oauthContext.remoteCatalogMeta)
+        ? oauthContext.remoteCatalogMeta
+        : await findFileInFolder(assetDirId, CATALOG_FILENAME);
+
+      const jsonBlob = new Blob([JSON.stringify(catalogPayload)], { type: 'application/json' });
+      const resJson = await uploadMultipart({
+        fileId: remoteCatalogMeta ? remoteCatalogMeta.id : null,
+        folderId: assetDirId,
+        name: CATALOG_FILENAME,
+        mimeType: 'application/json',
+        blob: jsonBlob
+      });
+
+      const csvMeta = await findFileInFolder(assetDirId, CSV_FILENAME);
+      const csvBlob = new Blob([buildCatalogCsvString(parts)], { type: 'text/csv;charset=utf-8' });
+      await uploadMultipart({
+        fileId: csvMeta ? csvMeta.id : null,
+        folderId: assetDirId,
+        name: CSV_FILENAME,
+        mimeType: 'text/csv',
+        blob: csvBlob
+      });
+      return resJson.modifiedTime || new Date().toISOString();
+    }
+
+    const wRes = await callBridge(settings, {
+      action: 'writeCatalog',
+      catalog: catalogPayload,
+      csvText: buildCatalogCsvString(parts)
+    });
+    return wRes.modifiedTime || new Date().toISOString();
+  }
+
+  // ---------- SPEED 2 (HIGH-SPEED PARALLEL BACKGROUND MEDIA QUEUE) ----------
+  async function runConcurrentPool(items, concurrency, worker) {
+    if (!items || items.length === 0) return;
+    let nextIdx = 0;
+    const workers = [];
+    const limit = Math.min(Math.max(1, concurrency), items.length);
+    for (let w = 0; w < limit; w++) {
+      workers.push((async () => {
+        while (true) {
+          const idx = nextIdx++;
+          if (idx >= items.length) break;
+          await worker(items[idx], idx);
+        }
+      })());
+    }
+    await Promise.all(workers);
+  }
+
+  async function processMediaQueue(settings, engine, tasks, oauthContext = null, onItemProgress = () => {}) {
+    const eng = engine || settings.syncEngine || 'bridge';
+    const folderId = parseFolderId(settings.driveFolderUrl);
+    const uploads = tasks.pendingUploads || [];
+    const downloads = tasks.pendingDownloads || [];
+    const total = uploads.length + downloads.length;
+    if (total === 0) return { uploaded: 0, downloaded: 0, catalogUpdated: false, remoteModifiedTime: '' };
+
+    const ctx = oauthContext || { brandDirs: {}, inFlightFolders: new Map() };
+    if (!ctx.brandDirs) ctx.brandDirs = {};
+    if (!ctx.inFlightFolders) ctx.inFlightFolders = new Map();
+
+    let done = 0;
+    let uploadedCount = 0;
+    let downloadedCount = 0;
+    let catalogDirty = false;
+
+    const uploadedFileRecords = [];
+    const uploadedRefsByPart = new Map(); // partId -> [{ kind, refId, driveFileId, brandFolder, modelFolder, projectFolder }]
+    const downloadedFileRecords = [];
+
+    const recordUploadSuccess = (item, localFile, newDriveId, brandFolder, modelFolder, projectFolder) => {
+      localFile.driveFileId = newDriveId;
+      localFile.driveBrandFolder = brandFolder;
+      localFile.driveModelFolder = modelFolder;
+      localFile.driveProjectFolder = projectFolder;
+      uploadedFileRecords.push(localFile);
+
+      if (!uploadedRefsByPart.has(item.partId)) uploadedRefsByPart.set(item.partId, []);
+      uploadedRefsByPart.get(item.partId).push({
+        kind: item.kind,
+        refId: item.ref.id,
+        driveFileId: newDriveId,
+        brandFolder,
+        modelFolder,
+        projectFolder
+      });
+      uploadedCount++;
+      catalogDirty = true;
+    };
+
+    // --- UPLOADS ---
+    if (uploads.length > 0) {
+      if (eng === 'oauth') {
+        // OAuth: 3 parallel multipart uploads with deduplicated folder creation
+        await runConcurrentPool(uploads, 3, async (item) => {
+          const brandFolder = sanitizeBrandFolderName(item.brandFolder);
+          const modelFolder = sanitizeModelFolderName(item.modelFolder);
+          const projectFolder = sanitizeFolderSegment(item.projectFolder, item.partId || 'Progetto', 80);
+          const localFile = await PartDB.getFile(item.ref.id);
+          if (!localFile || !localFile.blob) {
+            done++;
+            return;
+          }
+          try {
+            const targetDirId = await ensureProjectFolder(folderId, brandFolder, modelFolder, projectFolder, ctx);
+            const existing = await findFileInFolder(targetDirId, item.ref.name);
+            const up = await uploadMultipart({
+              fileId: existing ? existing.id : null,
+              folderId: targetDirId,
+              name: item.ref.name,
+              mimeType: item.ref.mime || 'application/octet-stream',
+              blob: localFile.blob
+            });
+            if (up && up.id) {
+              recordUploadSuccess(item, localFile, up.id, brandFolder, modelFolder, projectFolder);
+            }
+          } catch (err) {
+            console.warn('Upload media OAuth fallito:', item.ref.name, err);
+          } finally {
+            done++;
+            onItemProgress(`Invio ${brandFolder}/${modelFolder}/${projectFolder}/${item.ref.name} (${done}/${total})`, Math.round((done / total) * 100));
+          }
+        });
+      } else {
+        // Bridge: batch smaller files (up to 4 files / 3.5MB raw per HTTP call) + 2 concurrent workers!
+        const MAX_BATCH_BYTES = 3.5 * 1024 * 1024;
+        const MAX_BATCH_COUNT = 4;
+        const batches = [];
+        let curBatch = [];
+        let curBytes = 0;
+
+        for (const item of uploads) {
+          const estSize = (item.ref && item.ref.size) || 0;
+          if (estSize > MAX_BATCH_BYTES) {
+            if (curBatch.length > 0) { batches.push(curBatch); curBatch = []; curBytes = 0; }
+            batches.push([item]);
+          } else {
+            if (curBatch.length >= MAX_BATCH_COUNT || (curBytes + estSize > MAX_BATCH_BYTES && curBatch.length > 0)) {
+              batches.push(curBatch);
+              curBatch = [];
+              curBytes = 0;
+            }
+            curBatch.push(item);
+            curBytes += estSize;
+          }
+        }
+        if (curBatch.length > 0) batches.push(curBatch);
+
+        let batchSupported = true;
+
+        await runConcurrentPool(batches, 2, async (group) => {
+          const prepared = [];
+          for (const item of group) {
+            const localFile = await PartDB.getFile(item.ref.id);
+            if (!localFile || !localFile.blob) { done++; continue; }
+            const b64 = await PartDB.blobToBase64(localFile.blob);
+            prepared.push({
+              item,
+              localFile,
+              brandFolder: sanitizeBrandFolderName(item.brandFolder),
+              modelFolder: sanitizeModelFolderName(item.modelFolder),
+              projectFolder: sanitizeFolderSegment(item.projectFolder, item.partId || 'Progetto', 80),
+              subfolder: getSubfolderForKind(item.kind),
+              b64
+            });
+          }
+          if (prepared.length === 0) return;
+
+          // Try fast uploadFilesBatch when >= 2 files and bridge supports v3.9
+          if (batchSupported && prepared.length >= 2) {
+            try {
+              onItemProgress(`Invio batch (${prepared.length} file)... (${done}/${total})`, Math.round((done / total) * 100));
+              const res = await callBridge(settings, {
+                action: 'uploadFilesBatch',
+                files: prepared.map((p) => ({
+                  id: p.item.ref.id,
+                  brandFolder: p.brandFolder,
+                  modelFolder: p.modelFolder,
+                  projectFolder: p.projectFolder,
+                  subfolder: p.subfolder,
+                  name: p.item.ref.name,
+                  mime: p.item.ref.mime || 'application/octet-stream',
+                  base64: p.b64
+                }))
+              });
+              const resMap = new Map((res.results || []).map((r) => [r.id, r]));
+              for (const p of prepared) {
+                const r = resMap.get(p.item.ref.id);
+                if (r && r.ok && r.fileId) {
+                  recordUploadSuccess(p.item, p.localFile, r.fileId, p.brandFolder, p.modelFolder, p.projectFolder);
+                }
+                done++;
+              }
+              onItemProgress(`Batch completato (${done}/${total})`, Math.round((done / total) * 100));
+              return;
+            } catch (err) {
+              if (/non riconosciuta/i.test(String(err.message || ''))) {
+                batchSupported = false;
+              } else {
+                console.warn('uploadFilesBatch fallback a upload singolo:', err);
+              }
+            }
+          }
+
+          // Single upload fallback (or single large file)
+          for (const p of prepared) {
+            try {
+              const up = await callBridge(settings, {
+                action: 'uploadFile',
+                brandFolder: p.brandFolder,
+                modelFolder: p.modelFolder,
+                projectFolder: p.projectFolder,
+                subfolder: p.subfolder,
+                name: p.item.ref.name,
+                mime: p.item.ref.mime || 'application/octet-stream',
+                base64: p.b64
+              });
+              if (up && up.fileId) {
+                recordUploadSuccess(p.item, p.localFile, up.fileId, p.brandFolder, p.modelFolder, p.projectFolder);
+              }
+            } catch (err) {
+              console.warn('Upload media Bridge fallito:', p.item.ref.name, err);
+            } finally {
+              done++;
+              onItemProgress(`Invio ${p.brandFolder}/${p.modelFolder}/${p.projectFolder}/${p.item.ref.name} (${done}/${total})`, Math.round((done / total) * 100));
+            }
+          }
+        });
+      }
+    }
+
+    // Persist uploaded file records & updated part refs in single batch transactions!
+    if (uploadedFileRecords.length > 0) {
+      await PartDB.saveFilesBatch(uploadedFileRecords);
+    }
+    if (uploadedRefsByPart.size > 0) {
+      const partsToUpdate = [];
+      for (const [partId, updates] of uploadedRefsByPart.entries()) {
+        const latestPart = await PartDB.getPart(partId);
+        if (!latestPart || latestPart.deleted) continue;
+        let touched = false;
+        for (const u of updates) {
+          const arrKey = u.kind === 'photo' ? 'photos' : u.kind === 'asset' ? 'assets' : 'attachments';
+          const targetRef = (latestPart[arrKey] || []).find((r) => r.id === u.refId);
+          if (targetRef) {
+            targetRef.driveFileId = u.driveFileId;
+            targetRef.driveBrandFolder = u.brandFolder;
+            targetRef.driveModelFolder = u.modelFolder;
+            targetRef.driveProjectFolder = u.projectFolder;
+            touched = true;
+          }
+        }
+        if (touched) partsToUpdate.push(latestPart);
+      }
+      if (partsToUpdate.length > 0) await PartDB.savePartsBatch(partsToUpdate);
+    }
+
+    // --- DOWNLOADS (Concurrent Worker Pool) ---
+    if (downloads.length > 0) {
+      const dlConcurrency = eng === 'oauth' ? 3 : 2;
+      await runConcurrentPool(downloads, dlConcurrency, async (item) => {
+        const subfolder = getSubfolderForKind(item.kind);
+        const brandFolder = sanitizeBrandFolderName(item.brandFolder);
+        const modelFolder = sanitizeModelFolderName(item.modelFolder);
+        const projectFolder = sanitizeFolderSegment(item.projectFolder, item.partId || 'Progetto', 80);
+
+        try {
+          let blob = null;
+          if (eng === 'oauth') {
+            const bRes = await apiFetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(item.ref.driveFileId)}?alt=media&supportsAllDrives=true`);
+            blob = await bRes.blob();
+          } else {
+            const dl = await callBridge(settings, {
+              action: 'downloadFile',
+              brandFolder,
+              modelFolder,
+              projectFolder,
+              subfolder,
+              name: item.ref.name,
+              fileId: item.ref.driveFileId
+            });
+            blob = PartDB.base64ToBlob(dl.base64, dl.mime || item.ref.mime);
+          }
+
+          if (blob) {
+            downloadedFileRecords.push({
+              id: item.ref.id,
+              partId: item.partId,
+              kind: item.kind,
+              name: item.ref.name,
+              mime: item.ref.mime || blob.type || 'application/octet-stream',
+              size: blob.size,
+              blob,
+              driveFileId: item.ref.driveFileId,
+              driveBrandFolder: item.ref.driveBrandFolder || brandFolder,
+              driveModelFolder: item.ref.driveModelFolder || modelFolder,
+              driveProjectFolder: item.ref.driveProjectFolder || projectFolder,
+              createdAt: item.ref.createdAt || new Date().toISOString()
+            });
+            downloadedCount++;
+          }
+        } catch (err) {
+          console.warn('Download media in coda fallito:', item.ref.name, err);
+        } finally {
+          done++;
+          onItemProgress(`Download ${brandFolder}/${modelFolder}/${projectFolder}/${item.ref.name} (${done}/${total})`, Math.round((done / total) * 100));
+        }
+      });
+
+      if (downloadedFileRecords.length > 0) {
+        await PartDB.saveFilesBatch(downloadedFileRecords);
+      }
+    }
+
+    let remoteModifiedTime = '';
+    if (catalogDirty) {
+      const freshParts = await PartDB.getAllParts(true);
+      const savedTax = await Platform.getStorage('taxonomy_v4', null);
+      const savedFil = await Platform.getStorage('filaments_v1', []);
+      const savedPrn = await Platform.getStorage('printers_v1', []);
+      const savedQ = await Platform.getStorage('printQueue_v1', []);
+      remoteModifiedTime = await writeCatalogOnly(
+        settings,
+        freshParts,
+        normalizeTaxonomy(savedTax),
+        Array.isArray(savedFil) ? savedFil : [],
+        Array.isArray(savedPrn) ? savedPrn : [],
+        Array.isArray(savedQ) ? savedQ : [],
+        eng,
+        ctx
+      );
+    }
+
+    return {
+      uploaded: uploadedCount,
+      downloaded: downloadedCount,
+      catalogUpdated: catalogDirty,
+      remoteModifiedTime
+    };
+  }
+
+  return {
+    SUB_FOTO,
+    SUB_FILE,
+    SUB_ASSET,
+    APPS_SCRIPT_TEMPLATE,
+    generateReadableCode,
+    normalizeTaxonomy,
+    mergeTaxonomies,
+    encodeTeamInvite,
+    decodeTeamInvite,
+    generateTeamConfigSource,
+    parseFolderId,
+    sanitizeFolderSegment,
+    sanitizeBrandFolderName,
+    sanitizeModelFolderName,
+    buildProjectFolderName,
+    getProjectPathSegments,
+    mergeByIdTimestamp,
+    mergeFilaments,
+    buildCatalogCsvString,
+    buildFilamentsCsvString,
+    getSubfolderForKind,
+    isConfigured,
+    isOAuthConnected,
+    hasSheetsScope,
+    loadCachedToken,
+    connectOAuth,
+    disconnectOAuth,
+    apiFetch,
+    findFileInFolder,
+    testBridge,
+    checkRemoteMeta,
+    deleteRemoteFiles,
+    syncCatalogFast,
+    processMediaQueue
+  };
+})();

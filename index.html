@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="it" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>PartVault</title>
+  <meta name="theme-color" content="#15191E">
+  <meta name="description" content="PartVault mobile: catalogo ricambi, bobine e coda di stampa dell'officina.">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="PartVault">
+  <link rel="stylesheet" href="sidepanel.css">
+  <link rel="stylesheet" href="mobile.css">
+</head>
+<body class="pv-mobile">
+  <!-- Blocco PIN (stessi ID del pannello laterale) -->
+  <div id="sp-lock" class="sp-lock hidden">
+    <div class="sp-lock-card">
+      <img src="icons/icon48.png" alt="" class="sp-lock-logo">
+      <h2>PartVault protetto</h2>
+      <p>Inserisci il PIN di questo telefono.</p>
+      <form id="sp-lock-form" autocomplete="off">
+        <input id="sp-lock-pin" type="password" inputmode="numeric" class="sp-input" placeholder="PIN" required>
+        <div id="sp-lock-err" class="sp-lock-err hidden">PIN errato.</div>
+        <button type="submit" class="sp-btn sp-btn-primary" style="width:100%; margin-top:8px;">Sblocca</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Prima configurazione -->
+  <div id="m-setup" class="m-sheet-screen hidden" role="dialog" aria-modal="true" aria-labelledby="m-setup-title">
+    <div class="m-setup-card">
+      <img src="icons/icon-192.png" alt="" class="m-setup-logo">
+      <h1 id="m-setup-title">Collega questo telefono</h1>
+      <p class="m-setup-lead">Incolla il Codice Invito Team generato dal PC: PartVault Studio → Impostazioni → <strong>Copia Codice Invito Team</strong>.</p>
+
+      <form id="m-setup-form" autocomplete="off">
+        <label class="sp-lbl" for="m-invite">Codice Invito Team</label>
+        <textarea id="m-invite" class="sp-input m-invite" rows="3" placeholder="PVTEAM-1-..." spellcheck="false" autocapitalize="off"></textarea>
+
+        <details class="m-manual">
+          <summary>Non ho il codice: configura a mano</summary>
+          <div class="sp-field">
+            <label class="sp-lbl" for="m-folder">Link cartella Google Drive</label>
+            <input id="m-folder" class="sp-input" type="url" placeholder="https://drive.google.com/drive/folders/...">
+          </div>
+          <div class="sp-field">
+            <label class="sp-lbl" for="m-bridge-url">URL Web App Apps Script</label>
+            <input id="m-bridge-url" class="sp-input" type="url" placeholder="https://script.google.com/macros/s/.../exec">
+          </div>
+          <div class="sp-field">
+            <label class="sp-lbl" for="m-bridge-secret">Chiave segreta</label>
+            <input id="m-bridge-secret" class="sp-input" type="password" autocapitalize="off">
+          </div>
+        </details>
+
+        <div class="sp-field">
+          <label class="sp-lbl" for="m-operator">Il tuo nome (compare nello storico modifiche)</label>
+          <input id="m-operator" class="sp-input" type="text" placeholder="Es. Marco – telefono">
+        </div>
+        <div class="sp-field">
+          <label class="sp-lbl" for="m-pin">PIN di questo telefono <span class="m-opt">(facoltativo, min. 4 cifre)</span></label>
+          <input id="m-pin" class="sp-input" type="password" inputmode="numeric" placeholder="Lascia vuoto per non usarlo">
+        </div>
+
+        <div id="m-setup-err" class="m-error hidden" role="alert"></div>
+        <button type="submit" id="m-setup-submit" class="sp-btn sp-btn-primary m-btn-block">Collega e scarica il catalogo</button>
+        <button type="button" id="m-setup-offline" class="sp-btn m-btn-block">Usa senza Drive (solo questo telefono)</button>
+      </form>
+    </div>
+  </div>
+
+  <header class="sp-header">
+    <div class="sp-brand">
+      <img src="icons/icon48.png" alt="">
+      <div>
+        <div class="sp-brand-title">PartVault <span class="sp-ver">mobile</span></div>
+        <div class="sp-brand-sub"><span id="sp-company">Officina</span> · <span id="m-sync-status">Locale</span></div>
+      </div>
+    </div>
+    <div class="sp-header-acts">
+      <button type="button" id="m-btn-scan" class="sp-btn m-icon-btn" title="Scansiona etichetta QR" aria-label="Scansiona etichetta QR">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M7 12h10"/></svg>
+      </button>
+      <button type="button" id="m-btn-sync" class="sp-btn m-icon-btn" title="Sincronizza con Google Drive" aria-label="Sincronizza con Google Drive">
+        <span id="m-sync-dot" class="m-sync-dot"></span>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
+      </button>
+      <button type="button" id="m-btn-menu" class="sp-btn m-icon-btn" title="Impostazioni" aria-label="Impostazioni">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+      </button>
+    </div>
+    <div id="m-sync-bar" class="m-sync-bar hidden"><div id="m-sync-fill" class="m-sync-fill"></div></div>
+  </header>
+
+  <nav class="sp-tabs" id="sp-tabs" role="tablist">
+    <button type="button" class="sp-tab active" data-sp-tab="catalog">Catalogo <span id="sp-cnt-parts" class="sp-cnt">0</span></button>
+    <button type="button" class="sp-tab" data-sp-tab="filament">+ Filamento</button>
+    <button type="button" class="sp-tab" data-sp-tab="queue">Coda <span id="sp-cnt-queue" class="sp-cnt">0</span></button>
+  </nav>
+
+  <main class="sp-main">
+    <section id="sp-view-catalog" class="sp-view">
+      <div class="sp-search-wrap">
+        <input id="sp-search" class="sp-input" type="search" placeholder="Cerca codice, pezzo, marca o modello..." enterkeyhint="search">
+      </div>
+      <div id="sp-parts-list" class="sp-list"></div>
+      <div id="sp-parts-empty" class="sp-empty hidden">
+        Nessun ricambio. Collega Drive dal menu <strong>☰</strong> per scaricare il catalogo creato sul PC.
+      </div>
+    </section>
+
+    <section id="sp-view-filament" class="sp-view hidden">
+      <div class="sp-capture-banner">
+        <div class="sp-capture-head">
+          <strong>Aggiungi da Amazon o Bambu Store</strong>
+        </div>
+        <div id="sp-captured-info" class="sp-capture-sub">Su Android: dalla pagina del prodotto tocca <strong>Condividi → PartVault</strong> e il modulo si compila da solo. Altrimenti usa la ricerca SpoolmanDB qui sotto.</div>
+      </div>
+
+      <div class="sp-smdb-wrap">
+        <label for="sp-smdb-input" class="sp-lbl">Cerca in SpoolmanDB (compila colore e tara)</label>
+        <input id="sp-smdb-input" class="sp-input" type="text" placeholder="Es. Bambu PETG-CF, Sunlu PLA+...">
+        <div id="sp-smdb-results" class="sp-smdb-results hidden"></div>
+      </div>
+
+      <form id="sp-fil-form" class="sp-form" autocomplete="off">
+        <div class="sp-grid-2">
+          <div class="sp-field">
+            <label for="sp-fil-model" class="sp-lbl">Marca / Modello *</label>
+            <input id="sp-fil-model" class="sp-input" type="text" placeholder="Bambu Lab, Sunlu..." required>
+          </div>
+          <div class="sp-field">
+            <label for="sp-fil-type" class="sp-lbl">Materiale *</label>
+            <input id="sp-fil-type" class="sp-input" type="text" placeholder="PETG-CF, PLA+..." required>
+          </div>
+        </div>
+
+        <div class="sp-field">
+          <label for="sp-fil-color-name" class="sp-lbl">Colore *</label>
+          <div class="sp-row">
+            <input id="sp-fil-color-hex" class="sp-color-input" type="color" value="#1a1d22" aria-label="Tonalità colore">
+            <input id="sp-fil-color-name" class="sp-input" type="text" placeholder="Nero Carbonio, Rosso..." required>
+          </div>
+        </div>
+
+        <div class="sp-field">
+          <span class="sp-lbl">Affidabilità (A–F)</span>
+          <div id="sp-grade-picker" class="sp-grade-picker">
+            <button type="button" class="sp-grade-btn active" data-grade="">—</button>
+            <button type="button" class="sp-grade-btn grade-A" data-grade="A">A</button>
+            <button type="button" class="sp-grade-btn grade-B" data-grade="B">B</button>
+            <button type="button" class="sp-grade-btn grade-C" data-grade="C">C</button>
+            <button type="button" class="sp-grade-btn grade-D" data-grade="D">D</button>
+            <button type="button" class="sp-grade-btn grade-E" data-grade="E">E</button>
+            <button type="button" class="sp-grade-btn grade-F" data-grade="F">F</button>
+          </div>
+        </div>
+
+        <div class="sp-grid-3">
+          <div class="sp-field">
+            <label for="sp-fil-location" class="sp-lbl">Ubicazione *</label>
+            <input id="sp-fil-location" class="sp-input" type="text" value="Da posizionare" required>
+          </div>
+          <div class="sp-field">
+            <label for="sp-fil-price" class="sp-lbl">€/kg</label>
+            <input id="sp-fil-price" class="sp-input" type="number" inputmode="decimal" step="0.5" min="0" placeholder="22">
+          </div>
+          <div class="sp-field">
+            <label for="sp-fil-tare" class="sp-lbl">Tara (g)</label>
+            <input id="sp-fil-tare" class="sp-input" type="number" inputmode="numeric" step="1" min="0" placeholder="250">
+          </div>
+        </div>
+
+        <div class="sp-field">
+          <label for="sp-fil-url" class="sp-lbl">Link acquisto</label>
+          <input id="sp-fil-url" class="sp-input" type="url" placeholder="https://...">
+        </div>
+
+        <div class="sp-field">
+          <label for="sp-fil-notes" class="sp-lbl">Note tecniche</label>
+          <input id="sp-fil-notes" class="sp-input" type="text" placeholder="Ugello, piatto, essiccazione...">
+        </div>
+
+        <button type="submit" class="sp-btn sp-btn-primary m-btn-block">Salva in Libreria Filamenti</button>
+      </form>
+    </section>
+
+    <section id="sp-view-queue" class="sp-view hidden">
+      <div id="sp-queue-list" class="sp-list"></div>
+      <div id="sp-queue-empty" class="sp-empty hidden">Nessun ordine attivo in coda di stampa.</div>
+    </section>
+  </main>
+
+  <!-- Scanner QR -->
+  <div id="m-scan" class="m-sheet-screen m-scan hidden" role="dialog" aria-modal="true" aria-label="Scansiona etichetta">
+    <div class="m-scan-top">
+      <strong>Inquadra l'etichetta QR</strong>
+      <button type="button" id="m-scan-close" class="sp-btn">Chiudi</button>
+    </div>
+    <div class="m-scan-stage">
+      <video id="m-scan-video" playsinline muted></video>
+      <div class="m-scan-frame" aria-hidden="true"></div>
+      <div id="m-scan-msg" class="m-scan-msg hidden"></div>
+    </div>
+    <form id="m-scan-manual" class="m-scan-manual" autocomplete="off">
+      <label for="m-scan-code" class="sp-lbl">Oppure scrivi il codice</label>
+      <div class="sp-row">
+        <input id="m-scan-code" class="sp-input" type="text" placeholder="PAN-MON-001 o BAM-PETGCF-NER" autocapitalize="characters" enterkeyhint="go">
+        <button type="submit" class="sp-btn sp-btn-primary">Apri</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- Scheda informazioni (bobina trovata via QR) -->
+  <div id="m-info" class="m-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="m-info-title">
+    <div class="m-bottom-sheet">
+      <div class="m-sheet-handle" aria-hidden="true"></div>
+      <h2 id="m-info-title">Bobina</h2>
+      <div id="m-info-body"></div>
+      <button type="button" id="m-info-close" class="sp-btn m-btn-block">Chiudi</button>
+    </div>
+  </div>
+
+  <!-- Menu impostazioni -->
+  <div id="m-menu" class="m-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="m-menu-title">
+    <div class="m-bottom-sheet">
+      <div class="m-sheet-handle" aria-hidden="true"></div>
+      <h2 id="m-menu-title">Impostazioni telefono</h2>
+
+      <div class="m-menu-row">
+        <div>
+          <div class="m-menu-label">Google Drive</div>
+          <div id="m-menu-drive" class="m-menu-sub">Non collegato</div>
+        </div>
+        <button type="button" id="m-menu-connect" class="sp-btn">Collega</button>
+      </div>
+
+      <div class="m-menu-row">
+        <label for="m-photo-mode" class="m-menu-label">Foto da scaricare</label>
+        <select id="m-photo-mode" class="sp-input m-select">
+          <option value="cover">Solo copertina</option>
+          <option value="all">Tutte le foto</option>
+          <option value="none">Nessuna</option>
+        </select>
+      </div>
+
+      <div class="m-menu-row">
+        <label for="m-autosync" class="m-menu-label">Sincronizzazione automatica</label>
+        <select id="m-autosync" class="sp-input m-select">
+          <option value="true">Attiva</option>
+          <option value="false">Solo col pulsante</option>
+        </select>
+      </div>
+
+      <div class="m-menu-row">
+        <label for="m-theme" class="m-menu-label">Tema</label>
+        <select id="m-theme" class="sp-input m-select">
+          <option value="dark">Scuro</option>
+          <option value="light">Chiaro</option>
+        </select>
+      </div>
+
+      <div class="m-menu-row">
+        <label for="m-menu-operator" class="m-menu-label">Nome operatore</label>
+        <input id="m-menu-operator" class="sp-input m-select" type="text">
+      </div>
+
+      <div class="m-menu-actions">
+        <button type="button" id="m-menu-lock" class="sp-btn">Blocca ora</button>
+        <button type="button" id="m-menu-reset" class="sp-btn m-btn-danger">Scollega e cancella dati dal telefono</button>
+      </div>
+      <p id="m-menu-version" class="m-menu-foot"></p>
+      <button type="button" id="m-menu-close" class="sp-btn sp-btn-primary m-btn-block">Fatto</button>
+    </div>
+  </div>
+
+  <input id="m-photo-input" type="file" accept="image/*" capture="environment" class="hidden">
+
+  <div id="sp-toast" class="sp-toast hidden" role="status" aria-live="polite"></div>
+
+  <script src="platform.js"></script>
+  <script src="db.js"></script>
+  <script src="spoolmandb.js"></script>
+  <script src="drive_sync.js"></script>
+  <script src="mobile.js"></script>
+  <script src="sidepanel.js"></script>
+</body>
+</html>
