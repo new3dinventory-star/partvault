@@ -1,4 +1,4 @@
-// PartVault Studio v4.3.8 — Shell App Nativa 10/10 (PWA)
+// PartVault Studio v4.4.0 — Shell App Nativa 10/10 (PWA)
 // Non modifica app.js: mantiene 100% compatibilità con l'estensione Chrome.
 // Novità v4.3.7-app:
 //  - Condivisione nativa Foto + Scheda su WhatsApp (navigator.share con File)
@@ -238,7 +238,21 @@
     return !!document.querySelector('.pv-sheet-backdrop.pv-open');
   }
 
-  function showUpdateBanner() {
+  let waitingSwWorker = null;
+
+  function applyWaitingUpdate() {
+    swReloading = true;
+    if (waitingSwWorker) {
+      waitingSwWorker.postMessage({ type: 'SKIP_WAITING' });
+      // Fallback reload if controllerchange does not fire quickly
+      setTimeout(() => location.reload(), 1200);
+    } else {
+      location.reload();
+    }
+  }
+
+  function showUpdateBanner(worker = null) {
+    if (worker) waitingSwWorker = worker;
     if ($('pwa-update')) return;
     const bar = document.createElement('div');
     bar.id = 'pwa-update';
@@ -247,8 +261,18 @@
       '<button type="button" class="btn btn-sm" id="pwa-update-later">Dopo</button>' +
       '<button type="button" class="btn btn-sm btn-primary" id="pwa-update-go">Aggiorna</button>';
     document.body.appendChild(bar);
-    $('pwa-update-go').addEventListener('click', () => { swReloading = true; location.reload(); });
+    $('pwa-update-go').addEventListener('click', applyWaitingUpdate);
     $('pwa-update-later').addEventListener('click', () => bar.remove());
+  }
+
+  function handleWaitingWorker(worker) {
+    if (!worker) return;
+    waitingSwWorker = worker;
+    if (performance.now() < 8000 && !hasWorkInProgress()) {
+      applyWaitingUpdate();
+    } else {
+      showUpdateBanner(worker);
+    }
   }
 
   function registerServiceWorker() {
@@ -258,8 +282,8 @@
 
     const hadController = !!navigator.serviceWorker.controller;
     navigator.serviceWorker.addEventListener('controllerchange', () => {
-      if (!hadController || swReloading) return;
-      if (performance.now() < 8000 || !hasWorkInProgress()) {
+      if (!hadController) return;
+      if (swReloading || performance.now() < 8000 || !hasWorkInProgress()) {
         swReloading = true;
         location.reload();
         return;
@@ -268,6 +292,16 @@
     });
 
     navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((reg) => {
+      if (reg.waiting) handleWaitingWorker(reg.waiting);
+      reg.addEventListener('updatefound', () => {
+        const nw = reg.installing;
+        if (!nw) return;
+        nw.addEventListener('statechange', () => {
+          if (nw.state === 'installed' && navigator.serviceWorker.controller) {
+            handleWaitingWorker(nw);
+          }
+        });
+      });
       reg.update().catch(() => {});
       document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'visible') reg.update().catch(() => {});
@@ -386,8 +420,9 @@
       specs,
       `Prezzo: *${formatMoneyIT(part.price)}*`
     ].filter(Boolean);
-    if (part.description && String(part.description).trim()) {
-      lines.push('', String(part.description).trim());
+    const clientDesc = String(part.clientNotes || part.description || '').trim();
+    if (clientDesc) {
+      lines.push('', clientDesc);
     }
     return lines.join('\n');
   }
@@ -536,7 +571,10 @@
     }
   }
 
+  let scanSessionId = 0;
+
   async function openScanner() {
+    const mySession = ++scanSessionId;
     $('pwa-scan').classList.remove('hidden');
     $('pwa-scan-code').value = '';
     scanTorchOn = false;
@@ -562,8 +600,9 @@
       scanMsg('Fotocamera non disponibile (verifica connessione HTTPS). Scrivi il codice qui sotto.');
       return;
     }
+    let stream;
     try {
-      scanStream = await navigator.mediaDevices.getUserMedia({
+      stream = await navigator.mediaDevices.getUserMedia({
         video: {
           facingMode: { ideal: 'environment' },
           width: { ideal: 1280 },
@@ -572,9 +611,16 @@
         audio: false
       });
     } catch {
-      scanMsg('Permesso fotocamera negato. Consentilo dalle impostazioni del browser, oppure scrivi il codice qui sotto.');
+      if (mySession === scanSessionId) {
+        scanMsg('Permesso fotocamera negato. Consentilo dalle impostazioni del browser, oppure scrivi il codice qui sotto.');
+      }
       return;
     }
+    if (mySession !== scanSessionId || $('pwa-scan').classList.contains('hidden')) {
+      stream.getTracks().forEach((t) => t.stop());
+      return;
+    }
+    scanStream = stream;
 
     const track = scanStream.getVideoTracks()[0];
     if (track && typeof track.getCapabilities === 'function') {
@@ -646,6 +692,7 @@
   }
 
   function closeScanner() {
+    scanSessionId++;
     if (scanTimer) { clearTimeout(scanTimer); scanTimer = null; }
     if (scanStream) {
       const track = scanStream.getVideoTracks()[0];
@@ -1186,7 +1233,7 @@
       hint.textContent = 'Scorri verso destra per avanzare stato →';
       first.appendChild(hint);
     };
-    new MutationObserver(decorateSwipeHint).observe(qList, { childList: true, subtree: true });
+    new MutationObserver(decorateSwipeHint).observe(qList, { childList: true });
     decorateSwipeHint();
 
     qList.addEventListener('touchstart', (e) => {
@@ -1436,6 +1483,11 @@
         const d = $('sync-dot');
         if (!d || !d.classList.contains('syncing')) setPtr(0, 'pv-release');
       }, 1400);
+    }, { passive: true });
+    document.addEventListener('touchcancel', () => {
+      if (!pull) return;
+      pull = null;
+      setPtr(0, 'pv-release');
     }, { passive: true });
   }
 

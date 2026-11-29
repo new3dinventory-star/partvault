@@ -29,8 +29,16 @@ const PartDB = (() => {
           db.createObjectStore('handles', { keyPath: 'key' });
         }
       };
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => reject(req.error);
+      req.onsuccess = () => {
+        const db = req.result;
+        db.onversionchange = () => { db.close(); dbPromise = null; };
+        db.onclose = () => { dbPromise = null; };
+        resolve(db);
+      };
+      req.onerror = () => {
+        dbPromise = null;
+        reject(req.error);
+      };
     });
     return dbPromise;
   }
@@ -47,8 +55,14 @@ const PartDB = (() => {
         reject(err);
         return;
       }
-      transaction.oncomplete = () => resolve(result && result.result !== undefined ? result.result : result);
+      transaction.oncomplete = () => {
+        const out = (typeof IDBRequest !== 'undefined' && result instanceof IDBRequest)
+          ? result.result
+          : result;
+        resolve(out);
+      };
       transaction.onerror = () => reject(transaction.error);
+      transaction.onabort = () => reject(transaction.error || new Error('Transazione IndexedDB annullata.'));
     });
   }
 
@@ -84,6 +98,22 @@ const PartDB = (() => {
       }
       transaction.oncomplete = () => resolve(true);
       transaction.onerror = () => reject(transaction.error);
+      transaction.onabort = () => reject(transaction.error || new Error('Transazione IndexedDB annullata.'));
+    });
+  }
+
+  async function deletePartsBatch(partIds) {
+    if (!Array.isArray(partIds) || partIds.length === 0) return;
+    const db = await open();
+    return new Promise((resolve, reject) => {
+      const transaction = db.transaction('parts', 'readwrite');
+      const store = transaction.objectStore('parts');
+      for (const pid of partIds) {
+        if (pid) store.delete(pid);
+      }
+      transaction.oncomplete = () => resolve(true);
+      transaction.onerror = () => reject(transaction.error);
+      transaction.onabort = () => reject(transaction.error || new Error('Transazione IndexedDB annullata.'));
     });
   }
 
@@ -113,6 +143,7 @@ const PartDB = (() => {
       transaction.objectStore('files').clear();
       transaction.oncomplete = () => resolve(true);
       transaction.onerror = () => reject(transaction.error);
+      transaction.onabort = () => reject(transaction.error || new Error('Transazione IndexedDB annullata.'));
     });
   }
 
@@ -131,6 +162,7 @@ const PartDB = (() => {
       }
       transaction.oncomplete = () => resolve(true);
       transaction.onerror = () => reject(transaction.error);
+      transaction.onabort = () => reject(transaction.error || new Error('Transazione IndexedDB annullata.'));
     });
   }
 
@@ -154,6 +186,7 @@ const PartDB = (() => {
       }
       transaction.oncomplete = () => resolve(map);
       transaction.onerror = () => reject(transaction.error);
+      transaction.onabort = () => reject(transaction.error || new Error('Transazione IndexedDB annullata.'));
     });
   }
 
@@ -249,6 +282,7 @@ const PartDB = (() => {
       }
       transaction.oncomplete = () => resolve(true);
       transaction.onerror = () => reject(transaction.error);
+      transaction.onabort = () => reject(transaction.error || new Error('Transazione IndexedDB annullata.'));
     });
   }
 
@@ -303,13 +337,16 @@ const PartDB = (() => {
 
       if (!source) {
         const imgUrl = URL.createObjectURL(file);
-        source = await new Promise((resolve, reject) => {
-          const el = new Image();
-          el.onload = () => resolve(el);
-          el.onerror = reject;
-          el.src = imgUrl;
-        });
-        URL.revokeObjectURL(imgUrl);
+        try {
+          source = await new Promise((resolve, reject) => {
+            const el = new Image();
+            el.onload = () => resolve(el);
+            el.onerror = reject;
+            el.src = imgUrl;
+          });
+        } finally {
+          URL.revokeObjectURL(imgUrl);
+        }
         width = source.width;
         height = source.height;
       }
@@ -358,6 +395,7 @@ const PartDB = (() => {
     getPart,
     savePart,
     savePartsBatch,
+    deletePartsBatch,
     softDeletePart,
     restorePart,
     clearAll,

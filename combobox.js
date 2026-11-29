@@ -146,7 +146,7 @@ class CreatableCombobox {
       });
     }
 
-    document.addEventListener('mousedown', (e) => {
+    document.addEventListener('pointerdown', (e) => {
       if (!this.isOpen) return;
       const wrap = this.inputEl.closest('.combobox');
       if (wrap && !wrap.contains(e.target)) {

@@ -134,8 +134,13 @@ const Parser3MF = (() => {
     return null;
   }
 
+  const attrRxCache = new Map();
   function getXmlAttr(tagBody, attrName) {
-    const rx = new RegExp('(?:^|\\s)(?:[a-z0-9_-]+:)?' + attrName + '\\s*=\\s*["\']([^"\']*)["\']', 'i');
+    let rx = attrRxCache.get(attrName);
+    if (!rx) {
+      rx = new RegExp('(?:^|\\s)(?:[a-z0-9_-]+:)?' + attrName + '\\s*=\\s*["\']([^"\']*)["\']', 'i');
+      attrRxCache.set(attrName, rx);
+    }
     const m = rx.exec(tagBody);
     return m ? m[1] : null;
   }
@@ -227,9 +232,14 @@ const Parser3MF = (() => {
       }
     }
 
-    const wMatch = /(?:total\s+filament\s+used\s*\[g\]|filament\s+used\s*\[g\]|filament_used_g)\s*=\s*([0-9.,]+)/i.exec(txt);
+    const wMatch = /(?:total\s+filament\s+used\s*\[g\]|filament\s+used\s*\[g\]|filament_used_g)\s*=\s*([^\r\n;]+)/i.exec(txt);
     if (wMatch && !out.weightGrams) {
-      const sum = wMatch[1].split(',').reduce((acc, part) => acc + (parseFloat(part) || 0), 0);
+      const sum = wMatch[1]
+        .split(/[,;\s]+/)
+        .reduce((acc, part) => {
+          const n = parseFloat(part);
+          return acc + (Number.isFinite(n) && n > 0 ? n : 0);
+        }, 0);
       if (sum > 0) out.weightGrams = Math.round(sum * 10) / 10;
     }
 
@@ -751,7 +761,7 @@ const Parser3MF = (() => {
     }
     if (raw[0] === 0x42 && raw[1] === 0x4d && raw.length > 512) {
       // BMP header check: declared file size should roughly match buffer length
-      const bmpSize = raw[2] | (raw[3] << 8) | (raw[4] << 16) | (raw[5] << 24);
+      const bmpSize = (raw[2] | (raw[3] << 8) | (raw[4] << 16) | (raw[5] << 24)) >>> 0;
       if (bmpSize > 256 && bmpSize <= raw.length + 64) {
         return { blob: new Blob([raw], { type: 'image/bmp' }), name: fallbackName.replace(/\.[^.]+$/, '') + '.bmp', mime: 'image/bmp' };
       }
@@ -921,5 +931,124 @@ const Parser3MF = (() => {
     return out;
   }
 
-  return { parseMetadata, parseF3DMetadata, extractGeometry, extractMesh, extractGcodeSegments };
+  // ---------- Zero-Dependency Binary ZIP Writer (STORE) & Reader for Backups ----------
+  const teUtf8 = new TextEncoder();
+  let crc32Table = null;
+  function getCrc32Table() {
+    if (crc32Table) return crc32Table;
+    crc32Table = new Uint32Array(256);
+    for (let i = 0; i < 256; i++) {
+      let c = i;
+      for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+      crc32Table[i] = c >>> 0;
+    }
+    return crc32Table;
+  }
+
+  function crc32Bytes(u8) {
+    const tbl = getCrc32Table();
+    let crc = 0xffffffff;
+    for (let i = 0; i < u8.length; i++) {
+      crc = tbl[(crc ^ u8[i]) & 0xff] ^ (crc >>> 8);
+    }
+    return (crc ^ 0xffffffff) >>> 0;
+  }
+
+  async function buildZipBlob(entries) {
+    const chunks = [];
+    const centralDir = [];
+    let offset = 0;
+    const now = new Date();
+    const dosTime = ((now.getHours() & 31) << 11) | ((now.getMinutes() & 63) << 5) | ((now.getSeconds() >> 1) & 31);
+    const dosDate = ((Math.max(1980, now.getFullYear()) - 1980) << 9) | (((now.getMonth() + 1) & 15) << 5) | (now.getDate() & 31);
+
+    for (const ent of entries || []) {
+      const nameBytes = teUtf8.encode(String(ent.name || 'file'));
+      let dataU8;
+      if (ent.data instanceof Uint8Array) dataU8 = ent.data;
+      else if (ent.data instanceof Blob) dataU8 = new Uint8Array(await ent.data.arrayBuffer());
+      else if (typeof ent.data === 'string') dataU8 = teUtf8.encode(ent.data);
+      else dataU8 = new Uint8Array(0);
+
+      const crc = crc32Bytes(dataU8);
+      const size = dataU8.byteLength;
+
+      // Local File Header (30 bytes + filename)
+      const lfh = new ArrayBuffer(30 + nameBytes.length);
+      const lv = new DataView(lfh);
+      lv.setUint32(0, 0x04034b50, true);
+      lv.setUint16(4, 20, true);      // version needed
+      lv.setUint16(6, 0x0800, true);  // UTF-8 filename flag
+      lv.setUint16(8, 0, true);       // method STORE
+      lv.setUint16(10, dosTime, true);
+      lv.setUint16(12, dosDate, true);
+      lv.setUint32(14, crc, true);
+      lv.setUint32(18, size, true);
+      lv.setUint32(22, size, true);
+      lv.setUint16(26, nameBytes.length, true);
+      lv.setUint16(28, 0, true);
+      new Uint8Array(lfh, 30).set(nameBytes);
+
+      chunks.push(new Uint8Array(lfh), ent.data instanceof Blob ? ent.data : dataU8);
+
+      // Central Directory Header (46 bytes + filename)
+      const cdh = new ArrayBuffer(46 + nameBytes.length);
+      const cv = new DataView(cdh);
+      cv.setUint32(0, 0x02014b50, true);
+      cv.setUint16(4, 20, true);
+      cv.setUint16(6, 20, true);
+      cv.setUint16(8, 0x0800, true);
+      cv.setUint16(10, 0, true);
+      cv.setUint16(12, dosTime, true);
+      cv.setUint16(14, dosDate, true);
+      cv.setUint32(16, crc, true);
+      cv.setUint32(20, size, true);
+      cv.setUint32(24, size, true);
+      cv.setUint16(28, nameBytes.length, true);
+      cv.setUint16(30, 0, true);
+      cv.setUint16(32, 0, true);
+      cv.setUint16(34, 0, true);
+      cv.setUint16(36, 0, true);
+      cv.setUint32(38, 0, true);
+      cv.setUint32(42, offset, true);
+      new Uint8Array(cdh, 46).set(nameBytes);
+      centralDir.push(new Uint8Array(cdh));
+
+      offset += 30 + nameBytes.length + size;
+    }
+
+    let cdSize = 0;
+    for (const c of centralDir) {
+      chunks.push(c);
+      cdSize += c.byteLength;
+    }
+
+    const eocd = new ArrayBuffer(22);
+    const ev = new DataView(eocd);
+    ev.setUint32(0, 0x06054b50, true);
+    ev.setUint16(4, 0, true);
+    ev.setUint16(6, 0, true);
+    ev.setUint16(8, centralDir.length, true);
+    ev.setUint16(10, centralDir.length, true);
+    ev.setUint32(12, cdSize, true);
+    ev.setUint32(16, offset, true);
+    ev.setUint16(20, 0, true);
+    chunks.push(new Uint8Array(eocd));
+
+    return new Blob(chunks, { type: 'application/zip' });
+  }
+
+  async function extractAllZipEntries(blob) {
+    const buffer = await blob.arrayBuffer();
+    const zip = readZipIndex(buffer);
+    const out = new Map();
+    for (const [name, entry] of zip.entries.entries()) {
+      if (name.endsWith('/')) continue;
+      const bytes = await extractEntry(zip, entry);
+      if (bytes) out.set(name, bytes);
+    }
+    return out;
+  }
+
+  return { parseMetadata, parseF3DMetadata, extractGeometry, extractMesh, extractGcodeSegments, buildZipBlob, extractAllZipEntries };
 })();

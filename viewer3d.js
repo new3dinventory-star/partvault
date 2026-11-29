@@ -16,6 +16,7 @@ const Viewer3D = (() => {
   let wireVertexCount = 0;
   let renderKind = 'mesh'; // 'mesh' | 'gcode'
   let rafId = null;
+  let lastFrameTs = 0;
 
   let yaw = 0.68;
   let pitch = 0.45;
@@ -251,12 +252,18 @@ const Viewer3D = (() => {
     gl.shaderSource(sh, src);
     gl.compileShader(sh);
     if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
-      throw new Error(gl.getShaderInfoLog(sh) || 'Errore shader WebGL.');
+      const msg = gl.getShaderInfoLog(sh) || 'Errore shader WebGL.';
+      gl.deleteShader(sh);
+      throw new Error(msg);
     }
     return sh;
   }
 
   function cleanupWebGLResources() {
+    if (resizeObserver) {
+      try { resizeObserver.disconnect(); } catch { /* ignore */ }
+      resizeObserver = null;
+    }
     if (!gl) return;
     try {
       if (posBuffer) { gl.deleteBuffer(posBuffer); posBuffer = null; }
@@ -306,7 +313,7 @@ const Viewer3D = (() => {
           gl_FragColor = vec4(uBaseColor, uAlpha);
           return;
         }
-        vec3 n = normalize(vNorm);
+        vec3 n = normalize(gl_FrontFacing ? vNorm : -vNorm);
         vec3 l1 = normalize(vec3(0.6, 0.85, 0.55));
         vec3 l2 = normalize(vec3(-0.7, 0.3, -0.5));
         float d1 = max(dot(n, l1), 0.0);
@@ -323,6 +330,12 @@ const Viewer3D = (() => {
     gl.linkProgram(program);
     gl.deleteShader(vs);
     gl.deleteShader(fs);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+      const msg = gl.getProgramInfoLog(program) || 'Errore link programma WebGL.';
+      gl.deleteProgram(program);
+      program = null;
+      throw new Error(msg);
+    }
     gl.useProgram(program);
 
     locs = {
@@ -527,9 +540,12 @@ const Viewer3D = (() => {
     }
   }
 
-  function renderFrame() {
+  function renderFrame(now) {
     rafId = null;
     if (!gl || !canvas) return;
+    const ts = typeof now === 'number' ? now : performance.now();
+    const dt = lastFrameTs ? Math.min(Math.max((ts - lastFrameTs) / 16.667, 0.2), 3) : 1;
+    lastFrameTs = ts;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const w = Math.max(1, Math.floor(canvas.clientWidth * dpr));
     const h = Math.max(1, Math.floor(canvas.clientHeight * dpr));
@@ -537,10 +553,12 @@ const Viewer3D = (() => {
       canvas.width = w;
       canvas.height = h;
     }
-    if (autoRotate && !dragging) yaw += 0.0055;
+    if (autoRotate && !dragging) yaw += 0.0055 * dt;
     drawScene(w, h, showGrid);
-    if (autoRotate || dragging) {
+    if (autoRotate && !dragging) {
       rafId = requestAnimationFrame(renderFrame);
+    } else {
+      lastFrameTs = 0;
     }
   }
 
@@ -557,40 +575,42 @@ const Viewer3D = (() => {
     const shotW = 1280;
     const shotH = 800;
 
-    canvas.width = shotW;
-    canvas.height = shotH;
-    drawScene(shotW, shotH, !!includeGrid);
-    gl.finish();
-
     const outCanvas = document.createElement('canvas');
     outCanvas.width = shotW;
     outCanvas.height = shotH;
-    const ctx = outCanvas.getContext('2d');
-    ctx.clearRect(0, 0, shotW, shotH);
+    try {
+      canvas.width = shotW;
+      canvas.height = shotH;
+      drawScene(shotW, shotH, !!includeGrid);
+      gl.finish();
 
-    if (mode === 'studio-dark') {
-      const grad = ctx.createRadialGradient(shotW * 0.5, shotH * 0.42, 40, shotW * 0.5, shotH * 0.5, shotW * 0.65);
-      grad.addColorStop(0, '#2E3540');
-      grad.addColorStop(0.65, '#1C2027');
-      grad.addColorStop(1, '#15191E');
-      ctx.fillStyle = grad;
-      ctx.fillRect(0, 0, shotW, shotH);
-    } else if (mode === 'studio-light') {
-      const grad = ctx.createRadialGradient(shotW * 0.5, shotH * 0.42, 40, shotW * 0.5, shotH * 0.5, shotW * 0.68);
-      grad.addColorStop(0, '#ffffff');
-      grad.addColorStop(0.7, '#EEF0F2');
-      grad.addColorStop(1, '#D9DDE2');
-      ctx.fillStyle = grad;
-      ctx.fillRect(0, 0, shotW, shotH);
+      const ctx = outCanvas.getContext('2d');
+      ctx.clearRect(0, 0, shotW, shotH);
+
+      if (mode === 'studio-dark') {
+        const grad = ctx.createRadialGradient(shotW * 0.5, shotH * 0.42, 40, shotW * 0.5, shotH * 0.5, shotW * 0.65);
+        grad.addColorStop(0, '#2E3540');
+        grad.addColorStop(0.65, '#1C2027');
+        grad.addColorStop(1, '#15191E');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, shotW, shotH);
+      } else if (mode === 'studio-light') {
+        const grad = ctx.createRadialGradient(shotW * 0.5, shotH * 0.42, 40, shotW * 0.5, shotH * 0.5, shotW * 0.68);
+        grad.addColorStop(0, '#ffffff');
+        grad.addColorStop(0.7, '#EEF0F2');
+        grad.addColorStop(1, '#D9DDE2');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, shotW, shotH);
+      }
+
+      ctx.drawImage(canvas, 0, 0, shotW, shotH);
+    } finally {
+      // Restore interactive canvas state immediately even on error
+      bgMode = prevBg;
+      canvas.width = prevW;
+      canvas.height = prevH;
+      drawScene(prevW, prevH, showGrid);
     }
-
-    ctx.drawImage(canvas, 0, 0, shotW, shotH);
-
-    // Restore interactive canvas state immediately
-    bgMode = prevBg;
-    canvas.width = prevW;
-    canvas.height = prevH;
-    drawScene(prevW, prevH, showGrid);
 
     return new Promise((resolve, reject) => {
       outCanvas.toBlob((blob) => {
@@ -680,7 +700,10 @@ const Viewer3D = (() => {
   }
 
   function setPresetView(preset) {
-    autoRotate = false;
+    if (autoRotate) {
+      autoRotate = false;
+      if (typeof onAutoRotateChangeCb === 'function') onAutoRotateChangeCb(false);
+    }
     distance = 2.55;
     if (preset === 'front') { yaw = 0; pitch = 0.02; }
     else if (preset === 'side') { yaw = Math.PI / 2; pitch = 0.02; }
@@ -745,6 +768,7 @@ const Viewer3D = (() => {
       cancelAnimationFrame(rafId);
       rafId = null;
     }
+    lastFrameTs = 0;
   }
 
   return {

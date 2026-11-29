@@ -946,9 +946,34 @@
     };
   }
 
+  const PHOTO_CACHE_MAX = 96;
+  let catalogPhotoObserver = null;
+  let catalogSentinelObserver = null;
+  const CATALOG_PAGE_SIZE = 48;
+
+  function prunePhotoUrlCache() {
+    if (state.photoUrlCache.size <= PHOTO_CACHE_MAX) return;
+    const inUseUrls = new Set();
+    document.querySelectorAll('img[src^="blob:"]').forEach((im) => {
+      if (im.src) inUseUrls.add(im.src);
+    });
+    for (const [fid, url] of state.photoUrlCache.entries()) {
+      if (state.photoUrlCache.size <= PHOTO_CACHE_MAX) break;
+      if (inUseUrls.has(url)) continue;
+      try { URL.revokeObjectURL(url); } catch { /* ignore */ }
+      state.photoUrlCache.delete(fid);
+    }
+  }
+
   async function getPhotoUrl(fileId) {
     if (!fileId) return null;
-    if (state.photoUrlCache.has(fileId)) return state.photoUrlCache.get(fileId);
+    if (state.photoUrlCache.has(fileId)) {
+      // LRU promotion: move accessed entry to the end of Map
+      const existingUrl = state.photoUrlCache.get(fileId);
+      state.photoUrlCache.delete(fileId);
+      state.photoUrlCache.set(fileId, existingUrl);
+      return existingUrl;
+    }
     if (state.photoUrlInFlight.has(fileId)) return state.photoUrlInFlight.get(fileId);
     const p = PartDB.getFile(fileId)
       .then((rec) => {
@@ -956,6 +981,7 @@
         if (!rec || !rec.blob) return null;
         const url = URL.createObjectURL(rec.blob);
         state.photoUrlCache.set(fileId, url);
+        prunePhotoUrlCache();
         return url;
       })
       .catch(() => {
@@ -964,6 +990,44 @@
       });
     state.photoUrlInFlight.set(fileId, p);
     return p;
+  }
+
+  function resetCatalogObservers() {
+    if (catalogPhotoObserver) {
+      catalogPhotoObserver.disconnect();
+      catalogPhotoObserver = null;
+    }
+    if (catalogSentinelObserver) {
+      catalogSentinelObserver.disconnect();
+      catalogSentinelObserver = null;
+    }
+  }
+
+  function observeLazyPhoto(imgEl, fileId) {
+    if (!imgEl || !fileId) return;
+    if (state.photoUrlCache.has(fileId)) {
+      imgEl.src = state.photoUrlCache.get(fileId);
+      return;
+    }
+    if (typeof IntersectionObserver === 'undefined') {
+      getPhotoUrl(fileId).then((url) => { if (url && imgEl.isConnected) imgEl.src = url; });
+      return;
+    }
+    if (!catalogPhotoObserver) {
+      catalogPhotoObserver = new IntersectionObserver((entries, obs) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          const el = entry.target;
+          const fid = el.dataset.lazyPhotoId;
+          obs.unobserve(el);
+          if (!fid) continue;
+          delete el.dataset.lazyPhotoId;
+          getPhotoUrl(fid).then((url) => { if (url && el.isConnected) el.src = url; });
+        }
+      }, { rootMargin: '280px 0px' });
+    }
+    imgEl.dataset.lazyPhotoId = fileId;
+    catalogPhotoObserver.observe(imgEl);
   }
 
   function getCoverPhotoRef(part) {
@@ -1473,11 +1537,22 @@
   }
 
   function setupAutoLockMonitor() {
-    const bump = () => { state.lastActivity = Date.now(); };
-    ['mousemove', 'keydown', 'click', 'touchstart'].forEach((ev) => {
-      window.addEventListener(ev, bump, { passive: true });
-    });
-    setInterval(() => {
+    if (state.autoLockTimerId) {
+      clearInterval(state.autoLockTimerId);
+      state.autoLockTimerId = null;
+    }
+    if (!state._autoLockEventsBound) {
+      state._autoLockEventsBound = true;
+      const bump = () => { state.lastActivity = Date.now(); };
+      ['mousemove', 'keydown', 'click', 'touchstart'].forEach((ev) => {
+        window.addEventListener(ev, bump, { passive: true });
+      });
+      window.addEventListener('pagehide', () => {
+        if (state.autoLockTimerId) { clearInterval(state.autoLockTimerId); state.autoLockTimerId = null; }
+        if (state.pollTimerId) { clearInterval(state.pollTimerId); state.pollTimerId = null; }
+      });
+    }
+    state.autoLockTimerId = setInterval(() => {
       const mins = Number(state.settings.autoLockMinutes || 0);
       if (mins <= 0 || state.clientMode) return;
       if (!$('lock-screen').classList.contains('hidden')) return;
@@ -1685,6 +1760,21 @@
       ? 'Ultimo sync: ' + new Date(state.settings.lastSyncAt).toLocaleString('it-IT')
       : '';
     updateSyncStatusUI();
+    refreshStorageQuotaInfo();
+  }
+
+  async function refreshStorageQuotaInfo() {
+    const box = $('settings-storage-quota');
+    if (!box || typeof Platform.getStorageEstimate !== 'function') return;
+    const est = await Platform.getStorageEstimate();
+    if (!est || !est.quota) {
+      box.classList.add('hidden');
+      return;
+    }
+    const pct = Math.min(100, Math.round((est.usage / est.quota) * 1000) / 10);
+    const persistLbl = est.persisted === true ? ' · Persistente' : est.persisted === false ? ' · Temporaneo' : '';
+    box.textContent = `Spazio dispositivo: ${formatBytes(est.usage)} usati su ${formatBytes(est.quota)} (${pct}%)${persistLbl}`;
+    box.classList.remove('hidden');
   }
 
   // ---------- Data Reload ----------
@@ -1725,8 +1815,10 @@
     const cur = parseInt(part.stock || 0, 10) || 0;
     const next = Math.max(0, cur + delta);
     if (next === cur) return;
+    const nowStockIso = new Date().toISOString();
     part.stock = next;
-    part.updatedAt = new Date().toISOString();
+    part.stockUpdatedAt = nowStockIso;
+    part.updatedAt = nowStockIso;
     part.updatedBy = state.settings.operatorName || 'Operatore';
     if (idx >= 0) state.parts[idx] = part;
 
@@ -2659,8 +2751,13 @@
     const tableWrap = $('catalog-table-wrap');
     const tbody = $('catalog-table-body');
     const emptyEl = $('empty-state');
+    const moreWrap = $('catalog-load-more');
+    resetCatalogObservers();
+    if (moreWrap) { moreWrap.innerHTML = ''; moreWrap.classList.add('hidden'); }
 
     if (list.length === 0) {
+      state.catalogRenderList = [];
+      state.catalogRenderedCount = 0;
       gridEl.innerHTML = '';
       tbody.innerHTML = '';
       gridEl.classList.add('hidden');
@@ -2679,12 +2776,16 @@
 
     emptyEl.classList.add('hidden');
 
-    if (state.viewMode === 'grid') {
+    state.catalogRenderList = list;
+    state.catalogRenderedCount = 0;
+
+    const renderCatalogSlice = (slice, append) => {
+        if (state.viewMode === 'grid') {
       gridEl.classList.remove('hidden');
       tableWrap.classList.add('hidden');
       const frag = document.createDocumentFragment();
 
-      for (const part of list) {
+      for (const part of slice) {
         const isSel = state.selectedQuoteIds.has(part.id);
         const mat = getPartMaterial(part);
         const ptStr = part.printTime || formatPrintTime(part.printTimeMinutes);
@@ -2705,7 +2806,7 @@
           img.loading = 'lazy';
           img.decoding = 'async';
           media.appendChild(img);
-          getPhotoUrl(coverRef.id).then((url) => { if (url) img.src = url; });
+          observeLazyPhoto(img, coverRef.id);
         } else {
           media.classList.add('no-photo');
           const ph = document.createElement('div');
@@ -2979,13 +3080,13 @@
         card.append(media, body);
         frag.appendChild(card);
       }
-      gridEl.replaceChildren(frag);
+      if (append) gridEl.appendChild(frag); else gridEl.replaceChildren(frag);
     } else {
       gridEl.classList.add('hidden');
       tableWrap.classList.remove('hidden');
       const fragT = document.createDocumentFragment();
 
-      for (const part of list) {
+      for (const part of slice) {
         const tr = document.createElement('tr');
         tr.className = 'clickable';
         tr.dataset.partId = part.id;
@@ -2997,7 +3098,7 @@
           img.className = 'table-thumb';
           img.alt = '';
           tdThumb.appendChild(img);
-          getPhotoUrl(coverRef.id).then((url) => { if (url) img.src = url; });
+          observeLazyPhoto(img, coverRef.id);
         } else {
           tdThumb.textContent = '—';
         }
@@ -3100,8 +3201,52 @@
         tr.append(tdThumb, tdId, tdName, tdBrand, tdStatus, tdSpecs, tdStock, tdCost, tdPrice, tdAct);
         fragT.appendChild(tr);
       }
-      tbody.replaceChildren(fragT);
+      if (append) tbody.appendChild(fragT); else tbody.replaceChildren(fragT);
     }
+    };
+
+    const updateLoadMoreBar = () => {
+      if (!moreWrap) return;
+      const total = state.catalogRenderList.length;
+      const shown = state.catalogRenderedCount;
+      if (shown >= total) {
+        moreWrap.innerHTML = '';
+        moreWrap.classList.add('hidden');
+        if (catalogSentinelObserver) { catalogSentinelObserver.disconnect(); catalogSentinelObserver = null; }
+        return;
+      }
+      const remaining = total - shown;
+      const nextStep = Math.min(CATALOG_PAGE_SIZE, remaining);
+      moreWrap.classList.remove('hidden');
+      moreWrap.innerHTML = '';
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'btn btn-sm catalog-load-more-btn';
+      btn.textContent = `Carica altri ${nextStep} articoli (${shown} / ${total})`;
+      btn.addEventListener('click', loadNextChunk);
+      moreWrap.appendChild(btn);
+
+      if (typeof IntersectionObserver !== 'undefined') {
+        if (catalogSentinelObserver) catalogSentinelObserver.disconnect();
+        catalogSentinelObserver = new IntersectionObserver((entries) => {
+          if (entries.some((e) => e.isIntersecting)) loadNextChunk();
+        }, { rootMargin: '320px 0px' });
+        catalogSentinelObserver.observe(moreWrap);
+      }
+    };
+
+    const loadNextChunk = () => {
+      const total = state.catalogRenderList.length;
+      if (state.catalogRenderedCount >= total) return;
+      const start = state.catalogRenderedCount;
+      const end = Math.min(total, start + CATALOG_PAGE_SIZE);
+      const slice = state.catalogRenderList.slice(start, end);
+      state.catalogRenderedCount = end;
+      renderCatalogSlice(slice, start > 0);
+      updateLoadMoreBar();
+    };
+
+    loadNextChunk();
   }
 
   // ---------- VIEW 1A: REGISTRO ORDINI & CODA DI STAMPA (JOB QUEUE) ----------
@@ -3506,6 +3651,7 @@
     if (incrementStock && part) {
       const curStock = parseInt(part.stock || 0, 10) || 0;
       part.stock = curStock + qty;
+      part.stockUpdatedAt = now;
       part.updatedAt = now;
       part.updatedBy = state.settings.operatorName || 'Operatore';
       await PartDB.savePart(part);
@@ -7501,6 +7647,11 @@
       laborCost: parseNonNegFloat($('f-labor-cost').value),
       price: parseNonNegFloat($('f-price').value),
       stock: $('f-stock').value !== '' ? Math.max(0, parseInt($('f-stock').value, 10)) : '',
+      stockUpdatedAt: (() => {
+        const nextStockVal = $('f-stock').value !== '' ? Math.max(0, parseInt($('f-stock').value, 10)) : '';
+        if (!existing || existing.stock !== nextStockVal) return now;
+        return existing.stockUpdatedAt || existing.updatedAt || now;
+      })(),
       stockMin: $('f-stock-min').value !== '' ? Math.max(0, parseInt($('f-stock-min').value, 10)) : '',
       stockLocation: $('f-stock-loc').value.trim(),
       notes: $('f-notes').value.trim(),
@@ -8253,7 +8404,10 @@
         const part = partById.get(d.partId);
         if (!part) continue;
         if (d.priceChanged) part.price = d.newPrice;
-        if (d.stockChanged) part.stock = d.newStock;
+        if (d.stockChanged) {
+          part.stock = d.newStock;
+          part.stockUpdatedAt = now;
+        }
         part.updatedAt = now;
         part.updatedBy = `${op} (Sheets)`;
         toSave.push(part);
@@ -8270,48 +8424,75 @@
     }
   }
 
-  // ---------- Backup JSON Export & Import ----------
+  // ---------- Backup ZIP (Binary Anti-OOM) & Legacy JSON Export / Import ----------
   async function exportFullBackup() {
-    const parts = await PartDB.getAllParts(true);
-    const files = await PartDB.getAllFiles();
-    const serializedFiles = [];
-    for (const f of files) {
-      if (!f.blob) continue;
-      const dataUrl = await PartDB.blobToDataURL(f.blob);
-      serializedFiles.push({
-        id: f.id, partId: f.partId, kind: f.kind, name: f.name,
-        mime: f.mime, size: f.size, driveFileId: f.driveFileId || null,
-        driveBrandFolder: f.driveBrandFolder || '',
-        driveModelFolder: f.driveModelFolder || '',
-        driveProjectFolder: f.driveProjectFolder || '',
-        createdAt: f.createdAt, dataUrl
-      });
+    try {
+      showToast('Preparazione archivio backup .zip in corso...', 'info');
+      const parts = await PartDB.getAllParts(true);
+      const files = await PartDB.getAllFiles();
+      const fileMetas = [];
+      const zipEntries = [];
+
+      for (const f of files) {
+        if (!f || !f.blob) continue;
+        const zipPath = `files/${f.id}`;
+        fileMetas.push({
+          id: f.id, partId: f.partId, kind: f.kind, name: f.name,
+          mime: f.mime || f.blob.type || 'application/octet-stream',
+          size: f.size || f.blob.size,
+          driveFileId: f.driveFileId || null,
+          driveBrandFolder: f.driveBrandFolder || '',
+          driveModelFolder: f.driveModelFolder || '',
+          driveProjectFolder: f.driveProjectFolder || '',
+          createdAt: f.createdAt || '',
+          zipPath
+        });
+        zipEntries.push({ name: zipPath, data: f.blob });
+      }
+
+      const manifest = {
+        app: 'PartVault',
+        version: '4.4.0',
+        format: 'zip-v1',
+        exportedAt: new Date().toISOString(),
+        taxonomy: state.taxonomy,
+        filaments: state.filaments,
+        printers: state.printers,
+        printQueue: state.printQueue,
+        parts,
+        files: fileMetas
+      };
+      zipEntries.unshift({ name: 'backup.json', data: JSON.stringify(manifest) });
+
+      const zipBlob = await Parser3MF.buildZipBlob(zipEntries);
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(zipBlob);
+      a.download = `PartVault_Backup_${new Date().toISOString().slice(0, 10)}.zip`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+      showToast(`Backup .zip esportato (${formatBytes(zipBlob.size)}).`, 'success');
+    } catch (err) {
+      showToast('Errore export backup: ' + (err && err.message ? err.message : String(err)), 'error');
     }
-    const payload = {
-      app: 'PartVault',
-      version: '4.3.8',
-      exportedAt: new Date().toISOString(),
-      taxonomy: state.taxonomy,
-      filaments: state.filaments,
-      printers: state.printers,
-      printQueue: state.printQueue,
-      parts,
-      files: serializedFiles
-    };
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = `PartVault_Backup_${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-    showToast('Backup completo esportato.', 'success');
   }
 
   async function importBackupFile(file, mode = 'merge') {
     try {
-      const text = await file.text();
-      const data = JSON.parse(text);
-      if (!data || !Array.isArray(data.parts)) throw new Error('File JSON non valido per PartVault.');
+      const head = new Uint8Array(await file.slice(0, 4).arrayBuffer());
+      const isZip = head.length >= 2 && head[0] === 0x50 && head[1] === 0x4b;
+      let data = null;
+      let zipEntriesMap = null;
+
+      if (isZip && typeof Parser3MF.extractAllZipEntries === 'function') {
+        zipEntriesMap = await Parser3MF.extractAllZipEntries(file);
+        const manifestBytes = zipEntriesMap.get('backup.json');
+        if (!manifestBytes) throw new Error('Archivio .zip non valido: backup.json mancante.');
+        data = JSON.parse(new TextDecoder('utf-8').decode(manifestBytes));
+      } else {
+        const text = await file.text();
+        data = JSON.parse(text);
+      }
+      if (!data || !Array.isArray(data.parts)) throw new Error('File backup non valido per PartVault.');
 
       if (mode === 'replace') {
         await PartDB.clearAll();
@@ -8372,9 +8553,14 @@
       if (Array.isArray(data.files) && data.files.length > 0) {
         const CHUNK = 20;
         for (let i = 0; i < data.files.length; i += CHUNK) {
-          const slice = data.files.slice(i, i + CHUNK).filter((f) => f && f.dataUrl);
+          const slice = data.files.slice(i, i + CHUNK).filter((f) => f && (f.dataUrl || (zipEntriesMap && f.zipPath && zipEntriesMap.has(f.zipPath))));
           const recs = await Promise.all(slice.map(async (f) => {
-            const blob = await PartDB.dataURLToBlob(f.dataUrl);
+            let blob;
+            if (zipEntriesMap && f.zipPath && zipEntriesMap.has(f.zipPath)) {
+              blob = new Blob([zipEntriesMap.get(f.zipPath)], { type: f.mime || 'application/octet-stream' });
+            } else {
+              blob = await PartDB.dataURLToBlob(f.dataUrl);
+            }
             return {
               id: f.id, partId: f.partId, kind: f.kind || 'attachment',
               name: f.name, mime: f.mime || blob.type, size: f.size || blob.size,
@@ -9556,7 +9742,7 @@
 
     $('btn-copy-apps-script').addEventListener('click', async () => {
       await navigator.clipboard.writeText(DriveSync.APPS_SCRIPT_TEMPLATE);
-      showToast('Script v4.3.8 copiato! Incollalo su script.google.com.', 'success');
+      showToast('Script v4.4.0 copiato! Incollalo su script.google.com.', 'success');
     });
 
     const onAutoSyncSettingChange = async () => {

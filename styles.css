@@ -164,7 +164,7 @@ html, body {
   color: var(--text);
   font-size: 13.5px;
   line-height: 1.44;
-  min-height: 100vh;
+  min-height: 100vh; min-height: 100dvh;
   -webkit-font-smoothing: antialiased;
 }
 body::before {
@@ -190,14 +190,14 @@ svg.ico-lg { width: 20px; height: 20px; }
 /* ==========================================================================
    APP SHELL & SIDEBAR
    ========================================================================== */
-.app-shell { display: flex; min-height: 100vh; }
+.app-shell { display: flex; min-height: 100vh; min-height: 100dvh; }
 
 .sidebar {
   width: var(--sidebar-w);
   flex-shrink: 0;
   position: sticky;
   top: 0;
-  height: 100vh;
+  height: 100vh; height: 100dvh;
   background: var(--sidebar-bg);
   border-right: 1px solid var(--border);
   display: flex;
@@ -601,6 +601,7 @@ body.client-mode .client-brand-inline { display: flex; }
   transform: translateX(-50%);
   z-index: 90;
   background: rgba(22, 26, 32, 0.95);
+  -webkit-backdrop-filter: blur(18px);
   backdrop-filter: blur(18px);
   color: #f3f4f6;
   border: 1px solid var(--copper-border);
@@ -668,8 +669,8 @@ body.client-mode .client-brand-inline { display: flex; }
 /* ==========================================================================
    SLIDE-OVER EDITOR DRAWER + PRODUCTION COST + REVISIONS + STOCK
    ========================================================================== */
-.drawer-backdrop { position: fixed; inset: 0; z-index: 120; background: rgba(12, 14, 18, 0.72); backdrop-filter: blur(8px); display: flex; justify-content: flex-end; }
-.drawer-sheet { width: min(1220px, 97vw); height: 100vh; background: var(--bg); border-left: 1px solid var(--border-strong); display: flex; flex-direction: column; box-shadow: var(--shadow-lg); animation: slideInRight 0.24s var(--ease); }
+.drawer-backdrop { position: fixed; inset: 0; z-index: 120; background: rgba(12, 14, 18, 0.72); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); display: flex; justify-content: flex-end; }
+.drawer-sheet { width: min(1220px, 97vw); height: 100vh; height: 100dvh; background: var(--bg); border-left: 1px solid var(--border-strong); display: flex; flex-direction: column; box-shadow: var(--shadow-lg); animation: slideInRight 0.24s var(--ease); }
 @keyframes slideInRight { from { transform: translateX(34px); opacity: 0.4; } to { transform: translateX(0); opacity: 1; } }
 
 .drawer-header { padding: 11px 22px; background: var(--surface); border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
@@ -832,6 +833,7 @@ textarea.form-control { resize: vertical; min-height: 54px; }
 .viewer3d-hud > * { pointer-events: auto; }
 .viewer3d-badge {
   background: rgba(17, 20, 25, 0.82);
+  -webkit-backdrop-filter: blur(8px);
   backdrop-filter: blur(8px);
   color: #f3f4f6;
   font-family: var(--mono);
@@ -900,7 +902,7 @@ textarea.form-control { resize: vertical; min-height: 54px; }
 /* ==========================================================================
    MODALS, LOCK SCREEN, LIGHTBOX & TOASTS
    ========================================================================== */
-.modal-backdrop { position: fixed; inset: 0; z-index: 150; background: rgba(12, 14, 18, 0.76); backdrop-filter: blur(8px); display: flex; align-items: center; justify-content: center; padding: 20px; overflow-y: auto; }
+.modal-backdrop { position: fixed; inset: 0; z-index: 150; background: rgba(12, 14, 18, 0.76); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); display: flex; align-items: center; justify-content: center; padding: 20px; overflow-y: auto; }
 .modal { background: var(--surface); border: 1px solid var(--border-strong); box-shadow: var(--shadow-lg), var(--specular); border-radius: var(--radius-xl); width: 100%; max-width: 920px; max-height: 92vh; display: flex; flex-direction: column; overflow: hidden; animation: modalPop 0.2s var(--ease); }
 .modal-sm { max-width: 480px; }
 @keyframes modalPop { from { transform: scale(0.96); opacity: 0; } to { transform: scale(1); opacity: 1; } }
@@ -952,7 +954,7 @@ textarea.form-control { resize: vertical; min-height: 54px; }
   padding: 20px;
   color: #f3f4f6;
 }
-.lock-card { background: rgba(18, 22, 29, 0.88); backdrop-filter: blur(24px); border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 22px; padding: 36px 32px; width: 100%; max-width: 390px; text-align: center; box-shadow: 0 32px 84px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.08); }
+.lock-card { background: rgba(18, 22, 29, 0.88); -webkit-backdrop-filter: blur(24px); backdrop-filter: blur(24px); border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 22px; padding: 36px 32px; width: 100%; max-width: 390px; text-align: center; box-shadow: 0 32px 84px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.08); }
 .lock-card img { width: 58px; height: 58px; border-radius: 15px; margin-bottom: 14px; }
 .lock-card h2 { margin: 0 0 6px; font-size: 21px; font-weight: 800; letter-spacing: -0.02em; }
 .lock-card p { margin: 0 0 22px; font-size: 13px; color: #8b93a1; }
@@ -961,10 +963,10 @@ textarea.form-control { resize: vertical; min-height: 54px; }
 .lock-error { color: #fb7185; font-size: 12px; min-height: 18px; margin-bottom: 8px; }
 .lock-hint { margin-top: 15px; font-size: 11px; color: #6c727f; }
 
-.lightbox { position: fixed; inset: 0; z-index: 280; background: rgba(12, 14, 18, 0.94); backdrop-filter: blur(10px); display: flex; align-items: center; justify-content: center; padding: 24px; cursor: zoom-out; }
+.lightbox { position: fixed; inset: 0; z-index: 280; background: rgba(12, 14, 18, 0.94); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); display: flex; align-items: center; justify-content: center; padding: 24px; cursor: zoom-out; }
 .lightbox img { max-width: 94vw; max-height: 90vh; border-radius: 12px; }
 
-.toast-container { position: fixed; bottom: 20px; right: 20px; z-index: 320; display: flex; flex-direction: column; gap: 8px; }
+.toast-container { position: fixed; bottom: 20px; right: 20px; z-index: 1200; display: flex; flex-direction: column; gap: 8px; }
 .toast { background: #20252D; color: #f3f4f6; padding: 11px 15px; border-radius: 11px; font-size: 12.5px; font-weight: 600; box-shadow: var(--shadow-lg); border: 1px solid rgba(255, 255, 255, 0.14); border-left: 4px solid var(--copper); max-width: 420px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .toast.error { border-left-color: #fb7185; }
 .toast.success { border-left-color: #34d399; }
@@ -1118,6 +1120,7 @@ textarea.form-control { resize: vertical; min-height: 54px; }
   z-index: 220;
   border-radius: var(--radius-xl);
   background: rgba(17, 20, 25, 0.86);
+  -webkit-backdrop-filter: blur(8px);
   backdrop-filter: blur(8px);
   border: 2.5px dashed var(--copper);
   display: flex;
@@ -2414,6 +2417,7 @@ body.density-compact .card-actions .btn-xs {
   inset: 0;
   z-index: 230;
   background: rgba(12, 14, 18, 0.70);
+  -webkit-backdrop-filter: blur(8px);
   backdrop-filter: blur(8px);
   display: flex;
   align-items: flex-start;
@@ -3369,7 +3373,7 @@ input[type="checkbox"], input[type="radio"], input[type="range"], progress { acc
 /* ==========================================================================
    2. CORNICE MACCHINA — la barra laterale diventa un header orizzontale
    ========================================================================== */
-.app-shell { flex-direction: column; min-height: 100vh; }
+.app-shell { flex-direction: column; min-height: 100vh; min-height: 100dvh; }
 
 .sidebar,
 body.sidebar-collapsed .sidebar {
@@ -3989,7 +3993,7 @@ body.density-compact .filament-card-body {
 /* ==========================================================================
    12. EDITOR → FOGLIO DI LAVORAZIONE A SCHERMO INTERO
    ========================================================================== */
-.drawer-backdrop { background: rgba(12, 14, 18, 0.6); backdrop-filter: none; }
+.drawer-backdrop { background: rgba(12, 14, 18, 0.6); -webkit-backdrop-filter: none; backdrop-filter: none; }
 .drawer-sheet {
   width: 100vw;
   border-left: none;
@@ -4116,7 +4120,7 @@ body.density-compact .filament-card-body {
 /* ==========================================================================
    13. MODALI, PALETTE, TOAST
    ========================================================================== */
-.modal-backdrop { background: rgba(12, 14, 18, 0.62); backdrop-filter: none; }
+.modal-backdrop { background: rgba(12, 14, 18, 0.62); -webkit-backdrop-filter: none; backdrop-filter: none; }
 .modal { border-radius: 8px; box-shadow: var(--shadow-lg); border-color: #0C0F12; }
 .modal-header {
   background: var(--frame);
@@ -4189,6 +4193,7 @@ body.density-compact .filament-card-body {
   position: relative;
   background: #FBFBF9;
   color: #1A1D22;
+  -webkit-backdrop-filter: none;
   backdrop-filter: none;
   border: none;
   border-radius: 10px;
@@ -4469,7 +4474,7 @@ body.density-compact .card-overlay-top .id-pill { font-size: 10px; padding: 2px 
   .editor-camera-bar { display: flex; }
 }
 
-/* v4.3.8 — Smooth fade-in for decoded cover & preview photos */
+/* v4.4.0 — Smooth fade-in for decoded cover & preview photos */
 @keyframes pvImgFadeIn {
   from { opacity: 0; }
   to { opacity: 1; }
@@ -4487,4 +4492,21 @@ body.density-compact .card-overlay-top .id-pill { font-size: 10px; padding: 2px 
   .client-main-photo[src] {
     animation: none;
   }
+}
+
+/* v4.4.0: Catalog chunked pagination & device storage quota indicator */
+.catalog-load-more {
+  display: flex;
+  justify-content: center;
+  padding: 18px 0 8px;
+}
+.catalog-load-more-btn {
+  min-width: 240px;
+  justify-content: center;
+}
+.storage-quota-note {
+  margin-top: 10px;
+  font-size: 11.5px;
+  color: var(--text-muted);
+  font-family: var(--mono);
 }

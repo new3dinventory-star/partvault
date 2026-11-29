@@ -275,7 +275,7 @@ const SheetsSync = (() => {
     const setColNumberFmt = (sheetId, colIdx, type, pattern) => {
       reqs.push({
         repeatCell: {
-          range: { sheetId, startRowIndex: 1, endRowIndex: 2000, startColumnIndex: colIdx, endColumnIndex: colIdx + 1 },
+          range: { sheetId, startRowIndex: 1, startColumnIndex: colIdx, endColumnIndex: colIdx + 1 },
           cell: { userEnteredFormat: { numberFormat: { type, pattern } } },
           fields: 'userEnteredFormat.numberFormat'
         }
@@ -286,7 +286,7 @@ const SheetsSync = (() => {
       reqs.push({
         addConditionalFormatRule: {
           rule: {
-            ranges: [{ sheetId, startRowIndex: 1, endRowIndex: 2000, startColumnIndex: colIdx, endColumnIndex: colIdx + 1 }],
+            ranges: [{ sheetId, startRowIndex: 1, startColumnIndex: colIdx, endColumnIndex: colIdx + 1 }],
             booleanRule: {
               condition: { type: 'TEXT_EQ', values: [{ userEnteredValue: textValue }] },
               format: { backgroundColor: rgb(bgHex), textFormat: { foregroundColor: rgb(fgHex), bold: true } }
@@ -685,10 +685,10 @@ const SheetsSync = (() => {
 
     await sheetsApiJson(`/${encodeURIComponent(spreadsheetId)}/values:batchClear`, 'POST', {
       ranges: [
-        `'${TAB_CAT}'!A1:R2500`,
-        `'${TAB_FIL}'!A1:N1000`,
-        `'${TAB_QUEUE}'!A1:K2500`,
-        `'${TAB_PRN}'!A1:H200`
+        `'${TAB_CAT}'!A1:R`,
+        `'${TAB_FIL}'!A1:N`,
+        `'${TAB_QUEUE}'!A1:K`,
+        `'${TAB_PRN}'!A1:H`
       ]
     });
 
@@ -729,7 +729,7 @@ const SheetsSync = (() => {
     if (!spreadsheetId) {
       throw new Error('Nessun Foglio Google collegato: esegui prima "Aggiorna Foglio Google Ora".');
     }
-    const range = encodeURIComponent(`'${TAB_CAT}'!A2:O2500`);
+    const range = encodeURIComponent(`'${TAB_CAT}'!A2:O`);
     const res = await sheetsApiJson(`/${encodeURIComponent(spreadsheetId)}/values/${range}?valueRenderOption=UNFORMATTED_VALUE`);
     const rows = Array.isArray(res.values) ? res.values : [];
     const partById = new Map((localParts || []).map((p) => [String(p.id || '').trim().toUpperCase(), p]));

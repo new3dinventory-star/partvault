@@ -2,8 +2,8 @@
 <html lang="it" data-theme="dark">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <title>PartVault Studio v4.3.8</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>PartVault Studio v4.4.0</title>
   <meta name="theme-color" content="#15191E">
   <meta name="description" content="PartVault Studio: catalogo ricambi, bobine e coda di stampa dell'officina 3D, sincronizzati con Google Drive.">
   <link rel="manifest" href="manifest.webmanifest">
@@ -47,7 +47,7 @@
         <div class="sidebar-brand-text" style="min-width:0; flex:1;">
           <div class="brand-name" id="brand-name-display">PartVault Studio</div>
           <div class="brand-meta">
-            <span class="ver-pill">v4.3.8</span>
+            <span class="ver-pill">v4.4.0</span>
             <span id="sidebar-operator-label" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">Operatore</span>
           </div>
         </div>
@@ -287,6 +287,8 @@
             <tbody id="catalog-table-body"></tbody>
           </table>
         </div>
+
+        <div id="catalog-load-more" class="catalog-load-more hidden"></div>
 
         <div id="empty-state" class="empty-state hidden">
           <svg class="ico" style="width:42px; height:42px; color:var(--copper); opacity:0.85;" viewBox="0 0 24 24"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>
@@ -719,7 +721,7 @@
 
             <div id="sync-panel-bridge">
               <div class="info-banner success">
-                <strong>Zero Google Cloud Console e Zero Drive Desktop:</strong> 1) Clicca <em>Copia Script v4.3.8 (.gs)</em> &rarr; 2) Incollalo su <strong>script.google.com</strong> (imposta <code>SECRET_KEY</code>) &rarr; 3) <em>Deployment &rarr; App Web</em> &rarr; 4) Incolla URL e chiave qui sotto.
+                <strong>Zero Google Cloud Console e Zero Drive Desktop:</strong> 1) Clicca <em>Copia Script v4.4.0 (.gs)</em> &rarr; 2) Incollalo su <strong>script.google.com</strong> (imposta <code>SECRET_KEY</code>) &rarr; 3) <em>Deployment &rarr; App Web</em> &rarr; 4) Incolla URL e chiave qui sotto.
               </div>
               <div class="form-grid">
                 <div class="form-group">
@@ -732,7 +734,7 @@
                 </div>
               </div>
               <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:11px;">
-                <button type="button" id="btn-copy-apps-script" class="btn btn-sm">Copia Script v4.3.8 (.gs)</button>
+                <button type="button" id="btn-copy-apps-script" class="btn btn-sm">Copia Script v4.4.0 (.gs)</button>
                 <button type="button" id="btn-save-sync-config" class="btn btn-sm">Salva Configurazione</button>
                 <button type="button" id="btn-test-bridge" class="btn btn-sm">Testa Connessione</button>
                 <button type="button" id="btn-run-bridge-sync" class="btn btn-sm btn-primary">Sincronizza Ora</button>
@@ -914,11 +916,12 @@
             </div>
             <hr style="border:none; border-top:1px solid var(--border); margin:14px 0;">
             <div style="display:flex; gap:7px; flex-wrap:wrap;">
-              <button type="button" id="btn-export-json" class="btn btn-sm">Esporta Backup (.json)</button>
+              <button type="button" id="btn-export-json" class="btn btn-sm">Esporta Backup (.zip)</button>
               <button type="button" id="btn-import-merge" class="btn btn-sm">Importa e Unisci</button>
               <button type="button" id="btn-import-replace" class="btn btn-sm btn-danger">Sostituisci Tutto</button>
-              <input id="import-file-input" type="file" accept=".json,application/json" class="hidden">
+              <input id="import-file-input" type="file" accept=".zip,.json,application/zip,application/json" class="hidden">
             </div>
+            <div id="settings-storage-quota" class="storage-quota-note hidden" aria-live="polite"></div>
             <div style="display:flex; gap:7px; flex-wrap:wrap; margin-top:8px;">
               <button type="button" id="btn-reset-panatta-only" class="btn btn-xs">Reset Marche (Solo Panatta [PAN])</button>
               <button type="button" id="btn-clear-media-cache" class="btn btn-xs" title="Elimina solo foto/file già sincronizzati su Drive per liberare spazio su questo dispositivo">Svuota Cache Media</button>

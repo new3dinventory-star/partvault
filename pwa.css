@@ -988,7 +988,7 @@ html.is-pwa-root { overscroll-behavior-y: none; }
 
 
 /* ==========================================================================
-   v4.3.8-app — Rifinitura Grafica Finale (9.5/10):
+   v4.4.0-app — Rifinitura Grafica Finale (9.5/10):
    Primo schermo compatto, Card mobile bilanciate, Fix Vista Cliente & Tema Chiaro,
    Raggi coerenti con "Piano di Stampa", Swipe Indicator mai tagliato
    ========================================================================== */
@@ -1151,4 +1151,17 @@ html.is-pwa-root { overscroll-behavior-y: none; }
   body.is-pwa .pv-sheet {
     border-radius: 18px 18px 0 0;
   }
+}
+
+/* v4.4.0: Keyboard & Switch accessibility focus-visible ring across PWA native shell */
+body.is-pwa #pv-appbar button:focus-visible,
+body.is-pwa #pv-fab:focus-visible,
+body.is-pwa .sidebar-nav .nav-item:focus-visible,
+body.is-pwa .pv-sheet button:focus-visible,
+body.is-pwa .pv-menu-item:focus-visible,
+body.is-pwa .pv-keypad button:focus-visible,
+body.is-pwa .pwa-scan button:focus-visible,
+body.is-pwa .pv-fchip:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
 }
