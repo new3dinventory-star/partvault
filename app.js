@@ -1768,7 +1768,7 @@
       applyThemeAndBrand();
       showToast('Logo Studio aggiornato! Visibile in header, PIN, Side Panel e PDF.', 'success');
     } catch {
-      showToast('Impossibile elaborare l'immagine selezionata.', 'error');
+      showToast("Impossibile elaborare l'immagine selezionata.", 'error');
     }
   }
 
@@ -8715,7 +8715,7 @@
 
       const manifest = {
         app: 'PartVault',
-        version: '5.0.0',
+        version: '5.0.1',
         format: 'zip-v1',
         exportedAt: new Date().toISOString(),
         taxonomy: state.taxonomy,
@@ -10044,7 +10044,7 @@
 
     $('btn-copy-apps-script').addEventListener('click', async () => {
       await navigator.clipboard.writeText(DriveSync.APPS_SCRIPT_TEMPLATE);
-      showToast('Script v5.0.0 copiato! Incollalo su script.google.com.', 'success');
+      showToast('Script v5.0.1 copiato! Incollalo su script.google.com.', 'success');
     });
 
     const onAutoSyncSettingChange = async () => {
