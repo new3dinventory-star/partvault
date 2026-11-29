@@ -2,7 +2,7 @@
 // Per pubblicare un aggiornamento incrementa VERSION.
 // L'installazione scarica i file scavalcando la cache HTTP del browser (GitHub Pages
 // la tiene 10 minuti): senza { cache: 'reload' } la nuova versione partiva con file vecchi.
-const VERSION = 'pv-studio-4.3.6-app1';
+const VERSION = 'pv-studio-4.3.7-app2';
 const ASSETS = [
   './',
   './index.html',
@@ -15,6 +15,7 @@ const ASSETS = [
   './parser3mf.js',
   './viewer3d.js',
   './qrcode.js',
+  './qr_decoder.js',
   './drive_sync.js',
   './sheets_sync.js',
   './spoolmandb.js',

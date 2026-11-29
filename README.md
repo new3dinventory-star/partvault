@@ -1,33 +1,18 @@
-# PartVault Studio – Web App Nativa (PWA v4.3.6)
+# PartVault Studio – Web App Nativa (PWA v4.3.7-app)
 
 Lo Studio completo di PartVault, installabile su telefono, tablet e PC come app nativa
-(modalità **standalone** senza barra del browser) e allineato 1:1 con l'estensione Chrome **v4.3.6**.
+(modalità **standalone** senza barra del browser) e allineato 1:1 con l'estensione Chrome **v4.3.6+**.
 
-## Aspetto "app nativa" (pwa.css + pwa.js, revisione app1)
-Su telefono e tablet lo Studio ha ora la forma di un'app vera, con lo stesso stile dell'estensione:
-- **Telefono:** barra app scura in alto (titolo, Sync con stato, menu ⋯), titolo grande che si
-  riduce scorrendo, menu a schede in basso con indicatore, pulsante **+** flottante che cambia per
-  sezione (Nuovo articolo / Nuovo ordine / Nuova bobina), filtri a "chip", finestre a foglio che
-  salgono dal basso e si chiudono trascinandole giù, editor a tutta pagina con freccia indietro,
-  notifiche sopra il menu, **tirare in giù per sincronizzare**, tastierino PIN numerico.
-- **Tablet:** stessa barra in alto e menu laterale a icone; contenuti a più colonne come sul PC.
-- **PC (> 1180 px):** invariato rispetto all'estensione.
-- I nuovi pulsanti premono quelli originali dello Studio: `app.js` e tutti i file condivisi con
-  l'estensione sono identici alla v4.3.6.
-
-Correzioni della stessa revisione:
-- `sw.js` scarica i file nuovi scavalcando la cache del browser (prima, nei 10 minuti dopo il
-  caricamento su GitHub, poteva installare la versione nuova con i file vecchi).
-- L'app non si ricarica più da sola mentre stai lavorando (editor o finestra aperti, sync in
-  corso): compare "Nuova versione pronta" con **Aggiorna**.
-- L'avviso di installazione sta dentro la pagina (prima copriva i pulsanti in basso) e, se lo
-  chiudi, ricompare dopo 14 giorni invece che a ogni apertura.
-
-## Novità v4.3.6
-- **Visualizzazione App Nativa senza barra browser:**
-  - `manifest.webmanifest` configurato con `display: "standalone"`, `display_override: ["standalone", "fullscreen", "minimal-ui"]`, `start_url: "./"`, `scope: "./"` e scorciatoie da icona Home (`shortcuts`).
-  - Banner di installazione nativo (`beforeinstallprompt` su Android/Desktop, guida dedicata su iOS Safari) + pulsante rapido **Schermo intero** quando aperta in una normale scheda del browser.
-  - Barra di stato OS fusa con la cornice scura (`#15191E`), `overscroll-behavior: none` e blocco selezioni accidentali sui controlli touch.
-- **Auto-aggiornamento affidabile (`sw.js` `pv-studio-4.3.6`):** registrazione con `updateViaCache: 'none'`, verifica automatica al ritorno in primo piano e ricaricamento immediato al cambio di versione.
-- **Tasto Fotocamera diretto nell'Editor** (`capture="environment"`), **Pinch-to-Zoom a 2 dita** nel Viewer 3D + fix leak memoria GPU WebGL.
-- **Affidabilità Sync & Sicurezza:** timeout `AbortController` su tutte le chiamate di rete, gestione chiara degli errori HTML dal Bridge Apps Script, avviso `beforeunload` su modifiche non salvate o upload in corso, tasto **Svuota Cache Media** in Impostazioni per liberare spazio senza perdere dati.
+## Novità v4.3.7-app (Esperienza App Nativa)
+- **Condivisione Nativa Foto + Scheda su WhatsApp (`navigator.share` con File):**
+  - Pulsante **Condividi** sulle card del Catalogo e dentro la **Scheda Cliente** per inviare in un solo tap sia la foto reale del ricambio sia codice, marca/modello, materiale, misure e prezzo (senza costi interni).
+- **Swipe Rapido sulle card della Coda:**
+  - Trascina verso destra una card *In coda* (`▶ Avvia Stampa`) o *In stampa* (`✓ Segna Pronto`) per avanzarne subito lo stato con feedback aptico.
+- **Scanner QR con Torcia (`torch`) + Decoder JS Locale per iPhone/Safari (`qr_decoder.js`):**
+  - Pulsante **Torcia** nel mirino quando supportato dalla fotocamera.
+  - Decoder QR offline in puro JavaScript (ISO/IEC 18004 V1–V10, Reed-Solomon GF(256), soglia adattiva e omografia proiettiva) che attiva la scansione QR da fotocamera anche su **iPhone / iPad Safari** e Firefox.
+- **Ergonomia & Comportamento Nativo:**
+  - Gestione del gesto **Indietro** di Android (`popstate`) per chiudere Editor, lightbox, scanner, menu e bottom-sheet senza uscire dalla PWA.
+  - **Memoria dello scroll per scheda** + tap sul tab attivo per tornare in cima.
+  - **Card Catalogo snelle** su telefono (tap per aprire + *Condividi* + *Coda* + menu `⋯`), **Bottom-sheet Filtri** con badge numerico, **Editor a 3 sotto-schede** (*Dati · Stampa & Costi · Media*) e **Schermo sempre acceso** (`Wake Lock`) nel menu `⋯`.
+  - Fix audit: `#lightbox` e `#cmd-palette-modal` inclusi in `anyModalOpen()` / `hasWorkInProgress()`, blocco tastiera iOS sul tastierino PIN numerico (con link *Tastiera completa* per PIN alfanumerici) e Service Worker `pv-studio-4.3.7-app2`.

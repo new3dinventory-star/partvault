@@ -741,3 +741,247 @@ html.is-pwa-root { overscroll-behavior-y: none; }
   body.is-pwa .drawer-header { padding-top: env(safe-area-inset-top); height: auto; min-height: calc(56px + env(safe-area-inset-top)); }
   body.is-pwa .modal-backdrop { padding-top: calc(16px + env(safe-area-inset-top)); }
 }
+
+
+/* ==========================================================================
+   v4.3.7-app — Native 10/10 Upgrades:
+   Share Foto+Scheda, Queue Swipe-to-Advance, Torch+iOS QR, Filters Sheet,
+   Editor 3-Tabs, Compact Mobile Cards & Action Sheet
+   ========================================================================== */
+
+.pv-share-btn,
+.pv-card-share {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+}
+.pv-share-btn svg,
+.pv-card-share svg,
+.pv-card-more svg,
+.pv-filters-trigger svg,
+.pwa-torch-btn svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex-shrink: 0;
+}
+.pv-card-more svg circle { fill: currentColor; stroke: none; }
+.pv-card-more { display: none; }
+.pv-card-sheet-head { padding-bottom: 12px; }
+
+.pwa-scan-top-acts { display: flex; align-items: center; gap: 8px; }
+.pwa-torch-btn { display: inline-flex; align-items: center; gap: 5px; }
+.pwa-torch-btn.pv-torch-on {
+  background: var(--tape) !important;
+  color: var(--tape-ink) !important;
+  border-color: var(--tape) !important;
+}
+.pwa-scan-laser {
+  position: absolute;
+  left: 8%; right: 8%; top: 14%;
+  height: 2px;
+  background: var(--frame-accent);
+  box-shadow: 0 0 10px var(--frame-accent);
+  animation: pv-laser 2.2s ease-in-out infinite alternate;
+}
+@keyframes pv-laser { from { top: 14%; } to { top: 84%; } }
+.pwa-scan-engine {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 4px 11px;
+  border-radius: 999px;
+  background: rgba(21, 25, 30, 0.82);
+  color: var(--frame-text);
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.queue-card.pv-qswipe-active {
+  transition: none !important;
+  z-index: 5;
+  box-shadow: 0 10px 26px -8px rgba(0, 0, 0, 0.45);
+}
+.queue-card.pv-qswipe-snap {
+  transition: transform 0.2s var(--ease) !important;
+}
+.pv-qswipe-pill {
+  position: absolute;
+  left: -124px;
+  top: 50%;
+  transform: translateY(-50%) scale(0.94);
+  padding: 8px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transition: transform 0.15s var(--ease), background-color 0.15s;
+}
+.pv-qswipe-pill.to-printing { background: var(--primary-soft); color: var(--primary); border: 1px solid var(--primary); }
+.pv-qswipe-pill.to-ready { background: var(--success-soft); color: var(--success); border: 1px solid var(--success); }
+.pv-qswipe-pill.pv-armed { transform: translateY(-50%) scale(1.04); }
+.pv-qswipe-pill.to-printing.pv-armed { background: var(--primary); color: var(--on-primary); }
+.pv-qswipe-pill.to-ready.pv-armed { background: var(--success); color: #052e16; }
+
+.pv-pin-kbd-toggle {
+  display: block;
+  margin: 14px auto 0;
+  padding: 4px 10px;
+  border: 0;
+  background: transparent;
+  color: #5B636E;
+  font: inherit;
+  font-size: 12px;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.pv-filters-trigger,
+.pv-editor-tabs { display: none; }
+
+.pv-filters-inner { padding: 12px 16px calc(16px + env(safe-area-inset-bottom)); gap: 12px; }
+.pv-filters-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+}
+.pv-filters-head strong { font-size: 16px; }
+.pv-filters-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-height: 55dvh;
+  overflow-y: auto;
+}
+.pv-fs-field { display: flex; flex-direction: column; gap: 5px; }
+.pv-fs-field label { font-size: 12px; font-weight: 600; color: var(--text-muted); }
+.pv-fs-field .select-pill { width: 100%; max-width: none; min-height: 44px; font-size: 16px !important; border-radius: 12px; }
+.pv-fs-done { width: 100%; min-height: 46px; border-radius: 14px; font-size: 15px; margin-top: 4px; }
+
+@media (max-width: 760px) {
+  body.is-pwa .part-card .card-actions [data-action="print-qr"],
+  body.is-pwa .part-card .card-actions [data-action="client-view"],
+  body.is-pwa .part-card .card-actions [data-action="edit"] {
+    display: none !important;
+  }
+  body.is-pwa .part-card .card-actions .pv-card-more {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 40px;
+    width: 40px;
+    padding: 0;
+  }
+  body.is-pwa .part-card .card-actions .pv-card-share {
+    background: var(--primary-soft);
+    border-color: rgba(52, 195, 180, 0.35);
+    color: var(--primary);
+    font-weight: 600;
+  }
+
+  body.is-pwa #view-catalog .toolbar-controls > select.select-pill,
+  body.is-pwa #view-filaments .toolbar-controls > select.select-pill,
+  body.is-pwa #view-queue .toolbar-controls > select.select-pill {
+    display: none !important;
+  }
+  body.is-pwa .pv-filters-trigger {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 38px;
+    padding: 0 14px;
+    border-radius: 999px;
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    color: var(--text);
+    font-weight: 600;
+  }
+  body.is-pwa .pv-filters-trigger.pv-has-filters {
+    background: var(--primary-soft);
+    border-color: var(--primary);
+    color: var(--primary);
+  }
+  .pv-fbadge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 19px;
+    height: 19px;
+    padding: 0 5px;
+    border-radius: 999px;
+    background: var(--primary);
+    color: var(--on-primary);
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 700;
+  }
+
+  body.is-pwa .pv-editor-tabs {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 4px;
+    padding: 8px 12px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+  .pv-etab {
+    border: 0;
+    background: transparent;
+    color: var(--text-muted);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    min-height: 36px;
+    border-radius: 10px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+  }
+  .pv-etab.active {
+    background: var(--primary-soft);
+    color: var(--primary);
+  }
+  .pv-etab-cnt {
+    font-family: var(--mono);
+    font-size: 10.5px;
+    padding: 0 6px;
+    border-radius: 999px;
+    background: var(--surface-2);
+    color: var(--text-secondary);
+  }
+  .pv-etab.active .pv-etab-cnt {
+    background: var(--primary);
+    color: var(--on-primary);
+  }
+
+  body.is-pwa #editor-drawer-sheet[data-pv-etab="info"] #part-form .editor-split > div:first-child > :nth-child(2),
+  body.is-pwa #editor-drawer-sheet[data-pv-etab="info"] #part-form .editor-split > div:first-child > :nth-child(3),
+  body.is-pwa #editor-drawer-sheet[data-pv-etab="info"] #part-form .editor-side {
+    display: none !important;
+  }
+  body.is-pwa #editor-drawer-sheet[data-pv-etab="costs"] #part-form .editor-split > div:first-child > :nth-child(1),
+  body.is-pwa #editor-drawer-sheet[data-pv-etab="costs"] #part-form .editor-split > div:first-child > :nth-child(4),
+  body.is-pwa #editor-drawer-sheet[data-pv-etab="costs"] #part-form .editor-split > div:first-child > :nth-child(5),
+  body.is-pwa #editor-drawer-sheet[data-pv-etab="costs"] #part-form .editor-side {
+    display: none !important;
+  }
+  body.is-pwa #editor-drawer-sheet[data-pv-etab="media"] #part-form .editor-split > div:first-child {
+    display: none !important;
+  }
+}

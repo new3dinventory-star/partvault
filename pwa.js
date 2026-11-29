@@ -1,7 +1,14 @@
-// PartVault Studio v4.3.6 — PWA "app nativa"
-// Non modifica app.js: aggiunge la shell da app (barra in alto, menu in basso, + flottante,
-// menu ⋯, tirare per sincronizzare, fogli trascinabili, tastierino PIN), lo scanner QR,
-// il link d'invito, la condivisione da Android, l'installazione e gli aggiornamenti.
+// PartVault Studio v4.3.7 — Shell App Nativa 10/10 (PWA)
+// Non modifica app.js: mantiene 100% compatibilità con l'estensione Chrome.
+// Novità v4.3.7-app:
+//  - Condivisione nativa Foto + Scheda su WhatsApp (navigator.share con File)
+//  - Swipe rapido sulle card della Coda (In coda -> In stampa -> Pronto) con feedback aptico
+//  - Scanner QR con Torcia (torch) + Decoder JS locale (QRCodeDecoder) per iPhone/Safari
+//  - Gesto Indietro nativo Android (popstate) per chiudere overlay senza uscire dalla PWA
+//  - Memoria scroll per tab + tap su tab attivo per tornare in cima
+//  - Bottom-sheet Filtri con badge conteggio + Editor a 3 sotto-schede (Dati / Costi / Media)
+//  - Card Catalogo snelle (tap per aprire + Condividi + Coda + menu ⋯) + Screen Wake Lock
+//  - Fix audit: lightbox/cmd-palette in anyModalOpen, tastiera iOS su PIN keypad, observer snellito
 (() => {
   const isExtension = typeof chrome !== 'undefined' && !!chrome.runtime && !!chrome.runtime.id;
   if (isExtension) return;
@@ -13,8 +20,13 @@
   const INSTALL_DISMISSED = 'pv_install_dismissed_v436';
   let scanStream = null;
   let scanTimer = null;
+  let scanTorchOn = false;
+  let scanCanvas = null;
+  let scanCtx = null;
   let deferredInstallPrompt = null;
   let swReloading = false;
+  let wakeLockSentinel = null;
+  let wakeLockWanted = false;
 
   function isStandaloneMode() {
     return (
@@ -52,23 +64,21 @@
     }
   }
 
-  function toast(msg) {
+  function toast(msg, kind = '') {
     const box = $('toast-container');
     if (!box) return;
     const t = document.createElement('div');
-    t.className = 'toast';
+    t.className = 'toast' + (kind ? ' ' + kind : '');
     t.textContent = msg;
     box.appendChild(t);
-    setTimeout(() => t.remove(), 3800);
+    setTimeout(() => t.remove(), 3600);
   }
 
   function waitUntil(predicate, maxWaitMs = 4000, stepMs = 40) {
     return new Promise((resolve) => {
       const started = Date.now();
       const check = () => {
-        try {
-          if (predicate()) { resolve(true); return; }
-        } catch { /* ignore */ }
+        try { if (predicate()) { resolve(true); return; } } catch { /* ignore */ }
         if (Date.now() - started >= maxWaitMs) { resolve(false); return; }
         setTimeout(check, stepMs);
       };
@@ -81,16 +91,11 @@
     return !lock || lock.classList.contains('hidden');
   }
 
-  // Attende che app.js abbia completato init() e che eventuale schermata PIN sia superata
   async function whenAppReadyAndUnlocked(fn) {
     await waitUntil(() => !!$('main-nav-tabs') && !!$('search-input'), 5000, 50);
-    // Breve attesa di 2 frame per lasciare comparire #lock-screen se lockOnStartup e attivo
     await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
     await new Promise((r) => setTimeout(r, 220));
-    if (isUnlocked()) {
-      fn();
-      return;
-    }
+    if (isUnlocked()) { fn(); return; }
     const lock = $('lock-screen');
     const obs = new MutationObserver(() => {
       if (lock.classList.contains('hidden')) {
@@ -115,7 +120,7 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Installazione: avviso dentro la pagina (non copre nulla), rimandabile 14 giorni
+  // Installazione: avviso dentro la pagina, rimandabile 14 giorni
   // ---------------------------------------------------------------------------
   const INSTALL_SNOOZE_MS = 14 * 24 * 3600 * 1000;
 
@@ -176,7 +181,6 @@
     acts.appendChild(bClose);
     bar.append(txt, acts);
 
-    // Dentro la pagina, sopra il contenuto: non copre menu, pulsanti o notifiche
     const hero = $('pv-hero');
     const stage = document.querySelector('.main-stage');
     if (hero && hero.parentElement) hero.parentElement.insertBefore(bar, hero.nextSibling);
@@ -210,7 +214,7 @@
       const b = $('pwa-install-banner');
       if (b) b.remove();
       refreshMenu();
-      toast('PartVault installata: aprila dall\'icona sulla schermata Home.');
+      toast('PartVault installata: aprila dall\'icona sulla schermata Home.', 'success');
     });
     if (!isStandaloneMode()) {
       setTimeout(() => {
@@ -222,17 +226,18 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Aggiornamenti: subito se non c'è lavoro in corso, altrimenti su richiesta
+  // Aggiornamenti SW: sicuri, mai distruttivi durante il lavoro
   // ---------------------------------------------------------------------------
   function hasWorkInProgress() {
     if (!isUnlocked()) return false;
     const ed = $('editor-modal');
     if (ed && !ed.classList.contains('hidden')) return true;
-    if (document.querySelector('.modal-backdrop:not(.hidden)')) return true;
+    if (document.querySelector('.modal-backdrop:not(.hidden), .lightbox:not(.hidden), .cmd-backdrop:not(.hidden)')) return true;
     const dot = $('sync-dot');
     if (dot && dot.classList.contains('syncing')) return true;
     const scan = $('pwa-scan');
-    return !!(scan && !scan.classList.contains('hidden'));
+    if (scan && !scan.classList.contains('hidden')) return true;
+    return !!document.querySelector('.pv-sheet-backdrop.pv-open');
   }
 
   function showUpdateBanner() {
@@ -273,7 +278,7 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Link d'invito, Shortcuts e Condivisione da Android
+  // Link d'invito, Shortcuts e Condivisione in ingresso da Android
   // ---------------------------------------------------------------------------
   async function applyPendingInvite() {
     let code = '';
@@ -366,7 +371,78 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Scanner etichette QR
+  // 1) CONDIVISIONE NATIVA FOTO + SCHEDA SU WHATSAPP (navigator.share con File)
+  // ---------------------------------------------------------------------------
+  function formatMoneyIT(val) {
+    if (val === '' || val === null || val === undefined || isNaN(Number(val))) return 'Su richiesta';
+    return '€ ' + Number(val).toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+
+  function buildWhatsAppPartText(part) {
+    const brandModel = part.model ? `${part.brand} — ${part.model}` : (part.brand || '');
+    const mat = part.recommendedMaterial || part.material || '';
+    const specs = [mat, part.dimensions].filter(Boolean).join(' · ');
+    const lines = [
+      `*${part.name || part.id}* (${part.id})`,
+      brandModel,
+      specs,
+      `Prezzo: *${formatMoneyIT(part.price)}*`
+    ].filter(Boolean);
+    if (part.description && String(part.description).trim()) {
+      lines.push('', String(part.description).trim());
+    }
+    return lines.join('\n');
+  }
+
+  async function sharePartNative(partId) {
+    if (!partId || typeof PartDB === 'undefined') return;
+    buzz(8);
+    try {
+      const part = await PartDB.getPart(partId);
+      if (!part) { toast('Scheda articolo non trovata.'); return; }
+
+      const text = buildWhatsAppPartText(part);
+      const title = `${part.name || part.id} (${part.id})`;
+      const photos = Array.isArray(part.photos) ? part.photos : [];
+      const cover = photos.find((p) => p && p.isCover) || photos[0] || null;
+      let shareFile = null;
+
+      if (cover && cover.id) {
+        const rec = await PartDB.getFile(cover.id).catch(() => null);
+        if (rec && rec.blob) {
+          const mime = rec.mime || rec.blob.type || 'image/jpeg';
+          const ext = mime.includes('png') ? 'png' : mime.includes('webp') ? 'webp' : 'jpg';
+          const safeName = (cover.name || `${part.id}.${ext}`).replace(/[^a-zA-Z0-9._-]/g, '_');
+          try {
+            shareFile = new File([rec.blob], safeName, { type: mime });
+          } catch { shareFile = null; }
+        }
+      }
+
+      if (navigator.share) {
+        if (shareFile && navigator.canShare && navigator.canShare({ files: [shareFile] })) {
+          await navigator.share({ title, text, files: [shareFile] });
+          return;
+        }
+        await navigator.share({ title, text });
+        return;
+      }
+
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(text);
+        toast('Scheda copiata negli appunti per WhatsApp!', 'success');
+      } else {
+        toast('Condivisione non supportata su questo browser.');
+      }
+    } catch (err) {
+      if (err && err.name === 'AbortError') return;
+      console.warn('Condivisione nativa:', err);
+      toast('Impossibile condividere: riprova o usa Copia Riepilogo.');
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // 2) SCANNER QR CON TORCIA (torch) + DECODER JS LOCALE PER IPHONE/SAFARI
   // ---------------------------------------------------------------------------
   function buildScanner() {
     const bar = document.querySelector('.command-bar-right');
@@ -391,11 +467,15 @@
     wrap.innerHTML = `
       <div class="pwa-scan-top">
         <strong>Inquadra l'etichetta QR</strong>
-        <button type="button" class="btn btn-sm" id="pwa-scan-close">Chiudi</button>
+        <div class="pwa-scan-top-acts">
+          <button type="button" class="btn btn-sm pwa-torch-btn hidden" id="pwa-scan-torch" aria-label="Accendi o spegni torcia" aria-pressed="false">${ICON.torch}<span>Torcia</span></button>
+          <button type="button" class="btn btn-sm" id="pwa-scan-close">Chiudi</button>
+        </div>
       </div>
       <div class="pwa-scan-stage">
-        <video id="pwa-scan-video" playsinline muted></video>
-        <div class="pwa-scan-frame" aria-hidden="true"></div>
+        <video id="pwa-scan-video" playsinline muted autoplay></video>
+        <div class="pwa-scan-frame" aria-hidden="true"><span class="pwa-scan-laser"></span></div>
+        <div id="pwa-scan-engine" class="pwa-scan-engine hidden"></div>
         <div id="pwa-scan-msg" class="pwa-scan-msg hidden"></div>
       </div>
       <form id="pwa-scan-form" class="pwa-scan-form" autocomplete="off">
@@ -407,6 +487,7 @@
       </form>`;
     document.body.appendChild(wrap);
     $('pwa-scan-close').addEventListener('click', closeScanner);
+    $('pwa-scan-torch').addEventListener('click', toggleScanTorch);
     $('pwa-scan-form').addEventListener('submit', (e) => {
       e.preventDefault();
       const v = $('pwa-scan-code').value;
@@ -427,59 +508,149 @@
     el.classList.toggle('hidden', !text);
   }
 
+  async function toggleScanTorch() {
+    if (!scanStream) return;
+    const track = scanStream.getVideoTracks()[0];
+    if (!track) return;
+    const next = !scanTorchOn;
+    try {
+      await track.applyConstraints({ advanced: [{ torch: next }] });
+      scanTorchOn = next;
+      const btn = $('pwa-scan-torch');
+      if (btn) {
+        btn.classList.toggle('pv-torch-on', scanTorchOn);
+        btn.setAttribute('aria-pressed', String(scanTorchOn));
+      }
+      buzz(8);
+    } catch {
+      toast('Torcia non supportata da questa fotocamera.');
+    }
+  }
+
   async function openScanner() {
     $('pwa-scan').classList.remove('hidden');
     $('pwa-scan-code').value = '';
+    scanTorchOn = false;
+    const tBtn = $('pwa-scan-torch');
+    if (tBtn) { tBtn.classList.add('hidden'); tBtn.classList.remove('pv-torch-on'); tBtn.setAttribute('aria-pressed', 'false'); }
+    const engEl = $('pwa-scan-engine');
+    if (engEl) engEl.classList.add('hidden');
     scanMsg('');
+    updateModalState();
 
-    let supported = false;
+    let useNativeDetector = false;
     if ('BarcodeDetector' in window) {
-      try { supported = (await window.BarcodeDetector.getSupportedFormats()).includes('qr_code'); } catch { supported = false; }
+      try { useNativeDetector = (await window.BarcodeDetector.getSupportedFormats()).includes('qr_code'); } catch { useNativeDetector = false; }
     }
-    if (!supported) {
-      scanMsg('La lettura automatica non è disponibile su questo browser (su iPhone usa inserimento manuale). Scrivi il codice dell\'etichetta qui sotto.');
+    const useJsFallback = !useNativeDetector && typeof window.QRCodeDecoder === 'object' && typeof window.QRCodeDecoder.decode === 'function';
+
+    if (!useNativeDetector && !useJsFallback) {
+      scanMsg('Lettura automatica non disponibile su questo browser. Scrivi il codice dell\'etichetta qui sotto.');
       requestAnimationFrame(() => $('pwa-scan-code').focus());
       return;
     }
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      scanMsg('Fotocamera non disponibile. Scrivi il codice qui sotto.');
+      scanMsg('Fotocamera non disponibile (verifica connessione HTTPS). Scrivi il codice qui sotto.');
       return;
     }
     try {
-      scanStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
+      scanStream = await navigator.mediaDevices.getUserMedia({
+        video: {
+          facingMode: { ideal: 'environment' },
+          width: { ideal: 1280 },
+          height: { ideal: 720 }
+        },
+        audio: false
+      });
     } catch {
       scanMsg('Permesso fotocamera negato. Consentilo dalle impostazioni del browser, oppure scrivi il codice qui sotto.');
       return;
     }
+
+    const track = scanStream.getVideoTracks()[0];
+    if (track && typeof track.getCapabilities === 'function') {
+      try {
+        const caps = track.getCapabilities();
+        if (caps && caps.torch && tBtn) tBtn.classList.remove('hidden');
+      } catch { /* ignore */ }
+    }
+
     const video = $('pwa-scan-video');
     video.srcObject = scanStream;
     try { await video.play(); } catch { /* ignore */ }
-    const detector = new window.BarcodeDetector({ formats: ['qr_code'] });
-    const tick = async () => {
-      if (!scanStream) return;
-      try {
-        if (video.readyState >= 2) {
-          const codes = await detector.detect(video);
-          if (codes && codes[0] && codes[0].rawValue) {
-            if (navigator.vibrate) navigator.vibrate(60);
-            const val = codes[0].rawValue;
-            closeScanner();
-            openCode(val);
-            return;
+
+    if (engEl) {
+      engEl.textContent = useNativeDetector ? 'Scanner QR HD' : 'Scanner QR locale (iOS / Safari)';
+      engEl.classList.remove('hidden');
+    }
+
+    if (useNativeDetector) {
+      const detector = new window.BarcodeDetector({ formats: ['qr_code'] });
+      const tickNative = async () => {
+        if (!scanStream) return;
+        try {
+          if (video.readyState >= 2) {
+            const codes = await detector.detect(video);
+            if (codes && codes[0] && codes[0].rawValue) {
+              buzz([15, 35, 25]);
+              const val = codes[0].rawValue;
+              closeScanner();
+              openCode(val);
+              return;
+            }
           }
-        }
-      } catch { /* fotogramma non leggibile */ }
-      scanTimer = setTimeout(tick, 220);
-    };
-    tick();
+        } catch { /* fotogramma non leggibile */ }
+        scanTimer = setTimeout(tickNative, 190);
+      };
+      tickNative();
+    } else {
+      if (!scanCanvas) {
+        scanCanvas = document.createElement('canvas');
+        scanCanvas.width = 360;
+        scanCanvas.height = 360;
+        scanCtx = scanCanvas.getContext('2d', { willReadFrequently: true });
+      }
+      const tickJs = () => {
+        if (!scanStream) return;
+        try {
+          if (video.readyState >= 2 && video.videoWidth > 0 && video.videoHeight > 0 && scanCtx) {
+            const vw = video.videoWidth;
+            const vh = video.videoHeight;
+            const side = Math.floor(Math.min(vw, vh) * 0.78);
+            const sx = Math.floor((vw - side) / 2);
+            const sy = Math.floor((vh - side) / 2);
+            scanCtx.drawImage(video, sx, sy, side, side, 0, 0, 360, 360);
+            const img = scanCtx.getImageData(0, 0, 360, 360);
+            const decoded = window.QRCodeDecoder.decode(img.data, 360, 360);
+            if (decoded) {
+              buzz([15, 35, 25]);
+              closeScanner();
+              openCode(decoded);
+              return;
+            }
+          }
+        } catch { /* ignore frame error */ }
+        scanTimer = setTimeout(tickJs, 210);
+      };
+      tickJs();
+    }
   }
 
   function closeScanner() {
     if (scanTimer) { clearTimeout(scanTimer); scanTimer = null; }
-    if (scanStream) { scanStream.getTracks().forEach((t) => t.stop()); scanStream = null; }
+    if (scanStream) {
+      const track = scanStream.getVideoTracks()[0];
+      if (track && scanTorchOn) {
+        try { track.applyConstraints({ advanced: [{ torch: false }] }); } catch { /* ignore */ }
+      }
+      scanStream.getTracks().forEach((t) => t.stop());
+      scanStream = null;
+    }
+    scanTorchOn = false;
     const v = $('pwa-scan-video');
     if (v) v.srcObject = null;
     $('pwa-scan').classList.add('hidden');
+    updateModalState();
   }
 
   async function openCode(raw) {
@@ -497,15 +668,12 @@
     const input = $('search-input');
     input.value = code;
     input.dispatchEvent(new Event('input', { bubbles: true }));
-    // Attende il debounce di ricerca (100ms in app.js) prima di simulare Invio
     await new Promise((r) => setTimeout(r, 140));
     input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
   }
 
   // ---------------------------------------------------------------------------
-  // Shell "app nativa": barra app, titolo grande, + flottante, menu ⋯,
-  // tirare per sincronizzare, fogli trascinabili, tastierino PIN.
-  // I nuovi pulsanti premono quelli originali dello Studio: app.js non cambia.
+  // 3) SHELL APP NATIVA (Barra, Hero, FAB, Menu ⋯, WakeLock, Back Stack, Swipe)
   // ---------------------------------------------------------------------------
   const SVG = (d) => `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
   const ICON = {
@@ -518,10 +686,17 @@
     cmd: SVG('<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>'),
     scan: SVG('<path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M7 12h10"/>'),
     install: SVG('<path d="M12 3v12M7 10l5 5 5-5"/><path d="M5 21h14"/>'),
-    back: SVG('<path d="M15 6l-6 6 6 6"/>'),
+    share: SVG('<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/>'),
+    torch: SVG('<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>'),
+    sun: SVG('<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>'),
+    filter: SVG('<polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/>'),
+    edit: SVG('<path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>'),
+    queue: SVG('<polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/>'),
+    qr: SVG('<rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M14 14h3v3h-3zM18 18h3v3h-3zM14 20h2"/>'),
     del: SVG('<path d="M21 5H9l-7 7 7 7h12a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1z"/><path d="M17 9l-6 6M11 9l6 6"/>'),
     ok: SVG('<path d="M20 6L9 17l-5-5"/>')
   };
+
   const VIEWS = {
     catalog: { title: 'Catalogo', fab: ['btn-new-part', 'Nuovo articolo'] },
     queue: { title: 'Ordini', fab: ['btn-new-job', 'Nuovo ordine'] },
@@ -532,11 +707,95 @@
   const mqShell = window.matchMedia('(max-width: 1180px)');
   const mqPhone = window.matchMedia('(max-width: 760px)');
   let fabTarget = null;
+  let lastClientMode = false;
+  const scrollByView = {};
 
   const buzz = (p = 8) => { try { if (navigator.vibrate) navigator.vibrate(p); } catch { /* ignore */ } };
-  const anyModalOpen = () => !!document.querySelector('.modal-backdrop:not(.hidden), .drawer-backdrop:not(.hidden), #pwa-scan:not(.hidden), .pv-sheet-backdrop.pv-open');
+  const anyModalOpen = () => !!document.querySelector(
+    '.modal-backdrop:not(.hidden), .drawer-backdrop:not(.hidden), .lightbox:not(.hidden), .cmd-backdrop:not(.hidden), #pwa-scan:not(.hidden), .pv-sheet-backdrop.pv-open'
+  );
   const textOf = (id) => (($(id) && $(id).textContent) || '').trim();
 
+  async function toggleWakeLock() {
+    if (!('wakeLock' in navigator)) {
+      toast('Schermo sempre acceso non supportato su questo browser.');
+      return;
+    }
+    if (wakeLockWanted && wakeLockSentinel) {
+      wakeLockWanted = false;
+      try { await wakeLockSentinel.release(); } catch { /* ignore */ }
+      wakeLockSentinel = null;
+      refreshMenu();
+      toast('Schermo sempre acceso disattivato.');
+      return;
+    }
+    wakeLockWanted = true;
+    try {
+      wakeLockSentinel = await navigator.wakeLock.request('screen');
+      wakeLockSentinel.addEventListener('release', () => { wakeLockSentinel = null; refreshMenu(); });
+      refreshMenu();
+      toast('Schermo sempre acceso attivo (ideale per inventario e pesatura).', 'success');
+    } catch {
+      wakeLockWanted = false;
+      toast('Impossibile attivare Schermo sempre acceso.');
+    }
+  }
+
+  document.addEventListener('visibilitychange', async () => {
+    if (document.visibilityState === 'visible' && wakeLockWanted && !wakeLockSentinel && 'wakeLock' in navigator) {
+      try {
+        wakeLockSentinel = await navigator.wakeLock.request('screen');
+        wakeLockSentinel.addEventListener('release', () => { wakeLockSentinel = null; refreshMenu(); });
+        refreshMenu();
+      } catch { /* ignore */ }
+    }
+  });
+
+  // ---- Gesto Indietro Android (history.pushState / popstate) ----
+  let backSentinelPushed = false;
+  let suppressPopHandler = false;
+
+  function syncBackHistory() {
+    const open = anyModalOpen();
+    if (open && !backSentinelPushed) {
+      try {
+        history.pushState({ pvOverlay: true }, '', location.href);
+        backSentinelPushed = true;
+      } catch { /* ignore */ }
+    } else if (!open && backSentinelPushed) {
+      backSentinelPushed = false;
+      if (history.state && history.state.pvOverlay) {
+        suppressPopHandler = true;
+        try { history.back(); } catch { suppressPopHandler = false; }
+        setTimeout(() => { suppressPopHandler = false; }, 120);
+      }
+    }
+  }
+
+  function closeTopmostOverlay() {
+    if ($('pwa-scan') && !$('pwa-scan').classList.contains('hidden')) { closeScanner(); return true; }
+    if ($('pv-card-sheet') && $('pv-card-sheet').classList.contains('pv-open')) { closeCardSheet(); return true; }
+    if ($('pv-filters-sheet') && $('pv-filters-sheet').classList.contains('pv-open')) { closeFiltersSheet(); return true; }
+    if ($('pv-menu') && $('pv-menu').classList.contains('pv-open')) { closeMenu(); return true; }
+    if (anyModalOpen()) {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      return true;
+    }
+    return false;
+  }
+
+  window.addEventListener('popstate', () => {
+    if (suppressPopHandler) { suppressPopHandler = false; return; }
+    backSentinelPushed = false;
+    if (anyModalOpen()) {
+      closeTopmostOverlay();
+      setTimeout(() => {
+        if (anyModalOpen()) syncBackHistory();
+      }, 60);
+    }
+  });
+
+  // ---- Build Native Shell ----
   function buildShell() {
     const bar = document.createElement('header');
     bar.id = 'pv-appbar';
@@ -577,8 +836,9 @@
     back.innerHTML = `
       <div class="pv-sheet">
         <div class="pv-sheet-head"><img src="icons/icon-192.png" alt=""><div><strong id="pv-menu-company"></strong><small id="pv-menu-meta"></small></div></div>
-        <button type="button" class="pv-sheet-item" data-pv="scan">${ICON.scan}<span>Scansiona etichetta</span></button>
+        <button type="button" class="pv-sheet-item" data-pv="scan">${ICON.scan}<span>Scansiona etichetta QR</span></button>
         <button type="button" class="pv-sheet-item" data-pv="client">${ICON.eye}<span>Vista Cliente</span></button>
+        <button type="button" class="pv-sheet-item" data-pv="wakelock">${ICON.sun}<span>Schermo sempre acceso</span><small id="pv-menu-wake">Spento</small></button>
         <button type="button" class="pv-sheet-item" data-pv="theme">${ICON.theme}<span>Tema</span><small id="pv-menu-theme"></small></button>
         <button type="button" class="pv-sheet-item" data-pv="cmd">${ICON.cmd}<span>Comandi rapidi</span></button>
         <button type="button" class="pv-sheet-item" data-pv="install">${ICON.install}<span>Installa l'app</span></button>
@@ -586,7 +846,55 @@
       </div>`;
     document.body.appendChild(back);
 
-    // ---- Azioni ----
+    const cardSheet = document.createElement('div');
+    cardSheet.className = 'pv-sheet-backdrop';
+    cardSheet.id = 'pv-card-sheet';
+    cardSheet.setAttribute('role', 'dialog');
+    cardSheet.setAttribute('aria-modal', 'true');
+    cardSheet.setAttribute('aria-label', 'Azioni ricambio');
+    cardSheet.innerHTML = `
+      <div class="pv-sheet">
+        <div class="pv-sheet-head pv-card-sheet-head"><div><strong id="pv-cs-title">Ricambio</strong><small id="pv-cs-code"></small></div></div>
+        <button type="button" class="pv-sheet-item" data-cs="share">${ICON.share}<span>Condividi Foto &amp; Scheda (WhatsApp)</span></button>
+        <button type="button" class="pv-sheet-item" data-cs="edit">${ICON.edit}<span>Apri Editor completo</span></button>
+        <button type="button" class="pv-sheet-item" data-cs="client">${ICON.eye}<span>Scheda Cliente / PDF</span></button>
+        <button type="button" class="pv-sheet-item" data-cs="queue">${ICON.queue}<span>Aggiungi in Coda di Stampa</span></button>
+        <button type="button" class="pv-sheet-item" data-cs="qr">${ICON.qr}<span>Stampa Etichetta QR Termica</span></button>
+      </div>`;
+    document.body.appendChild(cardSheet);
+
+    const filtSheet = document.createElement('div');
+    filtSheet.className = 'pv-sheet-backdrop';
+    filtSheet.id = 'pv-filters-sheet';
+    filtSheet.setAttribute('role', 'dialog');
+    filtSheet.setAttribute('aria-modal', 'true');
+    filtSheet.setAttribute('aria-label', 'Filtri e ordinamento');
+    filtSheet.innerHTML = `
+      <div class="pv-sheet pv-filters-inner">
+        <div class="pv-filters-head">
+          <strong id="pv-fs-title">Filtri e ordinamento</strong>
+          <button type="button" class="btn btn-xs" id="pv-fs-reset">Azzera</button>
+        </div>
+        <div id="pv-fs-body" class="pv-filters-body"></div>
+        <button type="button" class="btn btn-primary pv-fs-done" id="pv-fs-done">Mostra risultati</button>
+      </div>`;
+    document.body.appendChild(filtSheet);
+
+    // Pulsante "Condividi Foto & Scheda" dentro Scheda Cliente (#client-modal)
+    const copyWaBtn = $('btn-copy-whatsapp');
+    if (copyWaBtn && copyWaBtn.parentElement && !$('pwa-cm-share')) {
+      const bShare = document.createElement('button');
+      bShare.type = 'button';
+      bShare.id = 'pwa-cm-share';
+      bShare.className = 'btn btn-sm btn-primary pv-share-btn';
+      bShare.innerHTML = `${ICON.share}<span>Condividi Foto &amp; Scheda</span>`;
+      bShare.addEventListener('click', () => {
+        const pid = textOf('cm-id');
+        if (pid) sharePartNative(pid);
+      });
+      copyWaBtn.parentElement.insertBefore(bShare, copyWaBtn);
+    }
+
     $('pv-act-sync').addEventListener('click', () => { buzz(); const b = $('btn-sync-now'); if (b) b.click(); });
     $('pv-act-exit').addEventListener('click', () => { const b = $('btn-exit-showroom'); if (b) b.click(); });
     $('pv-act-more').addEventListener('click', openMenu);
@@ -598,33 +906,93 @@
       setTimeout(() => {
         if (act === 'scan') openScanner();
         else if (act === 'client') $('btn-showroom-enter') && $('btn-showroom-enter').click();
+        else if (act === 'wakelock') toggleWakeLock();
         else if (act === 'theme') $('btn-theme-toggle') && $('btn-theme-toggle').click();
         else if (act === 'cmd') $('btn-open-cmd-palette') && $('btn-open-cmd-palette').click();
         else if (act === 'install') promptInstall();
         else if (act === 'lock') $('btn-lock-now') && $('btn-lock-now').click();
-      }, 140);
+      }, 130);
     }));
-    document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && back.classList.contains('pv-open')) { e.stopPropagation(); closeMenu(); }
-    }, true);
-    document.querySelectorAll('#main-nav-tabs .nav-item').forEach((n) => n.addEventListener('click', () => buzz(6)));
 
-    // ---- Specchi dello stato dello Studio ----
+    cardSheet.addEventListener('click', (e) => { if (e.target === cardSheet) closeCardSheet(); });
+    cardSheet.querySelectorAll('[data-cs]').forEach((btn) => btn.addEventListener('click', () => {
+      const act = btn.dataset.cs;
+      const pid = activeCardSheetPartId;
+      closeCardSheet();
+      if (!pid) return;
+      setTimeout(() => {
+        if (act === 'share') { sharePartNative(pid); return; }
+        const map = { edit: 'edit', client: 'client-view', queue: 'add-queue', qr: 'print-qr' };
+        const orig = document.querySelector(`#catalog-grid [data-part-id="${CSS.escape(pid)}"][data-action="${map[act]}"]`);
+        if (orig) orig.click();
+      }, 110);
+    }));
+
+    filtSheet.addEventListener('click', (e) => { if (e.target === filtSheet) closeFiltersSheet(); });
+    $('pv-fs-done').addEventListener('click', closeFiltersSheet);
+    $('pv-fs-reset').addEventListener('click', () => {
+      const rBtn = $('btn-reset-filters');
+      if (rBtn && !rBtn.classList.contains('hidden')) rBtn.click();
+      else if (activeFilterSlot) {
+        activeFilterSlot.selects.forEach((s) => {
+          if (s.id === 'sort-select' || s.id === 'fil-sort-select') return;
+          if (s.value !== '') { s.value = ''; s.dispatchEvent(new Event('change', { bubbles: true })); }
+        });
+      }
+      setTimeout(updateAllFilterBadges, 40);
+    });
+    const globalResetBtn = $('btn-reset-filters');
+    if (globalResetBtn) {
+      globalResetBtn.addEventListener('click', () => setTimeout(updateAllFilterBadges, 40));
+    }
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape') return;
+      if (cardSheet.classList.contains('pv-open')) { e.stopPropagation(); closeCardSheet(); }
+      else if (filtSheet.classList.contains('pv-open')) { e.stopPropagation(); closeFiltersSheet(); }
+      else if (back.classList.contains('pv-open')) { e.stopPropagation(); closeMenu(); }
+    }, true);
+
+    document.querySelectorAll('#main-nav-tabs .nav-item').forEach((n) => {
+      n.addEventListener('click', () => {
+        buzz(6);
+        const cur = document.body.dataset.pvView;
+        if (cur && n.dataset.view === cur && window.scrollY > 10) {
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        } else if (cur) {
+          scrollByView[cur] = window.scrollY || 0;
+        }
+      }, true);
+    });
+
     const nav = $('main-nav-tabs');
     if (nav) new MutationObserver(updateView).observe(nav, { subtree: true, attributes: true, attributeFilter: ['class'] });
-    new MutationObserver(updateView).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+
+    lastClientMode = document.body.classList.contains('client-mode');
+    new MutationObserver(() => {
+      const cm = document.body.classList.contains('client-mode');
+      if (cm !== lastClientMode) {
+        lastClientMode = cm;
+        updateView();
+      }
+    }).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+
     const dot = $('sync-dot');
     if (dot) new MutationObserver(updateSync).observe(dot, { attributes: true, attributeFilter: ['class'] });
     const st = $('sync-status-text');
     if (st) new MutationObserver(updateSync).observe(st, { childList: true, characterData: true, subtree: true });
-    document.querySelectorAll('.modal-backdrop, .drawer-backdrop, #pwa-scan').forEach((m) => {
+
+    document.querySelectorAll('.modal-backdrop, .drawer-backdrop, .lightbox, .cmd-backdrop, #pwa-scan').forEach((m) => {
       new MutationObserver(updateModalState).observe(m, { attributes: true, attributeFilter: ['class'] });
     });
 
     window.addEventListener('scroll', onScroll, { passive: true });
     setupPullToRefresh();
     setupSheetDrag();
-    setupEditorBar();
+    setupEditorBarAndTabs();
+    setupCatalogCardsEnhancer();
+    setupQueueSwipeAdvance();
+    setupMobileFilterSheets();
     updateView();
     updateSync();
     refreshMenu();
@@ -639,9 +1007,12 @@
     const view = currentView();
     const meta = VIEWS[view] || VIEWS.catalog;
     const client = document.body.classList.contains('client-mode');
-    if (document.body.dataset.pvView !== view) {
+    const prev = document.body.dataset.pvView;
+    if (prev !== view) {
+      if (prev) scrollByView[prev] = window.scrollY || 0;
       document.body.dataset.pvView = view;
-      window.scrollTo(0, 0);
+      const savedY = scrollByView[view] || 0;
+      requestAnimationFrame(() => window.scrollTo(0, savedY));
     }
     const title = client ? (textOf('client-brand-display') || 'Catalogo') : meta.title;
     if ($('pv-bar-title')) $('pv-bar-title').textContent = title;
@@ -669,7 +1040,9 @@
   }
 
   function updateModalState() {
-    document.body.classList.toggle('pv-modal-open', anyModalOpen());
+    const open = anyModalOpen();
+    document.body.classList.toggle('pv-modal-open', open);
+    syncBackHistory();
   }
 
   let lastY = 0;
@@ -681,10 +1054,12 @@
     lastY = y;
   }
 
-  // ---- Menu ⋯ ----
   function refreshMenu() {
     const inst = document.querySelector('#pv-menu [data-pv="install"]');
     if (inst) inst.classList.toggle('hidden', isStandaloneMode());
+    const wake = document.querySelector('#pv-menu [data-pv="wakelock"]');
+    if (wake) wake.classList.toggle('hidden', !('wakeLock' in navigator));
+    if ($('pv-menu-wake')) $('pv-menu-wake').textContent = wakeLockSentinel ? 'Attivo' : 'Spento';
   }
 
   function openMenu() {
@@ -705,7 +1080,285 @@
     updateModalState();
   }
 
-  // ---- Tirare verso il basso per sincronizzare ----
+  let activeCardSheetPartId = '';
+
+  function openCardSheet(partId, title) {
+    activeCardSheetPartId = partId;
+    $('pv-cs-title').textContent = title || partId;
+    $('pv-cs-code').textContent = partId;
+    $('pv-card-sheet').classList.add('pv-open');
+    buzz(6);
+    updateModalState();
+  }
+
+  function closeCardSheet() {
+    $('pv-card-sheet').classList.remove('pv-open');
+    updateModalState();
+  }
+
+  function enhanceCatalogCards() {
+    const grid = $('catalog-grid');
+    if (!grid) return;
+    grid.querySelectorAll('.part-card').forEach((card) => {
+      const acts = card.querySelector('.card-actions');
+      if (!acts || acts.dataset.pvEnhanced === '1') return;
+      const anyBtn = acts.querySelector('[data-part-id]');
+      const partId = anyBtn ? anyBtn.dataset.partId : '';
+      if (!partId) return;
+      acts.dataset.pvEnhanced = '1';
+
+      const bShare = document.createElement('button');
+      bShare.type = 'button';
+      bShare.className = 'btn btn-xs pv-card-share';
+      bShare.title = 'Condividi foto e scheda su WhatsApp';
+      bShare.dataset.pvShareId = partId;
+      bShare.innerHTML = `${ICON.share}<span>Condividi</span>`;
+      acts.insertBefore(bShare, acts.firstChild);
+
+      if (!document.body.classList.contains('client-mode')) {
+        const bMore = document.createElement('button');
+        bMore.type = 'button';
+        bMore.className = 'btn btn-xs pv-card-more';
+        bMore.setAttribute('aria-label', 'Altre azioni');
+        bMore.dataset.pvMoreId = partId;
+        bMore.innerHTML = ICON.more;
+        acts.appendChild(bMore);
+      }
+    });
+  }
+
+  function setupCatalogCardsEnhancer() {
+    const grid = $('catalog-grid');
+    if (!grid) return;
+    new MutationObserver(enhanceCatalogCards).observe(grid, { childList: true });
+    enhanceCatalogCards();
+
+    grid.addEventListener('click', (e) => {
+      const shareBtn = e.target.closest('[data-pv-share-id]');
+      if (shareBtn) {
+        e.preventDefault();
+        e.stopPropagation();
+        sharePartNative(shareBtn.dataset.pvShareId);
+        return;
+      }
+      const moreBtn = e.target.closest('[data-pv-more-id]');
+      if (moreBtn) {
+        e.preventDefault();
+        e.stopPropagation();
+        const card = moreBtn.closest('.part-card');
+        const t = card && card.querySelector('.card-title') ? card.querySelector('.card-title').textContent.trim() : '';
+        openCardSheet(moreBtn.dataset.pvMoreId, t);
+        return;
+      }
+      if (!mqPhone.matches) return;
+      if (e.target.closest('button, a, input, select, .quote-check, .stock-step-btn, .card-3d-pill')) return;
+      const card = e.target.closest('.part-card');
+      if (!card) return;
+      const primaryAct = document.body.classList.contains('client-mode')
+        ? card.querySelector('[data-action="client-view"]')
+        : card.querySelector('[data-action="edit"]');
+      if (primaryAct) { buzz(5); primaryAct.click(); }
+    });
+  }
+
+  function setupQueueSwipeAdvance() {
+    const qList = $('queue-list');
+    if (!qList) return;
+    let sw = null;
+
+    qList.addEventListener('touchstart', (e) => {
+      if (!mqShell.matches || e.touches.length !== 1) return;
+      if (e.target.closest('button, a, input, select')) return;
+      const card = e.target.closest('.queue-card.st-queued, .queue-card.st-printing');
+      if (!card) return;
+      const nextBtn = card.querySelector('.queue-actions .btn-primary');
+      if (!nextBtn) return;
+
+      const isQueued = card.classList.contains('st-queued');
+      sw = {
+        card,
+        nextBtn,
+        isQueued,
+        x0: e.touches[0].clientX,
+        y0: e.touches[0].clientY,
+        locked: false,
+        dx: 0,
+        armed: false,
+        pill: null
+      };
+    }, { passive: true });
+
+    qList.addEventListener('touchmove', (e) => {
+      if (!sw) return;
+      const dx = e.touches[0].clientX - sw.x0;
+      const dy = e.touches[0].clientY - sw.y0;
+      if (!sw.locked) {
+        if (Math.abs(dy) > 10 && Math.abs(dy) >= Math.abs(dx)) { sw = null; return; }
+        if (dx > 12 && dx > Math.abs(dy) * 1.35) {
+          sw.locked = true;
+          sw.card.classList.add('pv-qswipe-active');
+          const pill = document.createElement('div');
+          pill.className = 'pv-qswipe-pill ' + (sw.isQueued ? 'to-printing' : 'to-ready');
+          pill.textContent = sw.isQueued ? '▶ Avvia Stampa' : '✓ Segna Pronto';
+          sw.card.style.position = 'relative';
+          sw.card.appendChild(pill);
+          sw.pill = pill;
+        } else {
+          return;
+        }
+      }
+      e.preventDefault();
+      sw.dx = Math.max(0, Math.min(138, dx));
+      sw.card.style.transform = `translateX(${sw.dx}px)`;
+      const armed = sw.dx >= 84;
+      if (armed && !sw.armed) buzz(14);
+      sw.armed = armed;
+      if (sw.pill) {
+        sw.pill.style.opacity = String(Math.min(1, sw.dx / 55));
+        sw.pill.classList.toggle('pv-armed', armed);
+      }
+    }, { passive: false });
+
+    const finishSwipe = () => {
+      if (!sw) return;
+      const { card, nextBtn, locked, armed, pill } = sw;
+      sw = null;
+      if (!locked) return;
+      card.classList.remove('pv-qswipe-active');
+      card.classList.add('pv-qswipe-snap');
+      if (armed) {
+        buzz([12, 30, 18]);
+        card.style.transform = 'translateX(110px)';
+        setTimeout(() => {
+          card.style.transform = '';
+          card.classList.remove('pv-qswipe-snap');
+          if (pill) pill.remove();
+          nextBtn.click();
+        }, 160);
+      } else {
+        card.style.transform = '';
+        setTimeout(() => {
+          card.classList.remove('pv-qswipe-snap');
+          if (pill) pill.remove();
+        }, 220);
+      }
+    };
+
+    qList.addEventListener('touchend', finishSwipe, { passive: true });
+    qList.addEventListener('touchcancel', finishSwipe, { passive: true });
+  }
+
+  const filterSlots = [];
+  let activeFilterSlot = null;
+
+  function countActiveSelects(selects) {
+    let cnt = 0;
+    for (const s of selects) {
+      if (!s || s.classList.contains('hidden')) continue;
+      if (s.id === 'sort-select' || s.id === 'fil-sort-select') continue;
+      if (s.value && s.value !== '') cnt++;
+    }
+    return cnt;
+  }
+
+  function updateAllFilterBadges() {
+    for (const slot of filterSlots) {
+      const n = countActiveSelects(slot.selects);
+      slot.badge.textContent = String(n);
+      slot.badge.classList.toggle('hidden', n === 0);
+      slot.btn.classList.toggle('pv-has-filters', n > 0);
+    }
+  }
+
+  function openFiltersSheet(slot) {
+    if (activeFilterSlot) closeFiltersSheet();
+    activeFilterSlot = slot;
+    $('pv-fs-title').textContent = slot.title;
+    const body = $('pv-fs-body');
+    body.innerHTML = '';
+
+    for (const sel of slot.selects) {
+      if (!sel) continue;
+      const row = document.createElement('div');
+      row.className = 'pv-fs-field';
+      if (sel.classList.contains('hidden')) row.classList.add('hidden');
+      const lbl = document.createElement('label');
+      lbl.htmlFor = sel.id;
+      lbl.textContent = sel.getAttribute('aria-label') || 'Filtro';
+      row.append(lbl, sel);
+      body.appendChild(row);
+    }
+
+    $('pv-filters-sheet').classList.add('pv-open');
+    buzz(6);
+    updateModalState();
+  }
+
+  function closeFiltersSheet() {
+    if (!activeFilterSlot) {
+      $('pv-filters-sheet').classList.remove('pv-open');
+      return;
+    }
+    const slot = activeFilterSlot;
+    activeFilterSlot = null;
+    for (const sel of slot.selects) {
+      if (sel && slot.anchor && slot.anchor.parentElement) {
+        slot.anchor.parentElement.insertBefore(sel, slot.anchor);
+      }
+    }
+    $('pv-filters-sheet').classList.remove('pv-open');
+    updateAllFilterBadges();
+    updateModalState();
+  }
+
+  function setupMobileFilterSheets() {
+    const configs = [
+      { viewId: 'view-catalog', title: 'Filtri Catalogo', selectIds: ['brand-filter', 'model-filter', 'sort-select'] },
+      { viewId: 'view-filaments', title: 'Filtri Filamenti', selectIds: ['fil-type-filter', 'fil-model-filter', 'fil-color-filter', 'fil-grade-filter', 'fil-location-filter', 'fil-sort-select'] },
+      { viewId: 'view-queue', title: 'Filtri Coda', selectIds: ['queue-printer-filter'] }
+    ];
+
+    for (const cfg of configs) {
+      const viewEl = $(cfg.viewId);
+      if (!viewEl) continue;
+      const controls = viewEl.querySelector('.toolbar-controls');
+      if (!controls) continue;
+      const selects = cfg.selectIds.map((id) => $(id)).filter(Boolean);
+      if (selects.length === 0) continue;
+
+      const anchor = document.createComment('pv-filter-anchor');
+      controls.insertBefore(anchor, selects[selects.length - 1].nextSibling);
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'btn btn-xs pv-filters-trigger';
+      btn.innerHTML = `${ICON.filter}<span>Filtri</span><span class="pv-fbadge hidden">0</span>`;
+      const badge = btn.querySelector('.pv-fbadge');
+      controls.insertBefore(btn, controls.firstChild);
+
+      const slot = { title: cfg.title, controls, selects, anchor, btn, badge };
+      filterSlots.push(slot);
+
+      btn.addEventListener('click', () => openFiltersSheet(slot));
+      for (const s of selects) {
+        s.addEventListener('change', () => {
+          updateAllFilterBadges();
+          if (activeFilterSlot === slot && s.id === 'brand-filter') {
+            const mf = $('model-filter');
+            if (mf && mf.parentElement && mf.parentElement.classList.contains('pv-fs-field')) {
+              mf.parentElement.classList.toggle('hidden', mf.classList.contains('hidden'));
+            }
+          }
+        });
+      }
+    }
+
+    if (mqPhone.addEventListener) {
+      mqPhone.addEventListener('change', () => { if (!mqPhone.matches && activeFilterSlot) closeFiltersSheet(); });
+    }
+    updateAllFilterBadges();
+  }
+
   let pull = null;
   function setPtr(dist, cls) {
     const el = $('pv-ptr');
@@ -746,7 +1399,6 @@
       setPtr(64, 'pv-armed pv-busy');
       const b = $('btn-sync-now');
       if (b) b.click();
-      // Se non parte un sync (es. Drive non collegato) l'indicatore si richiude da solo
       setTimeout(() => {
         const d = $('sync-dot');
         if (!d || !d.classList.contains('syncing')) setPtr(0, 'pv-release');
@@ -754,7 +1406,6 @@
     }, { passive: true });
   }
 
-  // ---- Fogli: trascina verso il basso dalla testata per chiudere ----
   function setupSheetDrag() {
     let drag = null;
     document.addEventListener('touchstart', (e) => {
@@ -792,22 +1443,87 @@
     document.addEventListener('touchcancel', end, { passive: true });
   }
 
-  // ---- Editor: "Chiudi" diventa la freccia indietro in alto a sinistra ----
-  function setupEditorBar() {
+  function setupEditorBarAndTabs() {
     const btn = $('btn-editor-close-top');
+    const sheet = $('editor-drawer-sheet');
     const header = document.querySelector('.drawer-header');
-    if (!btn || !header) return;
-    const home = btn.parentElement;
-    btn.setAttribute('aria-label', 'Chiudi scheda');
-    const place = () => {
-      if (mqPhone.matches) { if (btn.parentElement !== header) header.insertBefore(btn, header.firstChild); }
-      else if (btn.parentElement !== home) home.appendChild(btn);
+    if (btn && header) {
+      const home = btn.parentElement;
+      btn.setAttribute('aria-label', 'Chiudi scheda');
+      const place = () => {
+        if (mqPhone.matches) { if (btn.parentElement !== header) header.insertBefore(btn, header.firstChild); }
+        else if (btn.parentElement !== home) home.appendChild(btn);
+      };
+      place();
+      if (mqPhone.addEventListener) mqPhone.addEventListener('change', place);
+    }
+
+    if (!sheet || !header || $('pv-editor-tabs')) return;
+    const tabs = document.createElement('div');
+    tabs.id = 'pv-editor-tabs';
+    tabs.className = 'pv-editor-tabs';
+    tabs.setAttribute('role', 'tablist');
+    tabs.innerHTML = `
+      <button type="button" class="pv-etab active" data-etab="info">Dati</button>
+      <button type="button" class="pv-etab" data-etab="costs">Stampa &amp; Costi</button>
+      <button type="button" class="pv-etab" data-etab="media">Media <span id="pv-etab-media-cnt" class="pv-etab-cnt">0</span></button>`;
+    header.insertAdjacentElement('afterend', tabs);
+
+    const setETab = (name) => {
+      sheet.dataset.pvEtab = name;
+      tabs.querySelectorAll('.pv-etab').forEach((b) => b.classList.toggle('active', b.dataset.etab === name));
+      const form = $('part-form');
+      if (form) form.scrollTop = 0;
     };
-    place();
-    if (mqPhone.addEventListener) mqPhone.addEventListener('change', place);
+    setETab('info');
+
+    tabs.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-etab]');
+      if (!b) return;
+      buzz(5);
+      setETab(b.dataset.etab);
+    });
+
+    const edModal = $('editor-modal');
+    if (edModal) {
+      new MutationObserver(() => {
+        if (!edModal.classList.contains('hidden')) setETab('info');
+      }).observe(edModal, { attributes: true, attributeFilter: ['class'] });
+    }
+
+    const form = $('part-form');
+    if (form) {
+      form.addEventListener('invalid', (e) => {
+        if (!mqPhone.matches) return;
+        const target = e.target;
+        if (!target || !target.closest) return;
+        if (target.closest('.editor-side')) setETab('media');
+        else {
+          const panel = target.closest('.studio-panel, .status-footer-panel');
+          const col1 = form.querySelector('.editor-split > div:first-child');
+          if (panel && col1) {
+            const kids = Array.from(col1.children);
+            const idx = kids.indexOf(panel);
+            setETab((idx === 1 || idx === 2) ? 'costs' : 'info');
+          }
+        }
+      }, true);
+    }
+
+    const updateMediaCnt = () => {
+      const n = (parseInt(textOf('cnt-tab-photo'), 10) || 0)
+        + (parseInt(textOf('cnt-tab-file'), 10) || 0)
+        + (parseInt(textOf('cnt-tab-asset'), 10) || 0);
+      const el = $('pv-etab-media-cnt');
+      if (el) el.textContent = String(n);
+    };
+    ['cnt-tab-photo', 'cnt-tab-file', 'cnt-tab-asset'].forEach((id) => {
+      const el = $(id);
+      if (el) new MutationObserver(updateMediaCnt).observe(el, { childList: true, characterData: true, subtree: true });
+    });
+    updateMediaCnt();
   }
 
-  // ---- PIN: tastierino numerico sui dispositivi touch ----
   function setupKeypad() {
     const coarse = window.matchMedia('(pointer: coarse)').matches;
     const form = $('lock-form');
@@ -815,6 +1531,14 @@
     if (!coarse || !form || !input) return;
     document.body.classList.add('pv-touch');
     input.setAttribute('inputmode', 'none');
+    input.readOnly = true;
+
+    let fullKeyboardMode = false;
+    input.addEventListener('focus', () => {
+      if (!fullKeyboardMode && document.body.classList.contains('pv-touch')) {
+        input.blur();
+      }
+    });
 
     const pad = document.createElement('div');
     pad.id = 'pv-keypad';
@@ -822,8 +1546,17 @@
     pad.innerHTML = '<div class="pv-pin-dots" id="pv-pin-dots" aria-hidden="true"></div><div class="pv-keys">' +
       keys.map((k) => k === 'del' ? `<button type="button" class="pv-key pv-key-fn" data-k="del" aria-label="Cancella">${ICON.del}</button>`
         : k === 'ok' ? `<button type="button" class="pv-key pv-key-ok" data-k="ok" aria-label="Sblocca">${ICON.ok}</button>`
-          : `<button type="button" class="pv-key" data-k="${k}">${k}</button>`).join('') + '</div>';
+          : `<button type="button" class="pv-key" data-k="${k}">${k}</button>`).join('') +
+      '</div><button type="button" id="pv-pin-kbd-toggle" class="pv-pin-kbd-toggle">PIN con lettere? Usa tastiera completa</button>';
     form.insertBefore(pad, form.querySelector('.btn-primary'));
+
+    $('pv-pin-kbd-toggle').addEventListener('click', () => {
+      fullKeyboardMode = true;
+      document.body.classList.remove('pv-touch');
+      input.readOnly = false;
+      input.setAttribute('inputmode', 'text');
+      input.focus();
+    });
 
     const render = () => {
       const n = input.value.length;
@@ -844,7 +1577,7 @@
       press(b.dataset.k);
     });
     document.addEventListener('keydown', (e) => {
-      if (isUnlocked() || e.target === input) return;
+      if (isUnlocked() || e.target === input || fullKeyboardMode) return;
       if (/^[0-9]$/.test(e.key)) { press(e.key); e.preventDefault(); }
       else if (e.key === 'Backspace') { press('del'); e.preventDefault(); }
       else if (e.key === 'Enter') { press('ok'); e.preventDefault(); }
@@ -864,7 +1597,6 @@
     render();
   }
 
-  // ---- Schermata di avvio ----
   function showSplash() {
     if (!isStandaloneMode()) return;
     const sp = document.createElement('div');
@@ -877,7 +1609,6 @@
     });
   }
 
-  // ---------------------------------------------------------------------------
   function init() {
     document.documentElement.classList.add('is-pwa-root');
     document.body.classList.add('is-pwa');
