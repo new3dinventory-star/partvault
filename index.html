@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <title>PartVault Studio v5.3.0</title>
+  <title>PartVault Studio v5.3.1</title>
   <meta name="theme-color" content="#15191E">
   <meta name="description" content="PartVault Studio: catalogo ricambi, bobine e coda di stampa dell'officina 3D, sincronizzati con Google Drive.">
   <link rel="manifest" href="manifest.webmanifest">
@@ -48,7 +48,7 @@
         <div class="sidebar-brand-text" style="min-width:0; flex:1;">
           <div class="brand-name" id="brand-name-display">PartVault Studio</div>
           <div class="brand-meta">
-            <span class="ver-pill">v5.3.0</span>
+            <span class="ver-pill">v5.3.1</span>
             <span id="sidebar-operator-label" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">Operatore</span>
           </div>
         </div>
@@ -176,7 +176,7 @@
 
         <div class="search-wrap">
           <svg class="ico search-ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
-          <input type="search" id="search-input" placeholder="Cerca per codice, denominazione, marca, modello, materiale, ubicazione o QR...">
+          <input type="search" id="search-input" enterkeyhint="search" placeholder="Cerca per codice, denominazione, marca, modello, materiale, ubicazione o QR...">
           <button type="button" id="btn-search-clear" class="search-clear-btn hidden" title="Pulisci ricerca (Esc)" aria-label="Pulisci ricerca">×</button>
           <button type="button" id="btn-open-cmd-palette" class="search-kbd-btn" title="Apri Command Palette rapida (Ctrl+K)">Ctrl+K</button>
         </div>
@@ -780,7 +780,7 @@
 
             <div id="sync-panel-bridge">
               <div class="info-banner success">
-                <strong>Zero Google Cloud Console e Zero Drive Desktop:</strong> 1) Clicca <em>Copia Script v5.3.0 (.gs)</em> &rarr; 2) Incollalo su <strong>script.google.com</strong> (imposta <code>SECRET_KEY</code>) &rarr; 3) <em>Deployment &rarr; App Web</em> &rarr; 4) Incolla URL e chiave qui sotto.
+                <strong>Zero Google Cloud Console e Zero Drive Desktop:</strong> 1) Clicca <em>Copia Script v5.3.1 (.gs)</em> &rarr; 2) Incollalo su <strong>script.google.com</strong> (imposta <code>SECRET_KEY</code>) &rarr; 3) <em>Deployment &rarr; App Web</em> &rarr; 4) Incolla URL e chiave qui sotto.
               </div>
               <div class="form-grid">
                 <div class="form-group">
@@ -793,7 +793,7 @@
                 </div>
               </div>
               <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:11px;">
-                <button type="button" id="btn-copy-apps-script" class="btn btn-sm">Copia Script v5.3.0 (.gs)</button>
+                <button type="button" id="btn-copy-apps-script" class="btn btn-sm">Copia Script v5.3.1 (.gs)</button>
                 <button type="button" id="btn-save-sync-config" class="btn btn-sm">Salva Configurazione</button>
                 <button type="button" id="btn-test-bridge" class="btn btn-sm">Testa Connessione</button>
                 <button type="button" id="btn-run-bridge-sync" class="btn btn-sm btn-primary">Sincronizza Ora</button>
@@ -907,19 +907,19 @@
               </div>
               <div class="form-group">
                 <label for="s-default-rate">Tariffa filamento base (€/kg)</label>
-                <input id="s-default-rate" class="form-control" type="number" step="0.5" min="0" value="22">
+                <input id="s-default-rate" class="form-control" type="number" inputmode="decimal" step="0.5" min="0" value="22">
               </div>
               <div class="form-group">
                 <label for="s-printer-wear">Usura stampante fissa (€/stampa)</label>
-                <input id="s-printer-wear" class="form-control" type="number" step="0.05" min="0" value="1.20">
+                <input id="s-printer-wear" class="form-control" type="number" inputmode="decimal" step="0.05" min="0" value="1.20">
               </div>
               <div class="form-group">
                 <label for="s-printer-watts">Potenza media stampante (Watt)</label>
-                <input id="s-printer-watts" class="form-control" type="number" step="10" min="0" value="150">
+                <input id="s-printer-watts" class="form-control" type="number" inputmode="numeric" step="10" min="0" value="150">
               </div>
               <div class="form-group">
                 <label for="s-energy-rate">Tariffa corrente elettrica (€/kWh)</label>
-                <input id="s-energy-rate" class="form-control" type="number" step="0.01" min="0" value="0.30">
+                <input id="s-energy-rate" class="form-control" type="number" inputmode="decimal" step="0.01" min="0" value="0.30">
               </div>
               <div class="form-group">
                 <label for="s-theme">Tema Interfaccia</label>
@@ -1021,15 +1021,15 @@
                 </div>
                 <div class="form-group">
                   <label for="s-prn-watts">Potenza (W) *</label>
-                  <input id="s-prn-watts" class="form-control" type="number" step="5" min="0" placeholder="150">
+                  <input id="s-prn-watts" class="form-control" type="number" inputmode="numeric" step="5" min="0" placeholder="150">
                 </div>
                 <div class="form-group">
                   <label for="s-prn-wear">Usura (€/stampa) *</label>
-                  <input id="s-prn-wear" class="form-control" type="number" step="0.05" min="0" placeholder="1.20">
+                  <input id="s-prn-wear" class="form-control" type="number" inputmode="decimal" step="0.05" min="0" placeholder="1.20">
                 </div>
                 <div class="form-group">
                   <label for="s-prn-maint-hours">Promemoria ogni (h) <span class="opt">0 = off</span></label>
-                  <input id="s-prn-maint-hours" class="form-control" type="number" step="10" min="0" value="300" placeholder="300">
+                  <input id="s-prn-maint-hours" class="form-control" type="number" inputmode="numeric" step="10" min="0" value="300" placeholder="300">
                 </div>
               </div>
               <div class="printer-bed-add-row">
@@ -1047,15 +1047,15 @@
                 </div>
                 <div class="form-group">
                   <label for="s-prn-bed-x">Larghezza X (mm)</label>
-                  <input id="s-prn-bed-x" class="form-control" type="number" min="50" max="1500" step="1" value="256">
+                  <input id="s-prn-bed-x" class="form-control" type="number" inputmode="numeric" min="50" max="1500" step="1" value="256">
                 </div>
                 <div class="form-group">
                   <label for="s-prn-bed-y">Profondità Y (mm)</label>
-                  <input id="s-prn-bed-y" class="form-control" type="number" min="50" max="1500" step="1" value="256">
+                  <input id="s-prn-bed-y" class="form-control" type="number" inputmode="numeric" min="50" max="1500" step="1" value="256">
                 </div>
                 <div class="form-group">
                   <label for="s-prn-bed-z">Altezza Z (mm)</label>
-                  <input id="s-prn-bed-z" class="form-control" type="number" min="50" max="1500" step="1" value="256">
+                  <input id="s-prn-bed-z" class="form-control" type="number" inputmode="numeric" min="50" max="1500" step="1" value="256">
                 </div>
                 <div class="form-group">
                   <button type="button" id="btn-add-printer" class="btn btn-primary btn-sm" style="width:100%;">+ Aggiungi Stampante</button>
@@ -1182,11 +1182,11 @@
                   <label>Tempo di stampa</label>
                   <div class="time-pair">
                     <div class="unit-wrap">
-                      <input id="f-print-h" class="form-control" type="number" min="0" max="999" step="1" placeholder="0">
+                      <input id="f-print-h" class="form-control" type="number" inputmode="numeric" min="0" max="999" step="1" placeholder="0">
                       <span class="unit-lbl">h</span>
                     </div>
                     <div class="unit-wrap">
-                      <input id="f-print-m" class="form-control" type="number" min="0" max="9999" step="1" placeholder="0">
+                      <input id="f-print-m" class="form-control" type="number" inputmode="numeric" min="0" max="9999" step="1" placeholder="0">
                       <span class="unit-lbl">m</span>
                     </div>
                   </div>
@@ -1194,7 +1194,7 @@
 
                 <div class="form-group">
                   <label for="f-weight">Peso (g)</label>
-                  <input id="f-weight" class="form-control" type="number" step="0.1" min="0" placeholder="Es. 85">
+                  <input id="f-weight" class="form-control" type="number" inputmode="decimal" step="0.1" min="0" placeholder="Es. 85">
                 </div>
 
                 <div class="form-group">
@@ -1259,23 +1259,23 @@
               <div class="form-grid-costs-5" data-editor-adv="1">
                 <div class="form-group">
                   <label for="f-cost">Materiale (€)</label>
-                  <input id="f-cost" class="form-control cost-input-mat" type="number" step="0.01" min="0" placeholder="0.00">
+                  <input id="f-cost" class="form-control cost-input-mat" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0.00">
                 </div>
                 <div class="form-group">
                   <label for="f-power-cost">Corrente (€)</label>
-                  <input id="f-power-cost" class="form-control cost-input-pow" type="number" step="0.01" min="0" placeholder="0.00">
+                  <input id="f-power-cost" class="form-control cost-input-pow" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0.00">
                 </div>
                 <div class="form-group">
                   <label for="f-wear-cost">Usura (€) <span class="opt">1,20</span></label>
-                  <input id="f-wear-cost" class="form-control cost-input-wear" type="number" step="0.01" min="0" placeholder="1.20">
+                  <input id="f-wear-cost" class="form-control cost-input-wear" type="number" inputmode="decimal" step="0.01" min="0" placeholder="1.20">
                 </div>
                 <div class="form-group">
                   <label for="f-hardware-cost">Ferramenta (€)</label>
-                  <input id="f-hardware-cost" class="form-control cost-input-hw" type="number" step="0.01" min="0" placeholder="0.00">
+                  <input id="f-hardware-cost" class="form-control cost-input-hw" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0.00">
                 </div>
                 <div class="form-group">
                   <label for="f-labor-cost">Manodopera (€)</label>
-                  <input id="f-labor-cost" class="form-control cost-input-lab" type="number" step="0.01" min="0" placeholder="0.00">
+                  <input id="f-labor-cost" class="form-control cost-input-lab" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0.00">
                 </div>
               </div>
 
@@ -1283,7 +1283,7 @@
                 <div class="energy-strip-left">
                   <label for="f-power-kwh" style="font-weight:800; color:var(--text); margin:0;">Corrente utilizzata:</label>
                   <div class="kwh-input-group">
-                    <input id="f-power-kwh" class="form-control kwh-mini" type="number" step="0.01" min="0" placeholder="0.00">
+                    <input id="f-power-kwh" class="form-control kwh-mini" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0.00">
                     <span class="kwh-unit-badge">kWh</span>
                   </div>
                   <button type="button" id="btn-calc-cost" class="btn btn-xs btn-primary" title="Calcola Materiale da Peso (g) e Corrente (kWh/€) da Tempo di stampa">Calcola Mat. + Corrente</button>
@@ -1293,11 +1293,11 @@
 
               <div id="filament-calc-box" class="inline-calc-box hidden">
                 <span>Filamento €/kg:</span>
-                <input id="f-filament-rate" class="form-control" type="number" step="0.5" min="0" value="22">
+                <input id="f-filament-rate" class="form-control" type="number" inputmode="decimal" step="0.5" min="0" value="22">
                 <span>Potenza (W):</span>
-                <input id="f-printer-watts" class="form-control" type="number" step="10" min="0" value="150">
+                <input id="f-printer-watts" class="form-control" type="number" inputmode="numeric" step="10" min="0" value="150">
                 <span>Corrente €/kWh:</span>
-                <input id="f-energy-rate" class="form-control" type="number" step="0.01" min="0" value="0.30">
+                <input id="f-energy-rate" class="form-control" type="number" inputmode="decimal" step="0.01" min="0" value="0.30">
                 <button type="button" id="btn-reset-wear-default" class="btn btn-xs">Ripristina Usura</button>
               </div>
 
@@ -1311,7 +1311,7 @@
                       <button type="button" class="mult-chip" data-mult="6">×6</button>
                     </span>
                   </label>
-                  <input id="f-price" class="form-control" type="number" step="0.01" min="0" placeholder="0.00">
+                  <input id="f-price" class="form-control" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0.00">
                 </div>
                 <div class="econ-bottom-row" style="margin-top:0;">
                   <span id="editor-total-cost-display" class="total-cost-pill">Tot. Prod: —</span>
@@ -1382,11 +1382,11 @@
                 <div class="form-grid-3">
                   <div class="form-group">
                     <label for="f-stock">Pezzi pronti a scaffale</label>
-                    <input id="f-stock" class="form-control" type="number" min="0" step="1" placeholder="Es. 4">
+                    <input id="f-stock" class="form-control" type="number" inputmode="numeric" min="0" step="1" placeholder="Es. 4">
                   </div>
                   <div class="form-group">
                     <label for="f-stock-min">Soglia scorta minima</label>
-                    <input id="f-stock-min" class="form-control" type="number" min="0" step="1" placeholder="Es. 2">
+                    <input id="f-stock-min" class="form-control" type="number" inputmode="numeric" min="0" step="1" placeholder="Es. 2">
                   </div>
                   <div class="form-group">
                     <label for="f-stock-loc">Posizione / Cassetto</label>
@@ -1592,7 +1592,7 @@
           </div>
           <div class="form-group">
             <label for="q-discount">Sconto Complessivo (%)</label>
-            <input id="q-discount" class="form-control" type="number" min="0" max="100" step="1" value="0">
+            <input id="q-discount" class="form-control" type="number" inputmode="numeric" min="0" max="100" step="1" value="0">
           </div>
           <div class="form-group">
             <label for="q-delivery">Consegna / Validità (opz.)</label>
@@ -1941,22 +1941,22 @@
               <div class="form-group">
                 <label for="fil-remaining-g">Grammi residui (g)</label>
                 <div class="input-row">
-                  <input id="fil-remaining-g" class="form-control" type="number" step="1" min="0" placeholder="1000">
+                  <input id="fil-remaining-g" class="form-control" type="number" inputmode="numeric" step="1" min="0" placeholder="1000">
                   <button type="button" id="btn-fil-open-weigh" class="btn btn-xs btn-copper" title="Calcola i grammi residui pesando la bobina sulla bilancia">Pesa</button>
                   <button type="button" id="btn-fil-refill" class="btn btn-xs" title="Ricarica bobina al peso iniziale (nuova bobina)">100%</button>
                 </div>
               </div>
               <div class="form-group">
                 <label for="fil-tare-g">Tara bobina vuota (g) <span class="opt">(per bilancia)</span></label>
-                <input id="fil-tare-g" class="form-control" type="number" step="1" min="0" placeholder="Es. 250 (Bambu) / 135 (Sunlu)">
+                <input id="fil-tare-g" class="form-control" type="number" inputmode="numeric" step="1" min="0" placeholder="Es. 250 (Bambu) / 135 (Sunlu)">
               </div>
               <div class="form-group">
                 <label for="fil-initial-g">Peso netto iniziale (g)</label>
-                <input id="fil-initial-g" class="form-control" type="number" step="50" min="50" value="1000" placeholder="1000">
+                <input id="fil-initial-g" class="form-control" type="number" inputmode="numeric" step="50" min="50" value="1000" placeholder="1000">
               </div>
               <div class="form-group">
                 <label for="fil-low-threshold-g">Soglia esaurimento (g)</label>
-                <input id="fil-low-threshold-g" class="form-control" type="number" step="10" min="0" value="150" placeholder="150">
+                <input id="fil-low-threshold-g" class="form-control" type="number" inputmode="numeric" step="10" min="0" value="150" placeholder="150">
               </div>
             </div>
           </div>
@@ -1967,7 +1967,7 @@
           </div>
           <div class="form-group">
             <label for="fil-price-kg">Costo (€/kg) <span class="opt">(opz.)</span></label>
-            <input id="fil-price-kg" class="form-control" type="number" step="0.5" min="0" placeholder="22.00">
+            <input id="fil-price-kg" class="form-control" type="number" inputmode="decimal" step="0.5" min="0" placeholder="22.00">
           </div>
 
           <div class="form-group full">
@@ -2032,11 +2032,11 @@
         <div class="form-grid">
           <div class="form-group">
             <label for="ws-gross-g">Peso lordo sulla bilancia (g) *</label>
-            <input id="ws-gross-g" class="form-control" type="number" step="1" min="0" placeholder="Es. 640" style="font-family:var(--mono); font-size:15px; font-weight:800;" required>
+            <input id="ws-gross-g" class="form-control" type="number" inputmode="numeric" step="1" min="0" placeholder="Es. 640" style="font-family:var(--mono); font-size:15px; font-weight:800;" required>
           </div>
           <div class="form-group">
             <label for="ws-tare-g">Tara bobina vuota (g) *</label>
-            <input id="ws-tare-g" class="form-control" type="number" step="1" min="0" value="250" placeholder="250" style="font-family:var(--mono); font-weight:700;" required>
+            <input id="ws-tare-g" class="form-control" type="number" inputmode="numeric" step="1" min="0" value="250" placeholder="250" style="font-family:var(--mono); font-weight:700;" required>
           </div>
           <div class="form-group full">
             <span style="font-size:11px; font-weight:700; color:var(--text-muted);">Preset tara rapida (1 clic):</span>
@@ -2181,7 +2181,7 @@
           </div>
           <div class="form-group">
             <label for="jq-qty">Quantità da stampare *</label>
-            <input id="jq-qty" class="form-control" type="number" min="1" step="1" value="1" required>
+            <input id="jq-qty" class="form-control" type="number" inputmode="numeric" min="1" step="1" value="1" required>
           </div>
           <div class="form-group full">
             <label for="jq-filament-id">Filamento assegnato</label>

@@ -990,7 +990,7 @@ html.is-pwa-root { overscroll-behavior-y: none; }
 
 
 /* ==========================================================================
-   v5.3.0-app — Rifinitura Grafica Finale (9.5/10):
+   v5.3.1-app — Rifinitura Grafica Finale (9.5/10):
    Primo schermo compatto, Card mobile bilanciate, Fix Vista Cliente & Tema Chiaro,
    Raggi coerenti con "Piano di Stampa", Swipe Indicator mai tagliato
    ========================================================================== */
@@ -1155,7 +1155,7 @@ html.is-pwa-root { overscroll-behavior-y: none; }
   }
 }
 
-/* v5.3.0: Keyboard & Switch accessibility focus-visible ring across PWA native shell */
+/* v5.3.1: Keyboard & Switch accessibility focus-visible ring across PWA native shell */
 body.is-pwa #pv-appbar button:focus-visible,
 body.is-pwa #pv-fab:focus-visible,
 body.is-pwa .sidebar-nav .nav-item:focus-visible,
@@ -1169,7 +1169,7 @@ body.is-pwa .pv-fchip:focus-visible {
 }
 
 /* ==========================================================================
-   v5.3.0 — Ergonomia Touch >= 44px, Raggi Industriali & Badge Filtri Mobile
+   v5.3.1 — Ergonomia Touch >= 44px, Raggi Industriali & Badge Filtri Mobile
    ========================================================================== */
 .pv-search-filter-pill {
   position: absolute;
@@ -1249,7 +1249,7 @@ body.is-pwa .pv-fchip:focus-visible {
 }
 
 /* ==========================================================================
-   v5.3.0 — Calibrated Light Theme Mobile Chrome & QR Scan Confirmation Flash
+   v5.3.1 — Calibrated Light Theme Mobile Chrome & QR Scan Confirmation Flash
    ========================================================================== */
 .pwa-scan-frame.pv-scan-ok {
   border-color: #5BD69A !important;
@@ -1298,7 +1298,7 @@ body.is-pwa .pv-fchip:focus-visible {
 }
 
 /* ==========================================================================
-   v5.3.0 — Mobile Native Fluid Motion (Spring Pill, Reactive Sheet & PTR)
+   v5.3.1 — Mobile Native Fluid Motion (Spring Pill, Reactive Sheet & PTR)
    ========================================================================== */
 body.is-pwa .pv-sheet {
   animation: pv-sheet-up 0.32s var(--ease-out-expo);
@@ -1357,5 +1357,44 @@ body.is-pwa .quote-dock.hidden {
   body.is-pwa .nav-item-left svg.ico {
     animation: none !important;
     transition: none !important;
+  }
+}
+
+/* ==========================================================================
+   v5.3.1 — Tastierino PIN Reattivo & Apertura Tastiera Mobile Fluida
+   ========================================================================== */
+.pv-key,
+.pv-pin-kbd-toggle {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* Quando la tastiera virtuale è aperta su mobile, libera tutto lo spazio verticale */
+@media (max-width: 1180px) {
+  body.is-pwa.pv-kbd-open #pv-fab,
+  body.is-pwa.pv-kbd-open .quote-dock,
+  body.is-pwa.pv-kbd-open #pwa-update {
+    display: none !important;
+  }
+  body.is-pwa.pv-kbd-open .drawer-body,
+  body.is-pwa.pv-kbd-open .modal-body {
+    padding-bottom: calc(var(--pv-kbd-h, 0px) + 28px);
+  }
+}
+
+@media (max-width: 760px) {
+  body.is-pwa.pv-kbd-open .sidebar-nav {
+    display: none !important;
+  }
+  body.is-pwa.pv-kbd-open .workspace {
+    padding-bottom: calc(var(--pv-kbd-h, 0px) + 24px);
+  }
+  /* Evita lo zoom automatico di iOS Safari al focus sui campi */
+  body.is-pwa input:not([type="checkbox"]):not([type="radio"]):not([type="color"]):not([type="file"]):not(.pin-input),
+  body.is-pwa select,
+  body.is-pwa textarea {
+    font-size: 16px !important;
   }
 }

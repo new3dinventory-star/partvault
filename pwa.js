@@ -1,4 +1,4 @@
-// PartVault Studio v5.3.0 — Shell App Nativa 10/10 (PWA)
+// PartVault Studio v5.3.1 — Shell App Nativa 10/10 (PWA)
 // Non modifica app.js: mantiene 100% compatibilità con l'estensione Chrome.
 // Novità v4.3.7-app:
 //  - Condivisione nativa Foto + Scheda su WhatsApp (navigator.share con File)
@@ -226,8 +226,14 @@
   // ---------------------------------------------------------------------------
   // Aggiornamenti SW: sicuri, mai distruttivi durante il lavoro
   // ---------------------------------------------------------------------------
+  let pinInteracted = false;
+
   function hasWorkInProgress() {
-    if (!isUnlocked()) return false;
+    if (!isUnlocked()) {
+      const pinInp = $('lock-pin-input');
+      if (pinInteracted || (pinInp && pinInp.value.length > 0)) return true;
+      return false;
+    }
     const ed = $('editor-modal');
     if (ed && !ed.classList.contains('hidden')) return true;
     if (document.querySelector('.modal-backdrop:not(.hidden), .lightbox:not(.hidden), .cmd-backdrop:not(.hidden)')) return true;
@@ -283,7 +289,7 @@
     const hadController = !!navigator.serviceWorker.controller;
     navigator.serviceWorker.addEventListener('controllerchange', () => {
       if (!hadController) return;
-      if (swReloading || performance.now() < 8000 || !hasWorkInProgress()) {
+      if (swReloading || (performance.now() < 8000 && !hasWorkInProgress())) {
         swReloading = true;
         location.reload();
         return;
@@ -1709,21 +1715,34 @@
       input.focus();
     });
 
+    let keypadLocked = false;
+    let errorResetTimer = null;
+
     const render = () => {
       const n = input.value.length;
       const slots = Math.max(4, n);
       $('pv-pin-dots').innerHTML = Array.from({ length: slots }, (_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('');
     };
     const press = (k) => {
+      if (keypadLocked) return;
+      pinInteracted = true;
       if (k === 'del') input.value = input.value.slice(0, -1);
-      else if (k === 'ok') { if (input.value.length >= 1) { if (form.requestSubmit) form.requestSubmit(); else form.querySelector('[type=submit]').click(); } return; }
-      else if (input.value.length < 12) input.value += k;
+      else if (k === 'ok') {
+        if (input.value.length >= 1) {
+          if (form.requestSubmit) form.requestSubmit();
+          else form.querySelector('[type=submit]').click();
+        }
+        return;
+      } else if (input.value.length < 12) {
+        input.value += k;
+      }
       $('pv-pin-dots').classList.remove('pv-error');
       render();
     };
     pad.addEventListener('click', (e) => {
       const b = e.target.closest('[data-k]');
       if (!b) return;
+      e.preventDefault();
       buzz(5);
       press(b.dataset.k);
     });
@@ -1733,19 +1752,96 @@
       else if (e.key === 'Backspace') { press('del'); e.preventDefault(); }
       else if (e.key === 'Enter') { press('ok'); e.preventDefault(); }
     });
-    input.addEventListener('input', render);
+    input.addEventListener('input', () => {
+      if (input.value.length > 0) pinInteracted = true;
+      render();
+    });
     const err = $('lock-error');
     if (err) new MutationObserver(() => {
       if (!err.textContent.trim()) return;
+      keypadLocked = true;
+      if (errorResetTimer) clearTimeout(errorResetTimer);
       buzz([30, 40, 30]);
       const dots = $('pv-pin-dots');
       dots.classList.remove('pv-error'); void dots.offsetWidth; dots.classList.add('pv-error');
-      input.value = '';
-      setTimeout(render, 380);
+      errorResetTimer = setTimeout(() => {
+        errorResetTimer = null;
+        input.value = '';
+        keypadLocked = false;
+        render();
+      }, 360);
     }).observe(err, { childList: true, characterData: true, subtree: true });
     const lock = $('lock-screen');
-    if (lock) new MutationObserver(render).observe(lock, { attributes: true, attributeFilter: ['class'] });
+    if (lock) new MutationObserver(() => {
+      if (lock.classList.contains('hidden')) {
+        pinInteracted = false;
+        keypadLocked = false;
+        if (errorResetTimer) { clearTimeout(errorResetTimer); errorResetTimer = null; }
+      }
+      render();
+    }).observe(lock, { attributes: true, attributeFilter: ['class'] });
     render();
+  }
+
+  // ---------------------------------------------------------------------------
+  // 4) TASTIERA VIRTUALE MOBILE (visualViewport + Auto-Scroll Campo Attivo)
+  // ---------------------------------------------------------------------------
+  function setupMobileKeyboardUX() {
+    const isEditable = (el) => {
+      if (!el || el.readOnly || el.disabled) return false;
+      const tag = el.tagName;
+      if (tag === 'TEXTAREA') return true;
+      if (tag === 'INPUT') {
+        const t = (el.type || 'text').toLowerCase();
+        return !['checkbox', 'radio', 'button', 'submit', 'reset', 'file', 'color', 'range', 'hidden'].includes(t);
+      }
+      return false;
+    };
+
+    const updateKbdState = () => {
+      const vv = window.visualViewport;
+      if (!vv) return;
+      const kbdH = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
+      const open = kbdH > 120 && (isEditable(document.activeElement) || kbdH > 160);
+      document.body.classList.toggle('pv-kbd-open', open);
+      document.documentElement.style.setProperty('--pv-kbd-h', open ? `${kbdH}px` : '0px');
+    };
+
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener('resize', updateKbdState, { passive: true });
+      window.visualViewport.addEventListener('scroll', updateKbdState, { passive: true });
+    }
+
+    let scrollTimer = null;
+    document.addEventListener('focusin', (e) => {
+      const el = e.target;
+      if (!isEditable(el)) return;
+      if (el.id === 'lock-pin-input' && document.body.classList.contains('pv-touch')) return;
+      updateKbdState();
+      if (scrollTimer) clearTimeout(scrollTimer);
+      scrollTimer = setTimeout(() => {
+        updateKbdState();
+        if (!mqShell.matches || !el.isConnected) return;
+        const rect = el.getBoundingClientRect();
+        const vvH = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+        if (rect.bottom > vvH - 24 || rect.top < 64) {
+          try {
+            el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+          } catch {
+            el.scrollIntoView();
+          }
+        }
+      }, 260);
+    }, { passive: true });
+
+    document.addEventListener('focusout', () => {
+      setTimeout(() => {
+        if (!isEditable(document.activeElement)) {
+          document.body.classList.remove('pv-kbd-open');
+          document.documentElement.style.setProperty('--pv-kbd-h', '0px');
+        }
+      }, 120);
+    }, { passive: true });
   }
 
   function showSplash() {
@@ -1767,6 +1863,7 @@
     buildScanner();
     buildShell();
     setupKeypad();
+    setupMobileKeyboardUX();
     registerServiceWorker();
     setupNativeDisplaySupport();
 

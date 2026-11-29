@@ -4513,7 +4513,7 @@ body.density-compact .card-overlay-top .id-pill { font-size: 11px; padding: 2px 
   .editor-camera-bar { display: flex; }
 }
 
-/* v5.3.0 — Smooth fade-in for decoded cover & preview photos */
+/* v5.3.1 — Smooth fade-in for decoded cover & preview photos */
 @keyframes pvImgFadeIn {
   from { opacity: 0; }
   to { opacity: 1; }
@@ -4533,7 +4533,7 @@ body.density-compact .card-overlay-top .id-pill { font-size: 11px; padding: 2px 
   }
 }
 
-/* v5.3.0: Catalog chunked pagination & device storage quota indicator */
+/* v5.3.1: Catalog chunked pagination & device storage quota indicator */
 .catalog-load-more {
   display: flex;
   justify-content: center;
@@ -4551,7 +4551,7 @@ body.density-compact .card-overlay-top .id-pill { font-size: 11px; padding: 2px 
 }
 
 /* ==========================================================================
-   v5.3.0 — UX / UI / Ergonomia: Card Pulite, Settings a Tab, Editor Rapido,
+   v5.3.1 — UX / UI / Ergonomia: Card Pulite, Settings a Tab, Editor Rapido,
    Onboarding, Skeleton Loader & Lock-Screen Adattiva al Tema
    ========================================================================== */
 
@@ -4830,7 +4830,7 @@ body.density-compact .card-overlay-top .id-pill { font-size: 11px; padding: 2px 
 }
 
 /* ==========================================================================
-   v5.3.0 — VISUAL POLISH 10/10
+   v5.3.1 — VISUAL POLISH 10/10
    Motion, Kanban Drag-and-Drop, Bobine Radiali, Micro-feedback,
    Header Pulito, Logo Studio, Stati Vuoti Vettoriali & Assi XYZ 3D
    ========================================================================== */
@@ -4999,7 +4999,7 @@ svg.ico { stroke-width: var(--ico-stroke); }
 }
 
 /* ==========================================================================
-   v5.3.0 — FLUID MOTION ENGINE (60/120fps GPU-Composited Choreography)
+   v5.3.1 — FLUID MOTION ENGINE (60/120fps GPU-Composited Choreography)
    ========================================================================== */
 
 /* 1) Tactile Press & Micro-Elevation on Interactive Controls */
@@ -5276,7 +5276,7 @@ svg.ico { stroke-width: var(--ico-stroke); }
 }
 
 /* ==========================================================================
-   v5.3.0 — Piatto di Stampa Stampanti, Verifica Ingombro & Viewer 3D Plate
+   v5.3.1 — Piatto di Stampa Stampanti, Verifica Ingombro & Viewer 3D Plate
    ========================================================================== */
 .printer-add-card {
   display: flex;
