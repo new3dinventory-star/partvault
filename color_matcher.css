@@ -485,3 +485,67 @@ body.is-pwa .pwa-cm-btn { display: inline-flex; align-items: center; justify-con
   .pv-cm-controls { grid-column: 1; grid-row: 3; }
   .pv-cm-panel { grid-column: 2; grid-row: 2 / 4; padding: 14px 18px 20px; }
 }
+
+
+/* ==========================================================================
+   v5.3.3 — Color Matcher Optical Polish & Extension PC Trigger
+   ========================================================================== */
+.ext-cm-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: var(--primary-soft);
+  border-color: rgb(var(--primary-rgb) / 0.36);
+  color: var(--primary);
+  font-weight: 600;
+}
+.ext-cm-btn:hover {
+  background: var(--primary);
+  color: var(--on-primary);
+  border-color: var(--primary);
+}
+.ext-cm-btn svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.pv-cm-stage.pv-cm-dragover::after {
+  content: "Rilascia l'immagine qui per campionare il colore";
+  position: absolute;
+  inset: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px dashed var(--frame-accent);
+  border-radius: 12px;
+  background: rgba(21, 25, 30, 0.86);
+  color: var(--frame-text);
+  font-size: 14px;
+  font-weight: 600;
+  z-index: 20;
+}
+
+/* Optical precision crosshair ticks on reticle */
+.pv-cm-reticle::before,
+.pv-cm-reticle::after {
+  content: "";
+  position: absolute;
+  background: rgba(255, 255, 255, 0.82);
+  box-shadow: 0 0 2px rgba(0, 0, 0, 0.8);
+  pointer-events: none;
+}
+.pv-cm-reticle::before { width: 1px; height: 62px; }
+.pv-cm-reticle::after { height: 1px; width: 62px; }
+
+.pv-cm-sampled-bar,
+.pv-cm-card {
+  box-shadow: var(--specular), var(--shadow-xs);
+}
+.pv-cm-split-swatch {
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14), 0 2px 6px rgba(0, 0, 0, 0.22);
+}

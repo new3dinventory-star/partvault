@@ -1,4 +1,4 @@
-// PartVault Studio v5.3.2 — Shell App Nativa 10/10 (PWA)
+// PartVault Studio v5.3.3 — Shell App Nativa 10/10 (PWA)
 // Non modifica app.js: mantiene 100% compatibilità con l'estensione Chrome.
 // Novità v4.3.7-app:
 //  - Condivisione nativa Foto + Scheda su WhatsApp (navigator.share con File)

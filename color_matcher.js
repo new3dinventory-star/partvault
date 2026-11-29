@@ -1,4 +1,4 @@
-// PartVault Studio v5.3.2 — Color Matcher Industriale Offline
+// PartVault Studio v5.3.3 — Color Matcher Industriale Offline
 // Funzionalità:
 //  - Campionamento live da fotocamera posteriore (+ Torcia 5500K) o da foto WhatsApp/galleria
 //  - Scarto automatico riflessi/ombre (media troncata 15% in CIE Lab) + indicatore qualità campione
@@ -471,6 +471,31 @@ window.PVColorMatcher = (() => {
         close();
       }
     }, true);
+
+    // Support Ctrl+V image paste & Drag-and-Drop on PC/Desktop (e.g. from WhatsApp Web)
+    window.addEventListener('paste', (e) => {
+      if (!st.open) return;
+      const items = e.clipboardData && e.clipboardData.items;
+      if (!items) return;
+      for (let i = 0; i < items.length; i++) {
+        if (items[i].type && items[i].type.startsWith('image/')) {
+          const f = items[i].getAsFile();
+          if (f) {
+            e.preventDefault();
+            loadImageFile(f);
+            return;
+          }
+        }
+      }
+    });
+    stage.addEventListener('dragover', (e) => { e.preventDefault(); stage.classList.add('pv-cm-dragover'); });
+    stage.addEventListener('dragleave', () => stage.classList.remove('pv-cm-dragover'));
+    stage.addEventListener('drop', (e) => {
+      e.preventDefault();
+      stage.classList.remove('pv-cm-dragover');
+      const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+      if (f) loadImageFile(f);
+    });
   }
 
   // ---------------------------------------------------------------------------
@@ -767,7 +792,14 @@ window.PVColorMatcher = (() => {
 
   function handlePhotoUpload(e) {
     const file = e.target.files && e.target.files[0];
-    if (!file) return;
+    if (file) loadImageFile(file);
+  }
+
+  function loadImageFile(file) {
+    if (!file || !String(file.type || '').startsWith('image/')) {
+      toast('Seleziona o incolla un file immagine valido.');
+      return;
+    }
     const url = URL.createObjectURL(file);
     const img = new Image();
     img.onload = () => {
@@ -1404,6 +1436,81 @@ window.PVColorMatcher = (() => {
 
   function isOpen() {
     return st.open;
+  }
+
+  // Auto-wire triggers inside Chrome Extension Studio (when pwa.js is not active)
+  function mountExtensionTriggers() {
+    const isExt = typeof chrome !== 'undefined' && !!chrome.runtime && !!chrome.runtime.id;
+    if (!isExt) return;
+    const pipetteSvg = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 22l1-1h3l9-9"/><path d="M3 21v-3l9-9"/><path d="M15 6l3.4-3.4a2.1 2.1 0 1 1 3 3L18 9l.4.4a2.1 2.1 0 1 1-3 3l-3.8-3.8a2.1 2.1 0 1 1 3-3l.4.4z"/></svg>';
+
+    const bar = document.querySelector('.command-bar-right');
+    if (bar && !$('ext-btn-colormatch')) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.id = 'ext-btn-colormatch';
+      b.className = 'btn btn-xs ext-cm-btn staff-only';
+      b.title = 'Color Matcher — Campiona colore da webcam o immagine incollata (Ctrl+V)';
+      b.innerHTML = `${pipetteSvg}<span>Colori</span>`;
+      b.addEventListener('click', () => open({ mode: 'match' }));
+      bar.insertBefore(b, bar.firstChild);
+    }
+
+    const filColorRow = $('fil-color-hex') && $('fil-color-hex').closest('.color-input-row');
+    if (filColorRow && !$('pwa-btn-cal-spool')) {
+      const bCal = document.createElement('button');
+      bCal.type = 'button';
+      bCal.id = 'pwa-btn-cal-spool';
+      bCal.className = 'btn btn-xs pv-cm-inline-btn';
+      bCal.title = 'Campiona il colore reale da un pezzo stampato o da una foto';
+      bCal.innerHTML = `${pipetteSvg}<span>Calibra</span>`;
+      bCal.addEventListener('click', () => {
+        open({
+          mode: 'calibrate',
+          onSelect: ({ hex, ral }) => {
+            setInputVal('fil-color-hex', hex);
+            const notesEl = $('fil-notes');
+            if (notesEl) {
+              const ralTag = ral ? ` ≈ RAL ${ral.code}` : '';
+              const tag = `[Colore calibrato da stampa ${hex}${ralTag}]`;
+              const cleaned = String(notesEl.value || '').replace(/\[Colore calibrato da stampa[^\]]*\]/gi, '').trim();
+              setInputVal('fil-notes', cleaned ? `${cleaned} ${tag}` : tag);
+            }
+            toast(`Colore bobina calibrato: ${hex}${ral ? ' (≈ RAL ' + ral.code + ')' : ''}`, 'success');
+          }
+        });
+      });
+      filColorRow.appendChild(bCal);
+    }
+
+    const edFilRow = $('f-filament-id') && $('f-filament-id').closest('.input-row');
+    if (edFilRow && !$('pwa-btn-editor-cm')) {
+      const bAssign = document.createElement('button');
+      bAssign.type = 'button';
+      bAssign.id = 'pwa-btn-editor-cm';
+      bAssign.className = 'btn btn-xs pv-cm-inline-btn';
+      bAssign.title = 'Campiona il colore del pezzo e assegna la bobina più vicina';
+      bAssign.innerHTML = `${pipetteSvg}<span>Abbina</span>`;
+      bAssign.addEventListener('click', () => {
+        open({
+          mode: 'assign',
+          onSelect: ({ spool, pin }) => {
+            if (spool && spool.id) {
+              setInputVal('f-filament-id', spool.id);
+              const ralTxt = pin && pin.ral ? ` (≈ RAL ${pin.ral.code})` : '';
+              toast(`Bobina assegnata: ${spool.code}${ralTxt}`, 'success');
+            }
+          }
+        });
+      });
+      edFilRow.appendChild(bAssign);
+    }
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', mountExtensionTriggers);
+  } else {
+    mountExtensionTriggers();
   }
 
   return { open, close, isOpen, ciede2000, findClosestRal };

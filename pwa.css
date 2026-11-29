@@ -1398,3 +1398,64 @@ body.is-pwa .quote-dock.hidden {
     font-size: 16px !important;
   }
 }
+
+
+/* ==========================================================================
+   v5.3.3-app — Flagship Mobile App Polish (Dark + Light Theme Parity)
+   ========================================================================== */
+
+/* 1) Light Theme grab handle & sheet polish (fixes invisible white-on-white handle!) */
+[data-theme="light"] body.is-pwa .modal::before,
+[data-theme="light"] body.is-pwa .pv-sheet::before {
+  background: rgba(23, 28, 34, 0.22);
+}
+[data-theme="light"] body.is-pwa .command-bar {
+  background: rgba(228, 231, 234, 0.88);
+  backdrop-filter: blur(14px) saturate(1.2);
+  -webkit-backdrop-filter: blur(14px) saturate(1.2);
+}
+[data-theme="dark"] body.is-pwa .command-bar {
+  background: rgba(27, 31, 37, 0.88);
+  backdrop-filter: blur(14px) saturate(1.2);
+  -webkit-backdrop-filter: blur(14px) saturate(1.2);
+}
+
+/* 2) Frosted Bottom Navigation Dock with glowing active indicator */
+@media (max-width: 760px) {
+  body.is-pwa .sidebar-nav {
+    box-shadow: 0 -8px 24px -10px rgba(0, 0, 0, 0.55);
+  }
+  body.is-pwa .nav-item.active svg.ico {
+    background: linear-gradient(180deg, rgba(52, 195, 180, 0.26), rgba(52, 195, 180, 0.14));
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 0 14px -4px rgba(52, 195, 180, 0.45);
+  }
+
+  /* 3) Crisp floating FAB with specular top rim */
+  body.is-pwa #pv-fab {
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.16) 0%, rgba(0, 0, 0, 0.04) 100%), var(--frame-accent);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 12px 26px -6px rgba(10, 125, 116, 0.58), 0 2px 6px rgba(0, 0, 0, 0.25);
+  }
+
+  /* 4) Refined mobile card geometry & visual rhythm */
+  body.is-pwa .part-card,
+  body.is-pwa .filament-card,
+  body.is-pwa .queue-card {
+    box-shadow: var(--specular), 0 4px 14px -8px rgba(0, 0, 0, 0.26);
+  }
+  body.is-pwa .part-card,
+  body.is-pwa.density-compact .part-card {
+    grid-template-columns: 104px minmax(0, 1fr);
+  }
+  body.is-pwa .card-media {
+    border-radius: 11px 0 0 11px;
+    overflow: hidden;
+  }
+
+  /* 5) Frosted Bottom Sheets & Editor Footer */
+  body.is-pwa .pv-sheet {
+    box-shadow: 0 -16px 44px -10px rgba(0, 0, 0, 0.55), var(--specular);
+  }
+  body.is-pwa .drawer-footer {
+    box-shadow: 0 -6px 18px -10px rgba(0, 0, 0, 0.32);
+  }
+}

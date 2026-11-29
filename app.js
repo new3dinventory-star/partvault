@@ -9204,7 +9204,7 @@
       };
       const manifest = {
         app: 'PartVault',
-        version: '5.3.1',
+        version: '5.3.3',
         format: 'zip-v1',
         exportedAt: new Date().toISOString(),
         studioPrefs,
@@ -10618,7 +10618,7 @@
 
     $('btn-copy-apps-script').addEventListener('click', async () => {
       await navigator.clipboard.writeText(DriveSync.APPS_SCRIPT_TEMPLATE);
-      showToast('Script v5.3.1 copiato! Incollalo su script.google.com.', 'success');
+      showToast('Script v5.3.3 copiato! Incollalo su script.google.com.', 'success');
     });
 
     const onAutoSyncSettingChange = async () => {

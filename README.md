@@ -1,21 +1,14 @@
-## Novità v5.3.2-app — Color Matcher Industriale Offline
-- **Campionatore Colore dal Vivo & da Foto (`color_matcher.js` + `color_matcher.css`):**
-  - Fotocamera posteriore con **Torcia LED** (`torch`), **Congela scatto** con mirino spostabile e caricamento **Foto** da galleria/WhatsApp.
-  - **Calibrazione Bianco 1-tap (`Calibra Bianco`)** per neutralizzare neon/LED delle palestre.
-  - **Scarto automatico riflessi/ombre** (media troncata 15%) + **indicatore qualità campione** in tempo reale (riflesso, buio, omogeneità).
-  - **Distanza percettiva CIEDE2000 (ΔE₀₀)** + riconoscimento offline di tutti i **213 codici RAL Classic** con nome italiano.
-  - **Ricerca doppia:** *In Officina* (`filaments_v1`, con filtri Materiale & Finitura, grammi residui, ubicazione, Target A–F e badge `★ Calibrato`) + *Da Acquistare* (intero catalogo **SpoolmanDB** offline con aggiunta 1-tap).
-  - **Confronto AR "Accosta"** (riquadro colore senza bordi trascinabile sopra il telaio) + **Palette multi-punto** (fino a 3 pin: *Telaio / Dettagli / Imbottitura*) con copia `HEX + RAL`.
-  - **Calibra da pezzo stampato** direttamente dentro il modale Filamento e **Abbina colore** direttamente nell'Editor Ricambio.
-
-# PartVault Studio – Web App Nativa (PWA v5.3.1-app)
+# PartVault Studio – Web App Nativa (PWA v5.3.3-app)
 
 Lo Studio completo di PartVault, installabile su telefono, tablet e PC come app nativa
-(modalità **standalone** senza barra del browser) e allineato 1:1 con l'estensione Chrome **v5.3.1**.
+(modalità **standalone** senza barra del browser) e allineato 1:1 con l'estensione Chrome **v5.3.3**.
 
-## Novità v5.3.1-app (Bugfix Audit + Rifinitura Grafica 9.5/10)
-- **Primo schermo mobile compattato:** striscia KPI snella (`58 px`), hero compatto e nascondimento dei controlli desktop (*Tabella*, *Seleziona tutti*) sotto i `760 px` per mostrare subito i ricambi.
-- **Card Catalogo ribilanciate + Fix Vista Cliente:** foto `102 px`, casella selezione integrata senza offset negativi; in **Vista Cliente (Showroom)** il tasto **Dettagli** resta visibile a piena larghezza e non espone Condividi al cliente.
-- **Swipe Coda rifinito + Annulla rapido:** pillola di swipe ancorata dentro lo schermo (mai tagliata sul bordo sinistro), contrasto AA corretto anche in Tema Chiaro, micro-indizio al primo utilizzo e pulsante **Annulla** nel toast per 6,5 s.
-- **Salva Etichetta Termica PNG a 300 DPI:** nuovo pulsante **Salva PNG** nel modale Etichette QR per esportare o condividere l'etichetta direttamente verso Niimbot / Brother / Phomemo.
-- **Stabilità & Sync 100%:** merge `driveFileId` protetto a parità di timestamp, timeout `AbortController` su SpoolmanDB, ripristino backup `replace` pulito, readiness deterministica su PIN (`pvAppReady`), badge Filtri sempre sincronizzato anche cliccando `×` sui chip e Service Worker `pv-studio-5.3.1-app3`.
+## Novità v5.3.3-app (Design System Atelier 3D + Color Matcher Pro)
+- **Rifinitura Grafica Flagship (`styles.css` + `pwa.css` + `color_matcher.css`):**
+  - Superfici con bordo speculare stile alluminio anodizzato, ombre multi-livello calibrate e pulsanti primari con profondità verticale e feedback tattile.
+  - Piena parità **Tema Chiaro ("Officina di Giorno")**: maniglie bottom-sheet ben visibili, barra ricerca traslucida e contrasti WCAG AA/AAA ovunque.
+  - Barra di navigazione mobile satinata con glow discreto sulla scheda attiva, card con cornice interna nitida sulle foto e mirino ottico di precisione nel Color Matcher.
+- **Color Matcher Industriale (`color_matcher.js`):**
+  - Campionamento live da fotocamera (+ Torcia LED), foto da galleria/WhatsApp, **Ctrl+V** e Drag-and-Drop su desktop.
+  - Calibrazione Bianco 1-tap, scarto automatico riflessi/ombre (15%), **CIEDE2000 (ΔE₀₀)**, tutti i **213 codici RAL Classic**, ricerca doppia *In Officina* + *SpoolmanDB*, confronto AR *Accosta* e palette multi-punto.
+- **Motore v5.3.3 allineato 1:1 con l'estensione Chrome:** verifica ingombro piatto stampanti + Viewer 3D Plate, Bridge Apps Script v5.3.3, font `.woff2` e Service Worker `pv-studio-5.3.3-app1`.
