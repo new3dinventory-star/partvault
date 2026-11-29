@@ -498,7 +498,7 @@ body.is-standalone .pwa-install-banner { display: none !important; }
   body.is-pwa.sidebar-collapsed .nav-badge {
     position: absolute; top: 7px; left: calc(50% + 10px);
     min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px;
-    font-size: 10.5px; line-height: 18px; text-align: center;
+    font-size: 11px; line-height: 18px; text-align: center;
     background: var(--frame-3); color: var(--frame-text); border: 0;
   }
   body.is-pwa .nav-item.active .nav-badge { background: var(--frame-accent); color: var(--frame-on-accent); }
@@ -512,7 +512,7 @@ body.is-standalone .pwa-install-banner { display: none !important; }
   body.is-pwa .part-card, body.is-pwa.density-compact .part-card { grid-template-columns: 116px minmax(0, 1fr); min-height: 0; }
   body.is-pwa .card-overlay-top, body.is-pwa.density-compact .card-overlay-top { width: 100px; left: 8px; top: 8px; }
   body.is-pwa .card-bottom-pills, body.is-pwa.density-compact .card-bottom-pills { width: 100px; left: 8px; }
-  body.is-pwa .card-overlay-top .id-pill { font-size: 10px; padding: 2px 6px; }
+  body.is-pwa .card-overlay-top .id-pill { font-size: 11px; padding: 2px 6px; }
   body.is-pwa .card-overlay-top .id-pill::before { display: none; }
   body.is-pwa .card-overlay-top .quote-check { top: auto; bottom: -34px; right: auto; left: 0; width: 28px; height: 28px; }
   body.is-pwa .card-body, body.is-pwa.density-compact .card-body { padding: 12px 12px 12px; gap: 7px; }
@@ -703,7 +703,7 @@ body.is-standalone .pwa-install-banner { display: none !important; }
   body.is-pwa.sidebar-collapsed .nav-badge {
     position: absolute; top: 4px; left: calc(50% + 12px);
     min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px;
-    font-size: 10.5px; line-height: 18px; text-align: center;
+    font-size: 11px; line-height: 18px; text-align: center;
     background: var(--frame-3); color: var(--frame-text); border: 0;
   }
   body.is-pwa .nav-item.active .nav-badge { background: var(--frame-accent); color: var(--frame-on-accent); }
@@ -959,7 +959,7 @@ html.is-pwa-root { overscroll-behavior-y: none; }
   }
   .pv-etab-cnt {
     font-family: var(--mono);
-    font-size: 10.5px;
+    font-size: 11px;
     padding: 0 6px;
     border-radius: 999px;
     background: var(--surface-2);
@@ -988,7 +988,7 @@ html.is-pwa-root { overscroll-behavior-y: none; }
 
 
 /* ==========================================================================
-   v4.4.0-app — Rifinitura Grafica Finale (9.5/10):
+   v4.5.0-app — Rifinitura Grafica Finale (9.5/10):
    Primo schermo compatto, Card mobile bilanciate, Fix Vista Cliente & Tema Chiaro,
    Raggi coerenti con "Piano di Stampa", Swipe Indicator mai tagliato
    ========================================================================== */
@@ -1153,7 +1153,7 @@ html.is-pwa-root { overscroll-behavior-y: none; }
   }
 }
 
-/* v4.4.0: Keyboard & Switch accessibility focus-visible ring across PWA native shell */
+/* v4.5.0: Keyboard & Switch accessibility focus-visible ring across PWA native shell */
 body.is-pwa #pv-appbar button:focus-visible,
 body.is-pwa #pv-fab:focus-visible,
 body.is-pwa .sidebar-nav .nav-item:focus-visible,
@@ -1164,4 +1164,84 @@ body.is-pwa .pwa-scan button:focus-visible,
 body.is-pwa .pv-fchip:focus-visible {
   outline: 2px solid var(--primary);
   outline-offset: 2px;
+}
+
+/* ==========================================================================
+   v4.5.0 — Ergonomia Touch >= 44px, Raggi Industriali & Badge Filtri Mobile
+   ========================================================================== */
+.pv-search-filter-pill {
+  position: absolute;
+  right: 36px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: var(--primary-soft);
+  color: var(--primary);
+  border: 1px solid rgb(var(--primary-rgb) / 0.35);
+  pointer-events: none;
+}
+
+@media (max-width: 1180px) {
+  /* Harmonized industrial corner radii (8-12px, coherent with Piano di Stampa) */
+  :root { --pv-radius-card: 10px; }
+  body.is-pwa .metric-card { border-radius: 10px !important; }
+  body.is-pwa .btn { border-radius: 8px; }
+  body.is-pwa .form-control,
+  body.is-pwa .select-pill,
+  body.is-pwa select,
+  body.is-pwa textarea { border-radius: 8px; }
+  body.is-pwa .modal { border-radius: 14px; }
+  body.is-pwa .lock-card { border-radius: 12px; }
+  body.is-pwa #pv-fab { border-radius: 12px; }
+  body.is-pwa .toast { border-radius: 10px; }
+  body.is-pwa .settings-tabs {
+    overflow-x: auto;
+    flex-wrap: nowrap;
+    scrollbar-width: none;
+  }
+  body.is-pwa .settings-tabs::-webkit-scrollbar { display: none; }
+  body.is-pwa .settings-tab-btn { white-space: nowrap; min-height: 44px; flex-shrink: 0; }
+}
+
+@media (max-width: 760px) {
+  /* >= 44px Ergonomic Touch Targets (Apple HIG / Material) */
+  body.is-pwa .card-actions .btn,
+  body.is-pwa .filament-card-footer .btn,
+  body.is-pwa .filament-card-footer .btn-restock-link,
+  body.is-pwa .queue-actions .btn {
+    min-height: 44px;
+    font-size: 13px;
+  }
+  body.is-pwa .stock-step-btn {
+    width: 44px;
+    height: 44px;
+    font-size: 20px;
+    border-radius: 8px;
+  }
+  body.is-pwa .card-overlay-top .quote-check {
+    width: 34px;
+    height: 34px;
+    border-radius: 7px;
+    position: relative;
+  }
+  body.is-pwa .card-overlay-top .quote-check::after {
+    content: "";
+    position: absolute;
+    inset: -6px;
+  }
+  body.is-pwa .card-head-row .id-pill {
+    font-size: 11px;
+    padding: 3px 8px;
+  }
+  body.is-pwa .card-head-row .badge {
+    font-size: 11px;
+  }
+  body.is-pwa .modal,
+  body.is-pwa .modal.modal-sm,
+  body.is-pwa .pv-sheet {
+    border-radius: 14px 14px 0 0;
+  }
 }

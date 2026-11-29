@@ -1,4 +1,4 @@
-// PartVault Studio v4.4.0 — Shell App Nativa 10/10 (PWA)
+// PartVault Studio v4.5.0 — Shell App Nativa 10/10 (PWA)
 // Non modifica app.js: mantiene 100% compatibilità con l'estensione Chrome.
 // Novità v4.3.7-app:
 //  - Condivisione nativa Foto + Scheda su WhatsApp (navigator.share con File)
@@ -319,6 +319,8 @@
     try { sessionStorage.removeItem(PENDING_INVITE); } catch { /* ignore */ }
     goView('settings');
     await waitUntil(() => !$('view-settings').classList.contains('hidden') && !!$('s-invite-code-input'), 2500, 40);
+    const secTab = document.querySelector('#settings-tabs [data-settings-tab="security"]');
+    if (secTab) secTab.click();
     setField('s-invite-code-input', code);
     const btn = $('btn-apply-invite');
     if (btn) {
@@ -1080,6 +1082,7 @@
       fab.querySelector('.pv-fab-label').textContent = meta.fab ? meta.fab[1] : '';
       fab.setAttribute('aria-label', meta.fab ? meta.fab[1] : '');
     }
+    updateAllFilterBadges();
   }
 
   function updateSync() {
@@ -1337,11 +1340,27 @@
   }
 
   function updateAllFilterBadges() {
+    let curViewActiveFilters = 0;
+    const activeV = currentView();
     for (const slot of filterSlots) {
       const n = countActiveSelects(slot.selects);
       slot.badge.textContent = String(n);
       slot.badge.classList.toggle('hidden', n === 0);
       slot.btn.classList.toggle('pv-has-filters', n > 0);
+      if (slot.viewId === 'view-' + activeV) curViewActiveFilters = n;
+    }
+    const swWrap = document.querySelector('.search-wrap');
+    if (swWrap) {
+      let pill = $('pv-search-filter-pill');
+      if (!pill) {
+        pill = document.createElement('span');
+        pill.id = 'pv-search-filter-pill';
+        pill.className = 'pv-search-filter-pill hidden';
+        pill.setAttribute('aria-live', 'polite');
+        swWrap.appendChild(pill);
+      }
+      pill.textContent = curViewActiveFilters > 0 ? `${curViewActiveFilters} filtr${curViewActiveFilters === 1 ? 'o' : 'i'}` : '';
+      pill.classList.toggle('hidden', curViewActiveFilters === 0);
     }
   }
 
@@ -1411,7 +1430,7 @@
       const badge = btn.querySelector('.pv-fbadge');
       controls.insertBefore(btn, controls.firstChild);
 
-      const slot = { title: cfg.title, controls, selects, anchor, btn, badge };
+      const slot = { viewId: cfg.viewId, title: cfg.title, controls, selects, anchor, btn, badge };
       filterSlots.push(slot);
 
       btn.addEventListener('click', () => openFiltersSheet(slot));

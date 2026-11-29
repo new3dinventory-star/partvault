@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <title>PartVault Studio v4.4.0</title>
+  <title>PartVault Studio v4.5.0</title>
   <meta name="theme-color" content="#15191E">
   <meta name="description" content="PartVault Studio: catalogo ricambi, bobine e coda di stampa dell'officina 3D, sincronizzati con Google Drive.">
   <link rel="manifest" href="manifest.webmanifest">
@@ -47,7 +47,7 @@
         <div class="sidebar-brand-text" style="min-width:0; flex:1;">
           <div class="brand-name" id="brand-name-display">PartVault Studio</div>
           <div class="brand-meta">
-            <span class="ver-pill">v4.4.0</span>
+            <span class="ver-pill">v4.5.0</span>
             <span id="sidebar-operator-label" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">Operatore</span>
           </div>
         </div>
@@ -204,6 +204,30 @@
            VIEW 1: CATALOGO PEZZI
       ========================================================== -->
       <main id="view-catalog" class="workspace view-section">
+        <section id="onboarding-banner" class="onboarding-banner hidden staff-only" aria-label="Configurazione rapida officina">
+          <div class="onboarding-head">
+            <div>
+              <strong>Configura l'officina in 3 passi</strong>
+              <span class="onboarding-sub" id="onboarding-progress-txt">0 / 3 completati</span>
+            </div>
+            <button type="button" id="btn-onboarding-dismiss" class="btn btn-xs btn-ghost">Nascondi</button>
+          </div>
+          <div class="onboarding-steps">
+            <button type="button" class="onboarding-step" id="onb-step-studio" data-onb-tab="general">
+              <span class="onb-check" aria-hidden="true">1</span>
+              <span><strong>Studio &amp; Tariffe</strong><small>Nome azienda, €/kg e energia</small></span>
+            </button>
+            <button type="button" class="onboarding-step" id="onb-step-printer" data-onb-tab="printers">
+              <span class="onb-check" aria-hidden="true">2</span>
+              <span><strong>Stampante 3D</strong><small>Potenza W, usura e manutenzione</small></span>
+            </button>
+            <button type="button" class="onboarding-step" id="onb-step-drive" data-onb-tab="cloud">
+              <span class="onb-check" aria-hidden="true">3</span>
+              <span><strong>Sync Google Drive</strong><small>Backup cloud &amp; multi-dispositivo</small></span>
+            </button>
+          </div>
+        </section>
+
         <section class="metrics-row staff-only" id="catalog-kpi-row" aria-label="Statistiche catalogo">
           <button type="button" class="metric-card kpi-clickable kpi-active" data-kpi-filter="all" title="Mostra tutti i pezzi">
             <div class="metric-icon cobalt"><svg class="ico" viewBox="0 0 24 24"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg></div>
@@ -234,6 +258,7 @@
             <button type="button" class="seg-btn" data-status="Adattabile">Adattabile</button>
             <button type="button" class="seg-btn staff-only" data-status="Da sistemare">In revisione</button>
             <button type="button" class="seg-btn staff-only" data-status="low-stock">Sotto Scorta</button>
+            <button type="button" class="seg-btn" data-status="has-3d">Con 3D</button>
           </div>
 
           <div class="toolbar-controls">
@@ -653,8 +678,22 @@
           </div>
         </div>
 
+        <div id="settings-status-strip" class="settings-status-strip" aria-label="Stato configurazione officina">
+          <span class="st-pill" id="st-pill-studio">Studio: base</span>
+          <span class="st-pill" id="st-pill-printers">Stampanti: 0</span>
+          <span class="st-pill" id="st-pill-drive">Drive: locale</span>
+          <span class="st-pill" id="st-pill-pin">PIN: attivo</span>
+        </div>
+
+        <div class="settings-tabs" id="settings-tabs" role="tablist" aria-label="Sezioni Impostazioni">
+          <button type="button" class="settings-tab-btn active" role="tab" aria-selected="true" data-settings-tab="general">Generale &amp; Tariffe</button>
+          <button type="button" class="settings-tab-btn" role="tab" aria-selected="false" data-settings-tab="printers">Stampanti</button>
+          <button type="button" class="settings-tab-btn" role="tab" aria-selected="false" data-settings-tab="cloud">Cloud Drive &amp; Sheets</button>
+          <button type="button" class="settings-tab-btn" role="tab" aria-selected="false" data-settings-tab="security">Team, PIN &amp; Backup</button>
+        </div>
+
         <div class="settings-grid">
-          <div class="studio-panel" style="grid-column: 1 / -1;">
+          <div class="studio-panel hidden" data-settings-panel="cloud" style="grid-column: 1 / -1;">
             <div class="panel-heading">
               <span class="panel-step"><span class="step-num">SYNC</span>Auto-Sync Google Drive via Link Cartella</span>
               <span id="team-config-active-badge" class="micro-tag sync-ok hidden">Preconfigurato da team_config.js</span>
@@ -721,7 +760,7 @@
 
             <div id="sync-panel-bridge">
               <div class="info-banner success">
-                <strong>Zero Google Cloud Console e Zero Drive Desktop:</strong> 1) Clicca <em>Copia Script v4.4.0 (.gs)</em> &rarr; 2) Incollalo su <strong>script.google.com</strong> (imposta <code>SECRET_KEY</code>) &rarr; 3) <em>Deployment &rarr; App Web</em> &rarr; 4) Incolla URL e chiave qui sotto.
+                <strong>Zero Google Cloud Console e Zero Drive Desktop:</strong> 1) Clicca <em>Copia Script v4.5.0 (.gs)</em> &rarr; 2) Incollalo su <strong>script.google.com</strong> (imposta <code>SECRET_KEY</code>) &rarr; 3) <em>Deployment &rarr; App Web</em> &rarr; 4) Incolla URL e chiave qui sotto.
               </div>
               <div class="form-grid">
                 <div class="form-group">
@@ -734,7 +773,7 @@
                 </div>
               </div>
               <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:11px;">
-                <button type="button" id="btn-copy-apps-script" class="btn btn-sm">Copia Script v4.4.0 (.gs)</button>
+                <button type="button" id="btn-copy-apps-script" class="btn btn-sm">Copia Script v4.5.0 (.gs)</button>
                 <button type="button" id="btn-save-sync-config" class="btn btn-sm">Salva Configurazione</button>
                 <button type="button" id="btn-test-bridge" class="btn btn-sm">Testa Connessione</button>
                 <button type="button" id="btn-run-bridge-sync" class="btn btn-sm btn-primary">Sincronizza Ora</button>
@@ -790,8 +829,12 @@
               <div class="sync-progress-track"><div id="sync-progress-fill" class="sync-progress-fill"></div></div>
             </div>
             <div id="drive-progress" style="margin-top:8px; font-size:11.5px; color:var(--text-muted);"></div>
+          </div>
 
-            <div class="team-setup-box">
+          <!-- TEAM ZERO-SETUP -->
+          <div class="studio-panel hidden" data-settings-panel="security" style="grid-column: 1 / -1;">
+            <div class="panel-heading"><span class="panel-step"><span class="step-num">TEAM</span>Distribuzione Team &amp; Inviti Zero-Setup</span></div>
+            <div class="team-setup-box" style="margin-top:0; border-top:none; padding-top:0;">
               <div class="team-subcard">
                 <div class="team-subcard-title">Distribuisci al Team (Zero-Setup)</div>
                 <p>Genera un <strong>Codice Invito</strong> da inviare su WhatsApp/Email oppure esporta <code>team_config.js</code> da inserire nella cartella dell'estensione.</p>
@@ -812,7 +855,7 @@
           </div>
 
           <!-- GENERAL & PRODUCTION RATES -->
-          <div class="studio-panel">
+          <div class="studio-panel" data-settings-panel="general" style="grid-column: 1 / -1;">
             <div class="panel-heading"><span class="panel-step"><span class="step-num">LAB</span>Generale &amp; Tariffe Produzione</span></div>
             <div class="form-grid">
               <div class="form-group">
@@ -883,7 +926,7 @@
           </div>
 
           <!-- SECURITY & BACKUP -->
-          <div class="studio-panel">
+          <div class="studio-panel hidden" data-settings-panel="security" style="grid-column: 1 / -1;">
             <div class="panel-heading"><span class="panel-step"><span class="step-num">SEC</span>Sicurezza PIN &amp; Backup Locale</span></div>
             <div class="form-grid">
               <div class="form-group">
@@ -930,7 +973,7 @@
           </div>
 
           <!-- MULTI-PRINTER PROFILES -->
-          <div class="studio-panel" style="grid-column: 1 / -1;">
+          <div class="studio-panel hidden" data-settings-panel="printers" style="grid-column: 1 / -1;">
             <div class="panel-heading">
               <span class="panel-step"><span class="step-num">PRN</span>Profili Stampante Multipli &amp; Promemoria Manutenzione</span>
               <span class="panel-heading-sub">Potenza (W), usura (€/stampa) e promemoria manutenzione ugello/cinghie ogni tot ore di stampa</span>
@@ -993,6 +1036,7 @@
         </div>
         <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
           <span id="editor-header-econ" class="editor-live-econ-pill hidden"></span>
+          <button type="button" id="btn-editor-mode-toggle" class="btn btn-xs" title="Alterna tra Inserimento Rapido e Campi Avanzati">Vista Rapida</button>
           <button type="button" id="btn-editor-print-qr" class="btn btn-xs btn-copper hidden" title="Stampa etichetta magazzino con QR Code">Etichetta QR</button>
           <span style="font-size:10.5px; color:var(--text-muted); font-family:var(--mono);">Ctrl+S · Ctrl+V</span>
           <button type="button" id="btn-editor-close-top" class="btn btn-sm">Chiudi</button>
@@ -1114,7 +1158,7 @@
                 <div id="editor-filament-alert" class="fil-avail-alert hidden"></div>
               </div>
 
-              <div class="form-grid" style="margin-top:8px;">
+              <div class="form-grid" data-editor-adv="1" style="margin-top:8px;">
                 <div class="form-group">
                   <label for="f-autodesk">Link Autodesk</label>
                   <div class="input-row">
@@ -1141,7 +1185,7 @@
                 <button type="button" id="btn-toggle-calc" class="btn btn-xs btn-ghost" style="text-transform:none;">Tariffe €/kg · W · €/kWh &#9662;</button>
               </div>
 
-              <div class="printer-picker-row">
+              <div class="printer-picker-row" data-editor-adv="1">
                 <div class="form-group">
                   <label for="f-printer-id">Profilo Stampante <span class="opt">(aggiorna automaticamente Watt, Corrente e Usura)</span></label>
                   <select id="f-printer-id" class="form-control">
@@ -1151,7 +1195,7 @@
                 <button type="button" id="btn-open-printer-settings" class="btn btn-xs" style="align-self:end; height:32px;" title="Gestisci profili stampante nelle Impostazioni">Gestisci</button>
               </div>
 
-              <div class="form-grid-costs-5">
+              <div class="form-grid-costs-5" data-editor-adv="1">
                 <div class="form-group">
                   <label for="f-cost">Materiale (€)</label>
                   <input id="f-cost" class="form-control cost-input-mat" type="number" step="0.01" min="0" placeholder="0.00">
@@ -1174,7 +1218,7 @@
                 </div>
               </div>
 
-              <div class="energy-strip">
+              <div class="energy-strip" data-editor-adv="1">
                 <div class="energy-strip-left">
                   <label for="f-power-kwh" style="font-weight:800; color:var(--text); margin:0;">Corrente utilizzata:</label>
                   <div class="kwh-input-group">
@@ -1215,7 +1259,7 @@
                 </div>
               </div>
 
-              <div id="cost-breakdown-wrap" class="cost-breakdown-wrap hidden">
+              <div id="cost-breakdown-wrap" class="cost-breakdown-wrap hidden" data-editor-adv="1">
                 <div class="cost-breakdown-bar">
                   <div id="cb-seg-mat" class="cb-seg mat" style="width:0%"></div>
                   <div id="cb-seg-pow" class="cb-seg pow" style="width:0%"></div>
@@ -1228,7 +1272,7 @@
             </div>
 
             <!-- 04. Note, Descrizione Cliente, Storico Revisioni & Stock Magazzino (Tabbed Panel) -->
-            <div class="studio-panel">
+            <div class="studio-panel" data-editor-adv="1">
               <div class="notes-tabs" id="notes-tabs">
                 <button type="button" class="notes-tab-btn active" id="tab-btn-internal" data-ntab="internal">
                   <span class="note-dot"></span>Note Interne
@@ -1289,6 +1333,11 @@
                   </div>
                 </div>
               </div>
+            </div>
+
+            <div id="editor-quick-hint" class="editor-quick-hint hidden">
+              <span>Modalità <strong>Inserimento Rapido</strong> attiva — i campi avanzati (costi dettagliati, link CAD, note, revisioni, stock) sono nascosti ma preservati.</span>
+              <button type="button" id="btn-editor-expand-adv" class="btn btn-xs btn-primary">Mostra campi avanzati</button>
             </div>
 
             <!-- 05. CONDIZIONE PROGETTO IN FONDO -->
@@ -1408,6 +1457,10 @@
       <div class="modal-body">
         <div class="viewer3d-stage" id="viewer3d-stage" data-bg="studio-dark">
           <canvas id="viewer3d-canvas"></canvas>
+          <div id="viewer3d-loader" class="viewer3d-loader hidden" aria-live="polite">
+            <div class="pv-spinner"></div>
+            <span>Elaborazione geometria 3D…</span>
+          </div>
           <div class="viewer3d-hint">Trascina ruota · Rotella zoom · Doppio clic reset</div>
           <div class="viewer3d-hud">
             <span id="v3d-dims-badge" class="viewer3d-badge">Caricamento modello 3D...</span>

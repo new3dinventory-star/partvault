@@ -1305,7 +1305,99 @@
     else if (viewName === 'queue') renderQueueView();
     else if (viewName === 'filaments') renderFilamentsView();
     else if (viewName === 'assets') renderAssetsView();
-    else if (viewName === 'settings') populateSettingsForm();
+    else if (viewName === 'settings') {
+      populateSettingsForm();
+      switchSettingsTab(state.activeSettingsTab || 'general');
+    }
+  }
+
+  function switchSettingsTab(tabName = 'general') {
+    const valid = ['general', 'printers', 'cloud', 'security'].includes(tabName) ? tabName : 'general';
+    state.activeSettingsTab = valid;
+    const tabsWrap = $('settings-tabs');
+    if (tabsWrap) {
+      tabsWrap.querySelectorAll('[data-settings-tab]').forEach((b) => {
+        const isAct = b.dataset.settingsTab === valid;
+        b.classList.toggle('active', isAct);
+        b.setAttribute('aria-selected', isAct ? 'true' : 'false');
+      });
+    }
+    const viewEl = $('view-settings');
+    if (viewEl) {
+      viewEl.querySelectorAll('[data-settings-panel]').forEach((panel) => {
+        panel.classList.toggle('hidden', panel.dataset.settingsPanel !== valid);
+      });
+    }
+  }
+
+  function updateSettingsStatusStrip() {
+    const s = state.settings || {};
+    const hasCustomStudio = !!(s.companyName && s.companyName.trim() && s.companyName.trim() !== 'PartVault Studio');
+    const activePrinters = (state.printers || []).filter((p) => p && !p.deleted);
+    const hasDrive = typeof DriveSync !== 'undefined' && DriveSync.isConfigured(s);
+    const hasPin = s.lockOnStartup !== false;
+
+    const setPill = (id, text, ok) => {
+      const el = $(id);
+      if (!el) return;
+      el.textContent = text;
+      el.classList.toggle('is-ok', !!ok);
+    };
+    setPill('st-pill-studio', hasCustomStudio ? `Studio: ${s.companyName}` : 'Studio: predefinito', hasCustomStudio);
+    setPill('st-pill-printers', `Stampanti: ${activePrinters.length}`, activePrinters.length > 0);
+    setPill('st-pill-drive', hasDrive ? 'Drive: collegato' : 'Drive: solo locale', hasDrive);
+    setPill('st-pill-pin', hasPin ? 'PIN: attivo' : 'PIN: disattivo', hasPin);
+  }
+
+  function renderOnboardingBanner() {
+    const banner = $('onboarding-banner');
+    if (!banner) return;
+    const s = state.settings || {};
+    if (state.clientMode || s.onboardingDismissed === true) {
+      banner.classList.add('hidden');
+      return;
+    }
+    const stepStudioDone = !!(s.companyName && s.companyName.trim() && s.companyName.trim() !== 'PartVault Studio');
+    const stepPrinterDone = (state.printers || []).some((p) => p && !p.deleted && p.name && p.name !== 'Stampante 3D Standard');
+    const stepDriveDone = typeof DriveSync !== 'undefined' && DriveSync.isConfigured(s);
+    const doneCount = [stepStudioDone, stepPrinterDone, stepDriveDone].filter(Boolean).length;
+
+    if (doneCount === 3 || (state.parts.length >= 5 && stepDriveDone)) {
+      banner.classList.add('hidden');
+      return;
+    }
+
+    const mark = (id, num, done) => {
+      const el = $(id);
+      if (!el) return;
+      el.classList.toggle('is-done', done);
+      const c = el.querySelector('.onb-check');
+      if (c) c.textContent = done ? '✓' : String(num);
+    };
+    mark('onb-step-studio', 1, stepStudioDone);
+    mark('onb-step-printer', 2, stepPrinterDone);
+    mark('onb-step-drive', 3, stepDriveDone);
+    const pt = $('onboarding-progress-txt');
+    if (pt) pt.textContent = `${doneCount} / 3 completati`;
+    banner.classList.remove('hidden');
+  }
+
+  function applyEditorQuickMode(enabled, persist = false) {
+    const isQuick = !!enabled;
+    state.editorQuickMode = isQuick;
+    const form = $('part-form');
+    if (form) form.classList.toggle('editor-quick-mode', isQuick);
+    const btn = $('btn-editor-mode-toggle');
+    if (btn) {
+      btn.textContent = isQuick ? 'Campi Avanzati' : 'Vista Rapida';
+      btn.classList.toggle('btn-primary', isQuick);
+    }
+    const hint = $('editor-quick-hint');
+    if (hint) hint.classList.toggle('hidden', !isQuick);
+    if (persist) {
+      state.settings.editorQuickMode = isQuick;
+      Platform.setStorage('settings', state.settings);
+    }
   }
 
   function updateSearchPlaceholder() {
@@ -1343,6 +1435,8 @@
       chips.push({
         label: state.statusFilter === 'low-stock'
           ? 'Filtro: Sotto Scorta'
+          : state.statusFilter === 'has-3d'
+            ? 'Filtro: Con file 3D'
           : state.statusFilter === 'alerts'
             ? 'Filtro: Criticità / In revisione'
             : `Stato: ${displayProjectStatus(state.statusFilter)}`,
@@ -1760,6 +1854,7 @@
       ? 'Ultimo sync: ' + new Date(state.settings.lastSyncAt).toLocaleString('it-IT')
       : '';
     updateSyncStatusUI();
+    updateSettingsStatusStrip();
     refreshStorageQuotaInfo();
   }
 
@@ -1801,6 +1896,8 @@
     refreshFilamentPickerOptions();
     refreshPrinterPickerOptions();
     renderMaintenanceBanner();
+    renderOnboardingBanner();
+    updateSettingsStatusStrip();
     if (state.activeView === 'catalog') await renderCatalog();
     else if (state.activeView === 'queue') renderQueueView();
     else if (state.activeView === 'filaments') renderFilamentsView();
@@ -1808,13 +1905,14 @@
   }
 
   // ---------- Quick Stock Stepper (+/- directly on Catalog Card!) ----------
-  async function adjustPartStock(partId, delta) {
+  async function adjustPartStock(partId, delta, opts = {}) {
     const idx = state.parts.findIndex((p) => p.id === partId);
     const part = idx >= 0 ? state.parts[idx] : await PartDB.getPart(partId);
     if (!part) return;
     const cur = parseInt(part.stock || 0, 10) || 0;
     const next = Math.max(0, cur + delta);
     if (next === cur) return;
+    const appliedDelta = next - cur;
     const nowStockIso = new Date().toISOString();
     part.stock = next;
     part.stockUpdatedAt = nowStockIso;
@@ -1844,6 +1942,15 @@
 
     await PartDB.savePart(part);
     await markPendingSync();
+    if (opts && opts.skipUndo) {
+      showToast(`Giacenza ${part.id} ripristinata a ${next} pz.`, 'info');
+    } else {
+      const sign = appliedDelta > 0 ? `+${appliedDelta}` : String(appliedDelta);
+      showToast(`Giacenza ${part.id}: ${next} pz (${sign})`, 'success', {
+        label: 'Annulla',
+        onClick: () => adjustPartStock(partId, -appliedDelta, { skipUndo: true })
+      });
+    }
   }
 
   // ---------- 3D Interactive Studio Viewer + Live Background + Snapshot Render ----------
@@ -1891,6 +1998,8 @@
     });
 
     openModal('viewer3d-modal');
+    const loader = $('viewer3d-loader');
+    if (loader) loader.classList.remove('hidden');
 
     try {
       const info = await Viewer3D.loadBlob($('viewer3d-canvas'), blob, filename);
@@ -1902,6 +2011,8 @@
     } catch (err) {
       $('v3d-dims-badge').textContent = 'Errore lettura 3D: ' + err.message;
       showToast(err.message, 'error');
+    } finally {
+      if (loader) loader.classList.add('hidden');
     }
   }
 
@@ -2688,6 +2799,8 @@
       }
       if (state.statusFilter === 'low-stock') {
         if (!isPartLowStock(p)) return false;
+      } else if (state.statusFilter === 'has-3d') {
+        if (!getFirst3DFileRef(p)) return false;
       } else if (state.statusFilter === 'alerts') {
         if (p.status !== 'Da sistemare' && !isPartLowStock(p)) return false;
       } else if (state.statusFilter !== 'all' && p.status !== state.statusFilter) {
@@ -2818,34 +2931,15 @@
         const topOverlay = document.createElement('div');
         topOverlay.className = 'card-overlay-top';
 
-        const leftOv = document.createElement('div');
-        leftOv.className = 'card-overlay-left';
-
         const chk = document.createElement('button');
         chk.type = 'button';
         chk.className = 'quote-check';
         chk.title = 'Seleziona per Preventivo Cliente o Etichette QR';
+        chk.setAttribute('aria-label', `Seleziona ${part.id}`);
         chk.textContent = isSel ? '✓' : '';
         chk.dataset.action = 'toggle-quote';
         chk.dataset.partId = part.id;
-        leftOv.appendChild(chk);
-
-        const idPill = document.createElement('span');
-        idPill.className = 'id-pill';
-        idPill.textContent = part.id;
-        idPill.title = 'Clicca per copiare il codice';
-        idPill.dataset.action = 'copy-code';
-        idPill.dataset.partId = part.id;
-        leftOv.appendChild(idPill);
-
-        topOverlay.appendChild(leftOv);
-
-        if (!state.clientMode || part.status !== 'Da sistemare') {
-          const statusBadge = document.createElement('span');
-          statusBadge.className = statusBadgeClass(part.status);
-          statusBadge.textContent = displayProjectStatus(part.status);
-          topOverlay.appendChild(statusBadge);
-        }
+        topOverlay.appendChild(chk);
         media.appendChild(topOverlay);
 
         if (ref3D || (part.photos && part.photos.length > 1)) {
@@ -2874,6 +2968,24 @@
 
         const body = document.createElement('div');
         body.className = 'card-body';
+
+        const headRow = document.createElement('div');
+        headRow.className = 'card-head-row';
+        const idPill = document.createElement('span');
+        idPill.className = 'id-pill';
+        idPill.textContent = part.id;
+        idPill.title = 'Clicca per copiare il codice';
+        idPill.dataset.action = 'copy-code';
+        idPill.dataset.partId = part.id;
+        headRow.appendChild(idPill);
+
+        if (!state.clientMode || part.status !== 'Da sistemare') {
+          const statusBadge = document.createElement('span');
+          statusBadge.className = statusBadgeClass(part.status);
+          statusBadge.textContent = displayProjectStatus(part.status);
+          headRow.appendChild(statusBadge);
+        }
+        body.appendChild(headRow);
 
         const brandRow = document.createElement('div');
         brandRow.className = 'card-brand-row';
@@ -4544,16 +4656,24 @@
     }
   }
 
-  async function cycleFilamentAvailability(filId) {
+  async function cycleFilamentAvailability(filId, forcedVal = null) {
     const f = findFilamentById(filId);
     if (!f) return;
-    const next = nextFilamentAvailability(f.availability);
+    const prev = f.availability;
+    const next = forcedVal || nextFilamentAvailability(f.availability);
     f.availability = next;
     f.updatedAt = new Date().toISOString();
     f.updatedBy = state.settings.operatorName || 'Operatore';
     await saveFilamentsToStorage(true);
     renderFilamentsView();
-    showToast(`Filamento ${f.code} impostato su "${next}".`, 'success');
+    if (forcedVal) {
+      showToast(`Filamento ${f.code} ripristinato su "${next}".`, 'info');
+    } else {
+      showToast(`Filamento ${f.code}: "${next}".`, 'success', {
+        label: 'Annulla',
+        onClick: () => cycleFilamentAvailability(filId, prev)
+      });
+    }
   }
 
 
@@ -5421,6 +5541,9 @@
       closeModal('weigh-spool-modal');
       return;
     }
+    const prevRem = f.remainingGrams;
+    const prevTare = f.tareGrams;
+    const prevAvail = f.availability;
     f.remainingGrams = res.net;
     f.tareGrams = res.tare;
     f.availability = res.nextStatus;
@@ -5430,7 +5553,20 @@
     renderFilamentsView();
     if (!$('editor-modal').classList.contains('hidden')) renderFilamentAvailabilityAlert();
     closeModal('weigh-spool-modal');
-    showToast(`Bobina ${f.code} pesata: ${res.net} g residui (${res.pct}% · ${res.nextStatus}).`, 'success');
+    showToast(`Bobina ${f.code} pesata: ${res.net} g residui (${res.pct}% · ${res.nextStatus}).`, 'success', {
+      label: 'Annulla',
+      onClick: async () => {
+        const curF = findFilamentById(f.id);
+        if (!curF) return;
+        curF.remainingGrams = prevRem;
+        curF.tareGrams = prevTare;
+        curF.availability = prevAvail;
+        curF.updatedAt = new Date().toISOString();
+        await saveFilamentsToStorage(true);
+        renderFilamentsView();
+        showToast(`Pesatura ${curF.code} annullata (${prevRem} g).`, 'info');
+      }
+    });
   }
 
 
@@ -5711,6 +5847,10 @@
 
   async function renderAssetsView() {
     updateResetFiltersVisibility();
+    const gal = $('assets-gallery');
+    if (gal && state.filesMetaDirty && gal.children.length === 0) {
+      gal.innerHTML = Array.from({ length: 6 }, () => '<div class="pv-skeleton-card"><div class="pv-skeleton pv-sk-line w-60"></div><div class="pv-skeleton pv-sk-line w-40"></div><div class="pv-skeleton pv-sk-box"></div></div>').join('');
+    }
     await ensureFilesMetaLoaded(true);
     const { bundles, orphans } = buildUnifiedBundles();
 
@@ -6938,6 +7078,7 @@
     renderEditorPhotos();
     recomputeEditorFilenames();
     $('btn-calc-cost').classList.remove('btn-calc-stale');
+    applyEditorQuickMode(!!state.settings.editorQuickMode, false);
     openModal('editor-modal');
     const drawerBody = $('part-form');
     if (drawerBody) drawerBody.scrollTop = 0;
@@ -8452,7 +8593,7 @@
 
       const manifest = {
         app: 'PartVault',
-        version: '4.4.0',
+        version: '4.5.0',
         format: 'zip-v1',
         exportedAt: new Date().toISOString(),
         taxonomy: state.taxonomy,
@@ -9222,7 +9363,46 @@
     });
 
     // Printer Maintenance Reminder Banner Controls
-    $('btn-maint-banner-open').addEventListener('click', () => switchView('settings'));
+    $('btn-maint-banner-open').addEventListener('click', () => {
+      switchView('settings');
+      switchSettingsTab('printers');
+    });
+
+    const sTabs = $('settings-tabs');
+    if (sTabs) {
+      sTabs.addEventListener('click', (e) => {
+        const b = e.target.closest('button[data-settings-tab]');
+        if (b) switchSettingsTab(b.dataset.settingsTab);
+      });
+    }
+
+    const onb = $('onboarding-banner');
+    if (onb) {
+      onb.addEventListener('click', (e) => {
+        const step = e.target.closest('button[data-onb-tab]');
+        if (step) {
+          switchView('settings');
+          switchSettingsTab(step.dataset.onbTab);
+        }
+      });
+    }
+    const onbDismiss = $('btn-onboarding-dismiss');
+    if (onbDismiss) {
+      onbDismiss.addEventListener('click', async () => {
+        state.settings.onboardingDismissed = true;
+        await saveSettings();
+        renderOnboardingBanner();
+      });
+    }
+
+    const edModeBtn = $('btn-editor-mode-toggle');
+    if (edModeBtn) {
+      edModeBtn.addEventListener('click', () => applyEditorQuickMode(!state.editorQuickMode, true));
+    }
+    const edExpBtn = $('btn-editor-expand-adv');
+    if (edExpBtn) {
+      edExpBtn.addEventListener('click', () => applyEditorQuickMode(false, true));
+    }
     $('btn-maint-banner-dismiss').addEventListener('click', () => {
       state.maintBannerDismissed = true;
       $('maint-reminder-banner').classList.add('hidden');
@@ -9742,7 +9922,7 @@
 
     $('btn-copy-apps-script').addEventListener('click', async () => {
       await navigator.clipboard.writeText(DriveSync.APPS_SCRIPT_TEMPLATE);
-      showToast('Script v4.4.0 copiato! Incollalo su script.google.com.', 'success');
+      showToast('Script v4.5.0 copiato! Incollalo su script.google.com.', 'success');
     });
 
     const onAutoSyncSettingChange = async () => {

@@ -1,8 +1,8 @@
-// PartVault Studio PWA — service worker v4.4.0
+// PartVault Studio PWA — service worker v4.5.0
 // Per pubblicare un aggiornamento incrementa VERSION.
 // L'installazione scarica i file scavalcando la cache HTTP del browser (GitHub Pages
 // la tiene 10 minuti): senza { cache: 'reload' } la nuova versione partiva con file vecchi.
-const VERSION = 'pv-studio-4.4.0-app1';
+const VERSION = 'pv-studio-4.5.0-app1';
 const ASSETS = [
   './',
   './index.html',
@@ -22,11 +22,11 @@ const ASSETS = [
   './team_config.js',
   './app.js',
   './pwa.js',
-  './fonts/FiraSans-Light.woff',
-  './fonts/FiraSans-Regular.woff',
-  './fonts/FiraSans-Medium.woff',
-  './fonts/FiraSans-SemiBold.woff',
-  './fonts/FiraSans-Bold.woff',
+  './fonts/FiraSans-Light.woff2',
+  './fonts/FiraSans-Regular.woff2',
+  './fonts/FiraSans-Medium.woff2',
+  './fonts/FiraSans-SemiBold.woff2',
+  './fonts/FiraSans-Bold.woff2',
   './icons/apple-touch-icon.png',
   './icons/favicon-32.png',
   './icons/icon-192.png',
