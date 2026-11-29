@@ -1,4 +1,4 @@
-// PartVault Studio v4.3.7 — Shell App Nativa 10/10 (PWA)
+// PartVault Studio v4.3.8 — Shell App Nativa 10/10 (PWA)
 // Non modifica app.js: mantiene 100% compatibilità con l'estensione Chrome.
 // Novità v4.3.7-app:
 //  - Condivisione nativa Foto + Scheda su WhatsApp (navigator.share con File)
@@ -92,9 +92,7 @@
   }
 
   async function whenAppReadyAndUnlocked(fn) {
-    await waitUntil(() => !!$('main-nav-tabs') && !!$('search-input'), 5000, 50);
-    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-    await new Promise((r) => setTimeout(r, 220));
+    await waitUntil(() => document.body.dataset.pvAppReady === '1', 6000, 35);
     if (isUnlocked()) { fn(); return; }
     const lock = $('lock-screen');
     const obs = new MutationObserver(() => {
@@ -394,9 +392,14 @@
     return lines.join('\n');
   }
 
-  async function sharePartNative(partId) {
+  async function sharePartNative(partId, triggerBtn = null) {
     if (!partId || typeof PartDB === 'undefined') return;
     buzz(8);
+    const prevHtml = triggerBtn ? triggerBtn.innerHTML : '';
+    if (triggerBtn) {
+      triggerBtn.disabled = true;
+      triggerBtn.classList.add('pv-btn-loading');
+    }
     try {
       const part = await PartDB.getPart(partId);
       if (!part) { toast('Scheda articolo non trovata.'); return; }
@@ -438,6 +441,12 @@
       if (err && err.name === 'AbortError') return;
       console.warn('Condivisione nativa:', err);
       toast('Impossibile condividere: riprova o usa Copia Riepilogo.');
+    } finally {
+      if (triggerBtn) {
+        triggerBtn.disabled = false;
+        triggerBtn.classList.remove('pv-btn-loading');
+        if (prevHtml) triggerBtn.innerHTML = prevHtml;
+      }
     }
   }
 
@@ -890,7 +899,7 @@
       bShare.innerHTML = `${ICON.share}<span>Condividi Foto &amp; Scheda</span>`;
       bShare.addEventListener('click', () => {
         const pid = textOf('cm-id');
-        if (pid) sharePartNative(pid);
+        if (pid) sharePartNative(pid, bShare);
       });
       copyWaBtn.parentElement.insertBefore(bShare, copyWaBtn);
     }
@@ -1107,15 +1116,15 @@
       if (!partId) return;
       acts.dataset.pvEnhanced = '1';
 
-      const bShare = document.createElement('button');
-      bShare.type = 'button';
-      bShare.className = 'btn btn-xs pv-card-share';
-      bShare.title = 'Condividi foto e scheda su WhatsApp';
-      bShare.dataset.pvShareId = partId;
-      bShare.innerHTML = `${ICON.share}<span>Condividi</span>`;
-      acts.insertBefore(bShare, acts.firstChild);
-
       if (!document.body.classList.contains('client-mode')) {
+        const bShare = document.createElement('button');
+        bShare.type = 'button';
+        bShare.className = 'btn btn-xs pv-card-share';
+        bShare.title = 'Condividi foto e scheda su WhatsApp';
+        bShare.dataset.pvShareId = partId;
+        bShare.innerHTML = `${ICON.share}<span>Condividi</span>`;
+        acts.insertBefore(bShare, acts.firstChild);
+
         const bMore = document.createElement('button');
         bMore.type = 'button';
         bMore.className = 'btn btn-xs pv-card-more';
@@ -1138,7 +1147,7 @@
       if (shareBtn) {
         e.preventDefault();
         e.stopPropagation();
-        sharePartNative(shareBtn.dataset.pvShareId);
+        sharePartNative(shareBtn.dataset.pvShareId, shareBtn);
         return;
       }
       const moreBtn = e.target.closest('[data-pv-more-id]');
@@ -1165,6 +1174,20 @@
     const qList = $('queue-list');
     if (!qList) return;
     let sw = null;
+
+    const decorateSwipeHint = () => {
+      try { if (localStorage.getItem('pv_qswipe_seen') === '1') return; } catch { /* ignore */ }
+      if (!mqShell.matches) return;
+      if (qList.querySelector('.pv-swipe-hint')) return;
+      const first = qList.querySelector('.queue-card.st-queued, .queue-card.st-printing');
+      if (!first) return;
+      const hint = document.createElement('div');
+      hint.className = 'pv-swipe-hint';
+      hint.textContent = 'Scorri verso destra per avanzare stato →';
+      first.appendChild(hint);
+    };
+    new MutationObserver(decorateSwipeHint).observe(qList, { childList: true, subtree: true });
+    decorateSwipeHint();
 
     qList.addEventListener('touchstart', (e) => {
       if (!mqShell.matches || e.touches.length !== 1) return;
@@ -1197,24 +1220,27 @@
         if (dx > 12 && dx > Math.abs(dy) * 1.35) {
           sw.locked = true;
           sw.card.classList.add('pv-qswipe-active');
+          // Anchored inside viewport left gap so it is NEVER clipped by overflow-x: clip
+          const rect = sw.card.getBoundingClientRect();
           const pill = document.createElement('div');
-          pill.className = 'pv-qswipe-pill ' + (sw.isQueued ? 'to-printing' : 'to-ready');
+          pill.className = 'pv-qswipe-indicator ' + (sw.isQueued ? 'to-printing' : 'to-ready');
           pill.textContent = sw.isQueued ? '▶ Avvia Stampa' : '✓ Segna Pronto';
-          sw.card.style.position = 'relative';
-          sw.card.appendChild(pill);
+          pill.style.left = Math.max(12, Math.round(rect.left + 4)) + 'px';
+          pill.style.top = Math.round(rect.top + rect.height / 2) + 'px';
+          document.body.appendChild(pill);
           sw.pill = pill;
         } else {
           return;
         }
       }
       e.preventDefault();
-      sw.dx = Math.max(0, Math.min(138, dx));
+      sw.dx = Math.max(0, Math.min(156, dx));
       sw.card.style.transform = `translateX(${sw.dx}px)`;
       const armed = sw.dx >= 84;
       if (armed && !sw.armed) buzz(14);
       sw.armed = armed;
       if (sw.pill) {
-        sw.pill.style.opacity = String(Math.min(1, sw.dx / 55));
+        sw.pill.style.opacity = String(Math.min(1, sw.dx / 46));
         sw.pill.classList.toggle('pv-armed', armed);
       }
     }, { passive: false });
@@ -1227,8 +1253,10 @@
       card.classList.remove('pv-qswipe-active');
       card.classList.add('pv-qswipe-snap');
       if (armed) {
+        try { localStorage.setItem('pv_qswipe_seen', '1'); } catch { /* ignore */ }
+        qList.querySelectorAll('.pv-swipe-hint').forEach((h) => h.remove());
         buzz([12, 30, 18]);
-        card.style.transform = 'translateX(110px)';
+        card.style.transform = 'translateX(148px)';
         setTimeout(() => {
           card.style.transform = '';
           card.classList.remove('pv-qswipe-snap');
@@ -1353,6 +1381,11 @@
       }
     }
 
+    // Sync badge whenever app.js clears filters programmatically (e.g. clicking × on filter chips or KPI cards)
+    ['active-filters-bar', 'fil-active-filters-bar', 'queue-active-filters-bar'].forEach((barId) => {
+      const barEl = $(barId);
+      if (barEl) new MutationObserver(updateAllFilterBadges).observe(barEl, { childList: true, attributes: true, attributeFilter: ['class'] });
+    });
     if (mqPhone.addEventListener) {
       mqPhone.addEventListener('change', () => { if (!mqPhone.matches && activeFilterSlot) closeFiltersSheet(); });
     }

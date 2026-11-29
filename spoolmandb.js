@@ -184,7 +184,18 @@ const SpoolmanDB = (() => {
       // 3) Fetch full live SpoolmanDB JSON when online
       if (navigator.onLine) {
         try {
-          const res = await fetch(REMOTE_URL, { cache: 'no-cache' });
+          let res;
+          if (typeof AbortController !== 'undefined') {
+            const ctrl = new AbortController();
+            const tm = setTimeout(() => ctrl.abort(), 20000);
+            try {
+              res = await fetch(REMOTE_URL, { cache: 'no-cache', signal: ctrl.signal });
+            } finally {
+              clearTimeout(tm);
+            }
+          } else {
+            res = await fetch(REMOTE_URL, { cache: 'no-cache' });
+          }
           if (res.ok) {
             const raw = await res.json();
             if (Array.isArray(raw) && raw.length > 50) {

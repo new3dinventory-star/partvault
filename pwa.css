@@ -985,3 +985,170 @@ html.is-pwa-root { overscroll-behavior-y: none; }
     display: none !important;
   }
 }
+
+
+/* ==========================================================================
+   v4.3.8-app — Rifinitura Grafica Finale (9.5/10):
+   Primo schermo compatto, Card mobile bilanciate, Fix Vista Cliente & Tema Chiaro,
+   Raggi coerenti con "Piano di Stampa", Swipe Indicator mai tagliato
+   ========================================================================== */
+
+/* Unclipped Queue Swipe Indicator (anchored behind sliding card in viewport) */
+.pv-qswipe-indicator {
+  position: fixed;
+  z-index: 4;
+  transform: translateY(-50%) scale(0.92);
+  padding: 9px 14px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transition: transform 0.14s var(--ease), background-color 0.14s, color 0.14s;
+  box-shadow: 0 6px 18px -6px rgba(0, 0, 0, 0.35);
+}
+.pv-qswipe-indicator.to-printing {
+  background: var(--primary-soft);
+  color: var(--primary);
+  border: 1px solid var(--primary);
+}
+.pv-qswipe-indicator.to-ready {
+  background: var(--success-soft);
+  color: var(--success);
+  border: 1px solid var(--success);
+}
+.pv-qswipe-indicator.pv-armed { transform: translateY(-50%) scale(1.04); }
+.pv-qswipe-indicator.to-printing.pv-armed {
+  background: var(--primary);
+  color: var(--on-primary);
+}
+.pv-qswipe-indicator.to-ready.pv-armed {
+  background: var(--success);
+  color: #052e16;
+}
+/* WCAG AA fix (5.00:1) on Light Theme green (#17803F) */
+[data-theme="light"] .pv-qswipe-indicator.to-ready.pv-armed,
+[data-theme="light"] .pv-qswipe-pill.to-ready.pv-armed {
+  color: #ffffff;
+}
+.queue-card.pv-qswipe-active {
+  position: relative;
+  z-index: 6;
+}
+
+/* Subtle first-time swipe hint on Queue card */
+.pv-swipe-hint {
+  grid-column: 1 / -1;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--primary);
+  opacity: 0.85;
+  padding-top: 2px;
+  letter-spacing: 0.01em;
+}
+
+/* Share button subtle loading state */
+.btn.pv-btn-loading {
+  opacity: 0.65;
+  pointer-events: none;
+}
+
+/* Harmonized industrial corner radii across tablet & phone (coherent with Piano di Stampa) */
+@media (max-width: 1180px) {
+  :root { --pv-radius-card: 12px; }
+  body.is-pwa .metric-card { border-radius: 12px !important; }
+  body.is-pwa .btn { border-radius: 10px; }
+  body.is-pwa .form-control,
+  body.is-pwa .select-pill,
+  body.is-pwa select,
+  body.is-pwa textarea { border-radius: 10px; }
+  body.is-pwa .modal { border-radius: 18px; }
+  body.is-pwa .lock-card { border-radius: 18px; }
+  body.is-pwa #pv-fab { border-radius: 14px; }
+  body.is-pwa .toast { border-radius: 12px; }
+}
+
+@media (max-width: 760px) {
+  /* 1) Compact mobile first screen (~95px reclaimed above Card #1!) */
+  body.is-pwa #pv-hero { padding: 12px 16px 4px; }
+  body.is-pwa #pv-hero h1 { font-size: 26px; }
+  body.is-pwa #pv-hero .pv-hero-sub { margin-top: 3px; font-size: 12px; }
+  body.is-pwa .command-bar { padding: 6px 14px 8px; }
+  body.is-pwa .search-wrap input { height: 42px; }
+  body.is-pwa .pwa-scan-btn { width: 42px; height: 42px; }
+  body.is-pwa .metrics-row,
+  body.is-pwa.density-compact .metrics-row {
+    grid-auto-columns: minmax(112px, 1fr);
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+  body.is-pwa .metric-card {
+    min-height: 58px;
+    padding: 8px 11px;
+    gap: 4px;
+  }
+  body.is-pwa .metric-body { gap: 3px; }
+  body.is-pwa .metric-top { font-size: 11px; }
+  body.is-pwa .metric-val,
+  body.is-pwa.density-compact .metric-val { font-size: 21px; }
+  body.is-pwa .toolbar { gap: 8px; margin-bottom: 10px; }
+
+  /* Hide desktop-only controls on phone (Table view 720px & Select-All) */
+  body.is-pwa #btn-select-all-visible,
+  body.is-pwa #view-catalog .toolbar-controls > .segmented {
+    display: none !important;
+  }
+
+  /* 2) Rebalanced .part-card on phones: 102px photo + clean integrated quote-check */
+  body.is-pwa .part-card,
+  body.is-pwa.density-compact .part-card {
+    grid-template-columns: 102px minmax(0, 1fr);
+  }
+  body.is-pwa .card-overlay-top,
+  body.is-pwa.density-compact .card-overlay-top {
+    width: 88px;
+    left: 7px;
+    top: 7px;
+    gap: 4px;
+  }
+  body.is-pwa .card-bottom-pills,
+  body.is-pwa.density-compact .card-bottom-pills {
+    width: 88px;
+    left: 7px;
+    bottom: 7px;
+  }
+  body.is-pwa .card-overlay-top .quote-check {
+    position: static;
+    top: auto;
+    bottom: auto;
+    right: auto;
+    left: auto;
+    width: 24px;
+    height: 24px;
+    border-radius: 6px;
+  }
+  body.is-pwa .card-body,
+  body.is-pwa.density-compact .card-body {
+    padding: 10px 12px 10px;
+    gap: 6px;
+  }
+  body.is-pwa .card-title,
+  body.is-pwa.density-compact .card-title { font-size: 15.5px; }
+
+  /* 3) CRITICAL FIX: In Vista Cliente (Showroom), keep Dettagli button visible & full-width! */
+  body.is-pwa.client-mode .part-card .card-actions [data-action="client-view"] {
+    display: inline-flex !important;
+    width: 100%;
+    justify-content: center;
+  }
+
+  /* 4) Harmonized mobile modal bottom-sheet corners */
+  body.is-pwa .modal,
+  body.is-pwa .modal.modal-sm {
+    border-radius: 18px 18px 0 0;
+  }
+  body.is-pwa .pv-sheet {
+    border-radius: 18px 18px 0 0;
+  }
+}

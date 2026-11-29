@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <title>PartVault Studio v4.3.7</title>
+  <title>PartVault Studio v4.3.8</title>
   <meta name="theme-color" content="#15191E">
   <meta name="description" content="PartVault Studio: catalogo ricambi, bobine e coda di stampa dell'officina 3D, sincronizzati con Google Drive.">
   <link rel="manifest" href="manifest.webmanifest">
@@ -47,7 +47,7 @@
         <div class="sidebar-brand-text" style="min-width:0; flex:1;">
           <div class="brand-name" id="brand-name-display">PartVault Studio</div>
           <div class="brand-meta">
-            <span class="ver-pill">v4.3.7</span>
+            <span class="ver-pill">v4.3.8</span>
             <span id="sidebar-operator-label" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">Operatore</span>
           </div>
         </div>
@@ -160,7 +160,7 @@
       <!-- Showroom Banner -->
       <div id="client-banner" class="client-banner hidden">
         <div class="client-banner-left">
-          <svg class="ico" style="color:#e88d5a;" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+          <svg class="ico" style="color:var(--copper);" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
           <div><strong>MODALITÀ PRESENTAZIONE CLIENTE</strong> — Costi di produzione, tempi macchina, giacenze, link CAD/3MF, revisioni e note interne sono oscurati.</div>
         </div>
         <button type="button" id="btn-exit-showroom" class="btn btn-sm" style="background:rgba(255,255,255,0.14); border-color:rgba(255,255,255,0.28); color:#fff;">Esci con PIN</button>
@@ -550,9 +550,9 @@
           <div class="storage-bar-head">
             <strong>Ripartizione spazio per categoria file nei progetti</strong>
             <div class="storage-legend">
-              <span><span class="legend-dot" style="background:#3b82f6;"></span>Foto/: <strong id="leg-photo-size">0 B</strong></span>
-              <span><span class="legend-dot" style="background:#e88d5a;"></span>File/: <strong id="leg-file-size">0 B</strong></span>
-              <span><span class="legend-dot" style="background:#34d399;"></span>Asset/ (Doc Extra): <strong id="leg-asset-size">0 B</strong></span>
+              <span><span class="legend-dot" style="background:var(--primary);"></span>Foto/: <strong id="leg-photo-size">0 B</strong></span>
+              <span><span class="legend-dot" style="background:var(--copper);"></span>File/: <strong id="leg-file-size">0 B</strong></span>
+              <span><span class="legend-dot" style="background:var(--violet);"></span>Asset/ (Doc Extra): <strong id="leg-asset-size">0 B</strong></span>
               <span>File Sync Drive: <strong id="leg-synced-ratio">0 / 0</strong></span>
             </div>
           </div>
@@ -719,7 +719,7 @@
 
             <div id="sync-panel-bridge">
               <div class="info-banner success">
-                <strong>Zero Google Cloud Console e Zero Drive Desktop:</strong> 1) Clicca <em>Copia Script v4.3.7 (.gs)</em> &rarr; 2) Incollalo su <strong>script.google.com</strong> (imposta <code>SECRET_KEY</code>) &rarr; 3) <em>Deployment &rarr; App Web</em> &rarr; 4) Incolla URL e chiave qui sotto.
+                <strong>Zero Google Cloud Console e Zero Drive Desktop:</strong> 1) Clicca <em>Copia Script v4.3.8 (.gs)</em> &rarr; 2) Incollalo su <strong>script.google.com</strong> (imposta <code>SECRET_KEY</code>) &rarr; 3) <em>Deployment &rarr; App Web</em> &rarr; 4) Incolla URL e chiave qui sotto.
               </div>
               <div class="form-grid">
                 <div class="form-group">
@@ -732,7 +732,7 @@
                 </div>
               </div>
               <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:11px;">
-                <button type="button" id="btn-copy-apps-script" class="btn btn-sm">Copia Script v4.3.7 (.gs)</button>
+                <button type="button" id="btn-copy-apps-script" class="btn btn-sm">Copia Script v4.3.8 (.gs)</button>
                 <button type="button" id="btn-save-sync-config" class="btn btn-sm">Salva Configurazione</button>
                 <button type="button" id="btn-test-bridge" class="btn btn-sm">Testa Connessione</button>
                 <button type="button" id="btn-run-bridge-sync" class="btn btn-sm btn-primary">Sincronizza Ora</button>
@@ -977,7 +977,7 @@
   <div id="editor-modal" class="drawer-backdrop hidden" role="dialog" aria-modal="true">
     <div class="drawer-sheet" id="editor-drawer-sheet">
       <div id="editor-global-drop" class="editor-global-drop-overlay hidden">
-        <svg class="ico" style="width:38px; height:38px; color:#e88d5a;" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+        <svg class="ico" style="width:38px; height:38px; color:var(--primary);" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
         <strong>Rilascia qui per allegare automaticamente</strong>
         <span>Immagini, file .3mf/.stl/.f3d/.step e PDF vengono smistati nei tab corretti e salvati nella cartella Progetto su Drive</span>
       </div>
@@ -1988,8 +1988,9 @@
           <span>Salva questo formato come predefinito per le prossime stampe</span>
         </label>
       </div>
-      <div class="modal-footer" style="justify-content:flex-end;">
+      <div class="modal-footer" style="justify-content:flex-end; gap:8px;">
         <button type="button" class="btn btn-sm" data-close-modal="label-print-modal">Annulla</button>
+        <button type="button" id="btn-lp-save-png" class="btn btn-sm" title="Salva o condividi l'etichetta PNG a 300 DPI per app stampanti termiche (Niimbot, Brother, Phomemo)">Salva PNG</button>
         <button type="button" id="btn-lp-print-now" class="btn btn-sm btn-primary">Stampa Ora</button>
       </div>
     </div>

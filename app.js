@@ -2021,6 +2021,123 @@
       : `Formato ${spec.name}: seleziona la stampante termica, imposta Carta ${spec.w}×${spec.h} mm, Margini: Nessuno, Scala: 100%.`;
   }
 
+  async function savePendingLabelAsPng() {
+    const req = state.pendingLabelPrint;
+    if (!req || !req.items || req.items.length === 0) return;
+    const fmtKey = req.format && req.format !== 'a4' ? req.format : '50x30';
+    const spec = THERMAL_FORMATS[fmtKey] || THERMAL_FORMATS['50x30'];
+    const company = state.settings.companyName || 'PartVault Studio';
+    const sample = req.kind === 'filament'
+      ? mapFilamentToLabelItem(req.items[0], company)
+      : mapPartToLabelItem(req.items[0], company);
+
+    const scale = 12; // ~300 DPI (50x30mm -> 600x360px)
+    const W = Math.round(spec.w * scale);
+    const H = Math.round(spec.h * scale);
+    const pad = Math.round(2.4 * scale);
+
+    const canvas = document.createElement('canvas');
+    canvas.width = W;
+    canvas.height = H;
+    const ctx = canvas.getContext('2d');
+
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, W, H);
+
+    // Draw crisp QR matrix on the left
+    const mat = QRCodeGen.encodeMatrix(sample.qrValue);
+    const qrBox = H - pad * 2;
+    const quiet = 2;
+    const full = mat.length + quiet * 2;
+    const modPx = Math.max(1, Math.floor(qrBox / full));
+    const qrReal = modPx * full;
+    const qrX = pad;
+    const qrY = Math.round((H - qrReal) / 2);
+
+    ctx.fillStyle = '#000000';
+    for (let r = 0; r < mat.length; r++) {
+      for (let c = 0; c < mat.length; c++) {
+        if (mat[r][c] === 2) {
+          ctx.fillRect(qrX + (c + quiet) * modPx, qrY + (r + quiet) * modPx, modPx, modPx);
+        }
+      }
+    }
+
+    // Draw text column on the right
+    const tx = qrX + qrReal + Math.round(2.6 * scale);
+    const maxW = Math.max(80, W - tx - pad);
+    const drawClipped = (text, x, y, maxWidth, font, color = '#000000') => {
+      ctx.font = font;
+      ctx.fillStyle = color;
+      let str = String(text || '');
+      while (str.length > 1 && ctx.measureText(str).width > maxWidth) {
+        str = str.slice(0, -1);
+      }
+      if (str !== String(text || '') && str.length > 2) str = str.slice(0, -1) + '…';
+      ctx.fillText(str, x, y);
+    };
+
+    const drawWrapped = (text, x, y, maxWidth, lineH, maxLines, font, color = '#111111') => {
+      ctx.font = font;
+      ctx.fillStyle = color;
+      const words = String(text || '').split(/\s+/).filter(Boolean);
+      const lines = [];
+      let cur = '';
+      for (const w of words) {
+        const test = cur ? cur + ' ' + w : w;
+        if (ctx.measureText(test).width <= maxWidth) {
+          cur = test;
+        } else {
+          if (cur) lines.push(cur);
+          cur = w;
+          if (lines.length >= maxLines - 1) break;
+        }
+      }
+      if (cur && lines.length < maxLines) lines.push(cur);
+      lines.forEach((ln, idx) => drawClipped(ln, x, y + idx * lineH, maxWidth, font, color));
+      return lines.length;
+    };
+
+    ctx.textBaseline = 'top';
+    let curY = pad + 2;
+    drawClipped(sample.topLine, tx, curY, maxW, '700 22px system-ui, -apple-system, sans-serif', '#444444');
+    curY += 32;
+    drawClipped(sample.codeLine, tx, curY, maxW, '800 38px ui-monospace, Menlo, Consolas, monospace', '#000000');
+    curY += 48;
+    const nameLines = drawWrapped(sample.nameLine, tx, curY, maxW, 30, 2, '700 26px system-ui, -apple-system, sans-serif', '#000000');
+    curY += nameLines * 30 + 12;
+    drawWrapped(sample.metaLine, tx, curY, maxW, 24, 3, '500 20px system-ui, -apple-system, sans-serif', '#333333');
+
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+    if (!blob) {
+      showToast('Impossibile generare l\'immagine PNG dell\'etichetta.', 'error');
+      return;
+    }
+
+    const safeCode = String(sample.codeLine || 'etichetta').replace(/[^a-zA-Z0-9_-]/g, '_');
+    const fileName = `PartVault_${safeCode}_${fmtKey}.png`;
+
+    // On mobile PWA, prefer native share sheet so the user can send straight to Niimbot / Brother / Phomemo app
+    if (!Platform.isExtension && navigator.share) {
+      try {
+        const pngFile = new File([blob], fileName, { type: 'image/png' });
+        if (navigator.canShare && navigator.canShare({ files: [pngFile] })) {
+          await navigator.share({ title: `Etichetta ${sample.codeLine}`, files: [pngFile] });
+          return;
+        }
+      } catch (err) {
+        if (err && err.name === 'AbortError') return;
+      }
+    }
+
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = fileName;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2500);
+    showToast(`Etichetta PNG (${W}×${H} px) salvata!`, 'success');
+  }
+
   function openLabelPrintModal(kind, items) {
     if (!items || items.length === 0) {
       showToast(kind === 'filament' ? 'Nessun filamento da stampare.' : 'Nessuna scheda selezionata per le etichette QR.', 'info');
@@ -3360,14 +3477,23 @@
     }
   }
 
-  async function updateJobStatus(jobId, newStatus) {
+  async function updateJobStatus(jobId, newStatus, opts = {}) {
     const job = state.printQueue.find((j) => j.id === jobId);
     if (!job) return;
+    const prevStatus = job.status;
+    if (prevStatus === newStatus) return;
     job.status = newStatus;
     job.updatedAt = new Date().toISOString();
     await savePrintQueueToStorage(true);
     renderQueueView();
-    showToast(`Ordine ${job.partId} → ${newStatus}.`, 'success');
+    if (opts && opts.skipUndo) {
+      showToast(`Ordine ${job.partId} ripristinato su ${newStatus}.`, 'info');
+    } else {
+      showToast(`Ordine ${job.partId} → ${newStatus}.`, 'success', {
+        label: 'Annulla',
+        onClick: () => updateJobStatus(jobId, prevStatus, { skipUndo: true })
+      });
+    }
   }
 
   async function completeJobOrder(jobId, incrementStock) {
@@ -8163,7 +8289,7 @@
     }
     const payload = {
       app: 'PartVault',
-      version: '4.3.6',
+      version: '4.3.8',
       exportedAt: new Date().toISOString(),
       taxonomy: state.taxonomy,
       filaments: state.filaments,
@@ -8205,6 +8331,11 @@
         await Platform.setStorage('printers_v1', state.printers);
         state.printQueue = Array.isArray(data.printQueue) ? data.printQueue : [];
         await Platform.setStorage('printQueue_v1', state.printQueue);
+        state.settings.lastRemoteModifiedTime = '';
+        state.settings.sheetsSpreadsheetId = '';
+        state.settings.sheetsLastSyncAt = null;
+        state.settings.hasPendingSync = true;
+        await saveSettings();
       } else {
         if (data.taxonomy) {
           state.taxonomy = DriveSync.mergeTaxonomies(state.taxonomy, data.taxonomy);
@@ -9117,6 +9248,7 @@
       updateLabelPrintModalPreview();
     });
     $('btn-lp-print-now').addEventListener('click', executePendingLabelPrint);
+    $('btn-lp-save-png').addEventListener('click', savePendingLabelAsPng);
     $('label-print-modal').addEventListener('click', (e) => {
       if (e.target === $('label-print-modal')) closeModal('label-print-modal');
     });
@@ -9424,7 +9556,7 @@
 
     $('btn-copy-apps-script').addEventListener('click', async () => {
       await navigator.clipboard.writeText(DriveSync.APPS_SCRIPT_TEMPLATE);
-      showToast('Script v4.3.6 copiato! Incollalo su script.google.com.', 'success');
+      showToast('Script v4.3.8 copiato! Incollalo su script.google.com.', 'success');
     });
 
     const onAutoSyncSettingChange = async () => {
@@ -9835,6 +9967,7 @@
     } else if (state.settings.autoSyncEnabled !== false && DriveSync.isConfigured(state.settings)) {
       runDriveSyncFlow({ silent: true, checkMetaFirst: false });
     }
+    document.body.dataset.pvAppReady = '1';
   }
 
   document.addEventListener('DOMContentLoaded', init);

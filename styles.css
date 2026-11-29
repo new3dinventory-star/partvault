@@ -4468,3 +4468,23 @@ body.density-compact .card-overlay-top .id-pill { font-size: 10px; padding: 2px 
 @media (hover: none), (max-width: 760px) {
   .editor-camera-bar { display: flex; }
 }
+
+/* v4.3.8 — Smooth fade-in for decoded cover & preview photos */
+@keyframes pvImgFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.card-media img[src],
+.queue-thumb[src],
+.bundle-cover[src],
+.client-main-photo[src] {
+  animation: pvImgFadeIn 0.2s ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .card-media img[src],
+  .queue-thumb[src],
+  .bundle-cover[src],
+  .client-main-photo[src] {
+    animation: none;
+  }
+}
