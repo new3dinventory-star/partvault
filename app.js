@@ -487,13 +487,118 @@
     if (triggerSync) await markPendingSync();
   }
 
-  // ---------- Multi-Printer Profiles Storage & Helpers ----------
+  // ---------- Multi-Printer Profiles, Build Plate Presets & Fit Check Engine ----------
+  const PRINTER_BED_PRESETS = [
+    { key: '256x256x256', x: 256, y: 256, z: 256, label: '256 × 256 × 256 mm (Bambu X1C / P1S / A1)' },
+    { key: '180x180x180', x: 180, y: 180, z: 180, label: '180 × 180 × 180 mm (Bambu A1 mini / Prusa MINI)' },
+    { key: '250x210x220', x: 250, y: 210, z: 220, label: '250 × 210 × 220 mm (Prusa MK4 / MK3S+)' },
+    { key: '220x220x250', x: 220, y: 220, z: 250, label: '220 × 220 × 250 mm (Ender 3 / Creality K1)' },
+    { key: '300x300x300', x: 300, y: 300, z: 300, label: '300 × 300 × 300 mm (K1 Max / Voron 300)' },
+    { key: '350x350x350', x: 350, y: 350, z: 350, label: '350 × 350 × 350 mm (Voron 350 / Grande formato)' }
+  ];
+
+  function inferPrinterBedFromName(name) {
+    const n = String(name || '').toLowerCase();
+    if (/a1\s*mini|prusa\s*mini|\bmini\b/.test(n)) return { bedX: 180, bedY: 180, bedZ: 180 };
+    if (/mk4|mk3|prusa/.test(n) && !/xl/.test(n)) return { bedX: 250, bedY: 210, bedZ: 220 };
+    if (/prusa\s*xl|360/.test(n)) return { bedX: 360, bedY: 360, bedZ: 360 };
+    if (/h2d|350|voron.*350/.test(n)) return { bedX: 350, bedY: 350, bedZ: 350 };
+    if (/k1\s*max|300|cr-10|sidewinder/.test(n)) return { bedX: 300, bedY: 300, bedZ: 300 };
+    if (/ender|k1\b|kobra|220/.test(n)) return { bedX: 220, bedY: 220, bedZ: 250 };
+    return { bedX: 256, bedY: 256, bedZ: 256 };
+  }
+
+  function normalizePrinterBed(pr) {
+    if (!pr) return { x: 256, y: 256, z: 256 };
+    const inf = inferPrinterBedFromName(pr.name);
+    const x = Math.max(50, Math.round(Number(pr.bedX) || inf.bedX));
+    const y = Math.max(50, Math.round(Number(pr.bedY) || inf.bedY));
+    const z = Math.max(50, Math.round(Number(pr.bedZ) || inf.bedZ));
+    return { x, y, z };
+  }
+
+  function formatPrinterBed(pr, compact = false) {
+    const b = normalizePrinterBed(pr);
+    return compact ? `${b.x}×${b.y}×${b.z} mm` : `${b.x} × ${b.y} × ${b.z} mm`;
+  }
+
+  function findBedPresetKey(x, y, z) {
+    const hit = PRINTER_BED_PRESETS.find((p) => p.x === Number(x) && p.y === Number(y) && p.z === Number(z));
+    return hit ? hit.key : 'custom';
+  }
+
+  function parseDimensionsString(raw) {
+    const s = String(raw || '').trim();
+    if (!s) return null;
+    const nums = (s.match(/\d+(?:[.,]\d+)?/g) || [])
+      .map((n) => parseFloat(n.replace(',', '.')))
+      .filter((n) => Number.isFinite(n) && n > 0);
+    if (nums.length >= 3) {
+      return { x: nums[0], y: nums[1], z: nums[2] };
+    }
+    if (nums.length === 2 && /[øØ]|diam/i.test(s)) {
+      return { x: nums[0], y: nums[0], z: nums[1] };
+    }
+    if (nums.length === 2) {
+      return { x: nums[0], y: nums[1], z: 0 };
+    }
+    return null;
+  }
+
+  function checkPartFitsPrinter(dims, pr) {
+    if (!dims || !pr) return null;
+    const b = normalizePrinterBed(pr);
+    const fitNormal = dims.x <= b.x + 0.25 && dims.y <= b.y + 0.25;
+    const fitRot = dims.y <= b.x + 0.25 && dims.x <= b.y + 0.25;
+    const fitXY = fitNormal || fitRot;
+    const fitZ = !dims.z || dims.z <= b.z + 0.25;
+    return { fits: fitXY && fitZ, fitXY, fitZ, rotated: !fitNormal && fitRot, bed: b };
+  }
+
+  function renderBedFitBadge(el, dims, printerId) {
+    if (!el) return;
+    const pr = findPrinterById(printerId);
+    if (!pr) {
+      el.classList.add('hidden');
+      el.textContent = '';
+      return;
+    }
+    const bedTxt = formatPrinterBed(pr, true);
+    if (!dims) {
+      el.className = 'bed-fit-badge is-info';
+      el.textContent = `Piatto ${pr.name}: ${bedTxt}`;
+      el.classList.remove('hidden');
+      return;
+    }
+    const chk = checkPartFitsPrinter(dims, pr);
+    const partTxt = dims.z > 0 ? `${dims.x}×${dims.y}×${dims.z} mm` : `${dims.x}×${dims.y} mm`;
+    if (chk.fits) {
+      el.className = 'bed-fit-badge is-ok';
+      el.textContent = chk.rotated
+        ? `✓ Entra sul piatto ${pr.name} (${bedTxt}, ruotato 90°)`
+        : `✓ Entra sul piatto ${pr.name} (${bedTxt})`;
+    } else {
+      const alts = getActivePrinters()
+        .filter((other) => other.id !== pr.id)
+        .filter((other) => {
+          const r = checkPartFitsPrinter(dims, other);
+          return r && r.fits;
+        })
+        .map((other) => `${other.name} (${formatPrinterBed(other, true)})`);
+      const reason = !chk.fitZ && chk.fitXY ? 'supera altezza Z' : !chk.fitZ ? 'fuori X/Y e Z' : 'fuori area X/Y';
+      const altHint = alts.length > 0 ? ` · Compatibile con: ${alts.slice(0, 2).join(', ')}` : '';
+      el.className = 'bed-fit-badge is-err';
+      el.textContent = `⚠ Fuori piatto ${pr.name} (${bedTxt} · pezzo ${partTxt}, ${reason})${altHint}`;
+    }
+    el.classList.remove('hidden');
+  }
+
   function createDefaultPrinters() {
     const now = new Date().toISOString();
     return [
-      { id: 'prn_bambu_x1c', name: 'Bambu Lab X1C', watts: 160, wearCost: 1.20, totalPrintMinutes: 0, maintenanceIntervalHours: 300, lastMaintenanceMinutes: 0, isDefault: true, deleted: false, updatedAt: now },
-      { id: 'prn_bambu_a1m', name: 'Bambu Lab A1 mini', watts: 110, wearCost: 0.90, totalPrintMinutes: 0, maintenanceIntervalHours: 250, lastMaintenanceMinutes: 0, isDefault: false, deleted: false, updatedAt: now },
-      { id: 'prn_prusa_mk4', name: 'Prusa MK4', watts: 130, wearCost: 1.10, totalPrintMinutes: 0, maintenanceIntervalHours: 300, lastMaintenanceMinutes: 0, isDefault: false, deleted: false, updatedAt: now }
+      { id: 'prn_bambu_x1c', name: 'Bambu Lab X1C', watts: 160, wearCost: 1.20, bedX: 256, bedY: 256, bedZ: 256, totalPrintMinutes: 0, maintenanceIntervalHours: 300, lastMaintenanceMinutes: 0, isDefault: true, deleted: false, updatedAt: now },
+      { id: 'prn_bambu_a1m', name: 'Bambu Lab A1 mini', watts: 110, wearCost: 0.90, bedX: 180, bedY: 180, bedZ: 180, totalPrintMinutes: 0, maintenanceIntervalHours: 250, lastMaintenanceMinutes: 0, isDefault: false, deleted: false, updatedAt: now },
+      { id: 'prn_prusa_mk4', name: 'Prusa MK4', watts: 130, wearCost: 1.10, bedX: 250, bedY: 210, bedZ: 220, totalPrintMinutes: 0, maintenanceIntervalHours: 300, lastMaintenanceMinutes: 0, isDefault: false, deleted: false, updatedAt: now }
     ];
   }
 
@@ -554,6 +659,12 @@
         if (pr.totalPrintMinutes === undefined) pr.totalPrintMinutes = 0;
         if (pr.lastMaintenanceMinutes === undefined) pr.lastMaintenanceMinutes = 0;
         if (pr.maintenanceIntervalHours === undefined) pr.maintenanceIntervalHours = 300;
+        if (!pr.bedX || !pr.bedY || !pr.bedZ) {
+          const infBed = inferPrinterBedFromName(pr.name);
+          pr.bedX = pr.bedX || infBed.bedX;
+          pr.bedY = pr.bedY || infBed.bedY;
+          pr.bedZ = pr.bedZ || infBed.bedZ;
+        }
       }
       state.printers = saved;
     } else {
@@ -582,7 +693,7 @@
       for (const pr of active) {
         const opt = document.createElement('option');
         opt.value = pr.id;
-        opt.textContent = `${pr.name} (${pr.watts}W · Usura ${formatMoney(pr.wearCost)})${pr.isDefault ? ' [Predefinita]' : ''}`;
+        opt.textContent = `${pr.name} (${formatPrinterBed(pr, true)} · ${pr.watts}W · Usura ${formatMoney(pr.wearCost)})${pr.isDefault ? ' [Predefinita]' : ''}`;
         edSel.appendChild(opt);
       }
       edSel.value = active.some((p) => p.id === prev) ? prev : '';
@@ -596,10 +707,39 @@
       for (const pr of active) {
         const opt = document.createElement('option');
         opt.value = pr.id;
-        opt.textContent = `${pr.name} (${pr.watts}W)`;
+        opt.textContent = `${pr.name} (${formatPrinterBed(pr, true)} · ${pr.watts}W)`;
         jqSel.appendChild(opt);
       }
       jqSel.value = active.some((p) => p.id === prevQ) ? prevQ : '';
+    }
+
+    // 2B. Viewer 3D Build Plate Select
+    const v3dPlateSel = $('v3d-printer-plate');
+    if (v3dPlateSel) {
+      const prevP = v3dPlateSel.value;
+      v3dPlateSel.innerHTML = '<option value="">Griglia libera (Auto)</option>';
+      if (active.length > 0) {
+        const grpPrn = document.createElement('optgroup');
+        grpPrn.label = 'Le tue stampanti';
+        for (const pr of active) {
+          const opt = document.createElement('option');
+          opt.value = 'prn:' + pr.id;
+          opt.textContent = `${pr.name} (${formatPrinterBed(pr, true)})`;
+          grpPrn.appendChild(opt);
+        }
+        v3dPlateSel.appendChild(grpPrn);
+      }
+      const grpStd = document.createElement('optgroup');
+      grpStd.label = 'Piatti standard';
+      for (const preset of PRINTER_BED_PRESETS) {
+        const opt = document.createElement('option');
+        opt.value = 'preset:' + preset.key;
+        opt.textContent = preset.label;
+        grpStd.appendChild(opt);
+      }
+      v3dPlateSel.appendChild(grpStd);
+      const hasPrev = Array.from(v3dPlateSel.options).some((o) => o.value === prevP);
+      v3dPlateSel.value = hasPrev ? prevP : '';
     }
 
     // 3. Job Queue View Printer Filter
@@ -652,7 +792,12 @@
       spWear.className = 'micro-tag time';
       spWear.textContent = `Usura ${formatMoney(pr.wearCost)}/stampa`;
 
-      info.append(nm, spW, spWear);
+      const bed = normalizePrinterBed(pr);
+      const spBed = document.createElement('span');
+      spBed.className = 'micro-tag bed-tag';
+      spBed.textContent = `Piatto ${bed.x}×${bed.y}×${bed.z} mm`;
+
+      info.append(nm, spBed, spW, spWear);
       if (pr.isDefault) {
         const defTag = document.createElement('span');
         defTag.className = 'micro-tag sync-ok';
@@ -726,7 +871,74 @@
       editHrs.append(inpHrs, hUnit2);
 
       mRow.append(editInt, editHrs);
-      col.append(info, mRow);
+
+      // Build plate inline editor row (Preset + X × Y × Z mm)
+      const bedRow = document.createElement('div');
+      bedRow.className = 'printer-bed-inline-row';
+
+      const bedLbl = document.createElement('span');
+      bedLbl.className = 'printer-bed-inline-lbl';
+      bedLbl.textContent = 'Piatto:';
+
+      const bedPresSel = document.createElement('select');
+      bedPresSel.className = 'form-control printer-bed-preset-sel';
+      bedPresSel.setAttribute('aria-label', `Preset piatto ${pr.name}`);
+      for (const ps of PRINTER_BED_PRESETS) {
+        const op = document.createElement('option');
+        op.value = ps.key;
+        op.textContent = `${ps.x}×${ps.y}×${ps.z}`;
+        bedPresSel.appendChild(op);
+      }
+      const opCust = document.createElement('option');
+      opCust.value = 'custom';
+      opCust.textContent = 'Custom';
+      bedPresSel.appendChild(opCust);
+      bedPresSel.value = findBedPresetKey(bed.x, bed.y, bed.z);
+
+      const makeDimInput = (axis, val) => {
+        const wrap = document.createElement('label');
+        wrap.className = 'printer-inline-edit printer-bed-dim';
+        wrap.textContent = axis;
+        const inp = document.createElement('input');
+        inp.type = 'number';
+        inp.min = '50';
+        inp.max = '1500';
+        inp.step = '1';
+        inp.className = 'form-control';
+        inp.value = String(val);
+        inp.setAttribute('aria-label', `${axis} piatto ${pr.name} in mm`);
+        wrap.appendChild(inp);
+        return { wrap, inp };
+      };
+
+      const dX = makeDimInput('X', bed.x);
+      const dY = makeDimInput('Y', bed.y);
+      const dZ = makeDimInput('Z', bed.z);
+      const mmUnit = document.createElement('span');
+      mmUnit.className = 'printer-bed-unit';
+      mmUnit.textContent = 'mm';
+
+      const saveBedChange = async () => {
+        pr.bedX = Math.max(50, Math.min(1500, Math.round(Number(dX.inp.value) || 256)));
+        pr.bedY = Math.max(50, Math.min(1500, Math.round(Number(dY.inp.value) || 256)));
+        pr.bedZ = Math.max(50, Math.min(1500, Math.round(Number(dZ.inp.value) || 256)));
+        pr.updatedAt = new Date().toISOString();
+        await savePrintersToStorage(true);
+        showToast(`Piatto ${pr.name} aggiornato: ${pr.bedX} × ${pr.bedY} × ${pr.bedZ} mm.`, 'success');
+      };
+
+      bedPresSel.addEventListener('change', async () => {
+        const hit = PRINTER_BED_PRESETS.find((p) => p.key === bedPresSel.value);
+        if (!hit) return;
+        dX.inp.value = String(hit.x);
+        dY.inp.value = String(hit.y);
+        dZ.inp.value = String(hit.z);
+        await saveBedChange();
+      });
+      [dX.inp, dY.inp, dZ.inp].forEach((inp) => inp.addEventListener('change', saveBedChange));
+
+      bedRow.append(bedLbl, bedPresSel, dX.wrap, dY.wrap, dZ.wrap, mmUnit);
+      col.append(info, bedRow, mRow);
 
       const acts = document.createElement('div');
       acts.style.display = 'flex';
@@ -799,6 +1011,9 @@
     const watts = parseFloat($('s-prn-watts').value);
     const wear = parseFloat($('s-prn-wear').value);
     const maintHours = Math.max(0, parseInt($('s-prn-maint-hours').value || '0', 10) || 0);
+    const bedX = Math.max(50, Math.min(1500, Math.round(parseFloat($('s-prn-bed-x').value) || 256)));
+    const bedY = Math.max(50, Math.min(1500, Math.round(parseFloat($('s-prn-bed-y').value) || 256)));
+    const bedZ = Math.max(50, Math.min(1500, Math.round(parseFloat($('s-prn-bed-z').value) || 256)));
     if (!name || isNaN(watts) || watts < 0 || isNaN(wear) || wear < 0) {
       showToast('Compila Nome, Potenza (W) e Usura (€/stampa) della stampante.', 'error');
       return;
@@ -810,6 +1025,9 @@
       name,
       watts: Math.round(watts),
       wearCost: Number(wear.toFixed(2)),
+      bedX,
+      bedY,
+      bedZ,
       totalPrintMinutes: 0,
       maintenanceIntervalHours: maintHours,
       lastMaintenanceMinutes: 0,
@@ -821,8 +1039,12 @@
     $('s-prn-watts').value = '';
     $('s-prn-wear').value = '';
     $('s-prn-maint-hours').value = '300';
+    if ($('s-prn-bed-preset')) $('s-prn-bed-preset').value = '256x256x256';
+    if ($('s-prn-bed-x')) $('s-prn-bed-x').value = '256';
+    if ($('s-prn-bed-y')) $('s-prn-bed-y').value = '256';
+    if ($('s-prn-bed-z')) $('s-prn-bed-z').value = '256';
     await savePrintersToStorage(true);
-    showToast(`Stampante "${name}" aggiunta (${Math.round(watts)}W · ${formatMoney(wear)}${maintHours > 0 ? ' · Manut. ogni ' + maintHours + 'h' : ''}).`, 'success');
+    showToast(`Stampante "${name}" aggiunta (Piatto ${bedX}×${bedY}×${bedZ} mm · ${Math.round(watts)}W · ${formatMoney(wear)}).`, 'success');
   }
 
   // ---------- Print Job Queue Storage & Helpers ----------
@@ -2129,6 +2351,46 @@
     });
   }
 
+  function resolveViewer3DPlateValue(val) {
+    const s = String(val || '');
+    if (s.startsWith('prn:')) {
+      const pr = findPrinterById(s.slice(4));
+      if (!pr) return null;
+      const b = normalizePrinterBed(pr);
+      return { x: b.x, y: b.y, z: b.z, name: pr.name };
+    }
+    if (s.startsWith('preset:')) {
+      const ps = PRINTER_BED_PRESETS.find((p) => p.key === s.slice(7));
+      if (!ps) return null;
+      return { x: ps.x, y: ps.y, z: ps.z, name: `${ps.x}×${ps.y}×${ps.z}` };
+    }
+    return null;
+  }
+
+  function applyViewer3DBuildPlate(selVal) {
+    const plate = resolveViewer3DPlateValue(selVal);
+    const res = Viewer3D.setBuildPlate(plate);
+    const badge = $('v3d-plate-badge');
+    if (!badge) return;
+    if (!plate) {
+      badge.className = 'viewer3d-badge hidden';
+      return;
+    }
+    const dimLbl = `${plate.x}×${plate.y}×${plate.z} mm`;
+    if (res && res.dims) {
+      if (res.fits) {
+        badge.className = 'viewer3d-badge is-fit-ok';
+        badge.textContent = `Piatto ${plate.name || dimLbl} · ✓ OK`;
+      } else {
+        badge.className = 'viewer3d-badge is-fit-err';
+        badge.textContent = `Piatto ${plate.name || dimLbl} · ⚠ Fuori misura`;
+      }
+    } else {
+      badge.className = 'viewer3d-badge';
+      badge.textContent = `Piatto ${plate.name} (${dimLbl})`;
+    }
+  }
+
   async function open3DViewerForBlob(blob, filename, partId = null) {
     state.viewer3dPartId = partId || null;
     state.viewer3dFilename = filename || 'modello_3d';
@@ -2162,6 +2424,24 @@
         ? `G-code 3D · ${(info.segments || 0).toLocaleString('it-IT')} tratti`
         : `${(info.triangles || 0).toLocaleString('it-IT')} triangoli`;
       $('v3d-tris-badge').classList.remove('hidden');
+
+      const plateSel = $('v3d-printer-plate');
+      if (plateSel) {
+        let targetPrnId = '';
+        if (editorIsOpen && $('f-printer-id') && $('f-printer-id').value) {
+          targetPrnId = $('f-printer-id').value;
+        } else if (partId) {
+          const partObj = state.parts.find((p) => p.id === partId);
+          if (partObj && partObj.printerId) targetPrnId = partObj.printerId;
+        }
+        if (!targetPrnId) {
+          const defPrn = getDefaultPrinter();
+          if (defPrn) targetPrnId = defPrn.id;
+        }
+        const optVal = targetPrnId ? ('prn:' + targetPrnId) : '';
+        plateSel.value = Array.from(plateSel.options).some((o) => o.value === optVal) ? optVal : '';
+        applyViewer3DBuildPlate(plateSel.value);
+      }
     } catch (err) {
       $('v3d-dims-badge').textContent = 'Errore lettura 3D: ' + err.message;
       showToast(err.message, 'error');
@@ -4042,6 +4322,8 @@
     $('jq-est-time').textContent = unitMins > 0
       ? `${formatPrintTime(unitMins * qty)} (${formatPrintTime(unitMins)} × ${qty})`
       : 'Tempo non impostato sulla scheda';
+    const dims = part ? parseDimensionsString(part.dimensions) : null;
+    renderBedFitBadge($('jq-bed-fit-badge'), dims, $('jq-printer-id') ? $('jq-printer-id').value : '');
   }
 
   function refreshQueueFilamentPickerOptions(selectedFilId = null, { autoSelectSingle = false } = {}) {
@@ -4746,7 +5028,7 @@
       }
       if (state.filLocationFilter && (f.location || '').trim() !== state.filLocationFilter) return false;
       if (q) {
-        const hay = [f.code, f.model, f.type, f.colorName, st, f.location, f.purchaseUrl, f.notes]
+        const hay = [f.code, f.barcode, f.model, f.type, f.colorName, st, f.location, f.purchaseUrl, f.notes]
           .filter(Boolean).join(' ').toLowerCase();
         if (!hay.includes(q)) return false;
       }
@@ -5811,6 +6093,7 @@
       $('fil-low-threshold-g').value = '150';
       $('fil-location').value = '';
       $('fil-price-kg').value = state.settings.defaultFilamentRate ?? 22;
+      if ($('fil-barcode')) $('fil-barcode').value = '';
       $('fil-purchase-url').value = '';
       $('fil-notes').value = '';
       $('btn-fil-delete').classList.add('hidden');
@@ -5836,6 +6119,7 @@
       $('fil-low-threshold-g').value = String(spM.threshold);
       $('fil-location').value = f.location || '';
       $('fil-price-kg').value = f.pricePerKg ?? '';
+      if ($('fil-barcode')) $('fil-barcode').value = f.barcode || '';
       $('fil-purchase-url').value = f.purchaseUrl || '';
       $('fil-notes').value = f.notes || '';
       $('btn-fil-delete').classList.remove('hidden');
@@ -5867,6 +6151,7 @@
     else if (remainingGrams > 0 && remainingGrams <= lowThresholdGrams && availability === 'Disponibile') availability = 'In esaurimento';
     const location = $('fil-location').value.trim();
     const pricePerKg = $('fil-price-kg').value !== '' ? parseFloat($('fil-price-kg').value) : '';
+    const barcode = $('fil-barcode') ? $('fil-barcode').value.trim() : '';
     const purchaseUrl = sanitizeExternalUrl($('fil-purchase-url').value);
     const notes = $('fil-notes').value.trim();
     let code = $('fil-code').value.trim().toUpperCase();
@@ -5885,14 +6170,14 @@
       const idx = state.filaments.findIndex((f) => f.id === savedId);
       if (idx >= 0) {
         state.filaments[idx] = Object.assign({}, state.filaments[idx], {
-          code, model, type, colorName, colorHex, availability, reliabilityGrade: normalizeReliabilityGrade(state.editingFilGrade), initialGrams, remainingGrams, lowThresholdGrams, tareGrams, location, pricePerKg, purchaseUrl, notes,
+          code, barcode, model, type, colorName, colorHex, availability, reliabilityGrade: normalizeReliabilityGrade(state.editingFilGrade), initialGrams, remainingGrams, lowThresholdGrams, tareGrams, location, pricePerKg, purchaseUrl, notes,
           updatedAt: now, updatedBy: op, deleted: false
         });
       }
     } else {
       savedId = randomFileId('fil');
       state.filaments.push({
-        id: savedId, code, model, type, colorName, colorHex, availability, reliabilityGrade: normalizeReliabilityGrade(state.editingFilGrade), initialGrams, remainingGrams, lowThresholdGrams, tareGrams, location, pricePerKg, purchaseUrl, notes,
+        id: savedId, code, barcode, model, type, colorName, colorHex, availability, reliabilityGrade: normalizeReliabilityGrade(state.editingFilGrade), initialGrams, remainingGrams, lowThresholdGrams, tareGrams, location, pricePerKg, purchaseUrl, notes,
         createdAt: now, updatedAt: now, updatedBy: op, deleted: false
       });
     }
@@ -5938,6 +6223,83 @@
     else if (state.activeView === 'queue') renderQueueView();
     showToast(`Filamento ${f.code} eliminato.`, 'info');
   }
+
+  function isLikelyBarcode(raw) {
+    const clean = String(raw || '').trim();
+    return /^[0-9]{8,14}$/.test(clean);
+  }
+
+  function findFilamentByBarcode(codeRaw) {
+    const clean = String(codeRaw || '').trim().toLowerCase();
+    if (!clean) return null;
+    return getActiveFilaments().find((f) => String(f.barcode || '').trim().toLowerCase() === clean) || null;
+  }
+
+  async function resolveBarcodeSmart(rawCode, { openModalIfNew = true } = {}) {
+    const clean = String(rawCode || '').trim();
+    if (!clean) return false;
+
+    // 1) Instant offline auto-learning match in local Workshop Filaments
+    const localHit = findFilamentByBarcode(clean);
+    if (localHit) {
+      switchView('filaments');
+      openFilamentModal(localHit.id, false);
+      showToast(`Bobina riconosciuta da barcode: ${localHit.code} (${localHit.model} ${localHit.type} · ${localHit.colorName}).`, 'success');
+      return true;
+    }
+
+    // 2) Ensure SpoolmanDB is loaded, then query Bridge / OpenProductsFacts
+    showToast(`Ricerca barcode ${clean} in corso...`, 'info');
+    try {
+      if (typeof SpoolmanDB !== 'undefined') await SpoolmanDB.ensureLoaded({ forceRefresh: false });
+    } catch { /* ignore */ }
+
+    let remoteInfo = null;
+    try {
+      if (typeof DriveSync !== 'undefined' && DriveSync.lookupBarcode) {
+        remoteInfo = await DriveSync.lookupBarcode(state.settings, clean);
+      }
+    } catch {
+      remoteInfo = null;
+    }
+
+    if (openModalIfNew) {
+      switchView('filaments');
+      openFilamentModal(null, false);
+    }
+    if ($('fil-barcode')) $('fil-barcode').value = clean;
+
+    if (remoteInfo && remoteInfo.found && (remoteInfo.title || remoteInfo.brand)) {
+      const queryText = [remoteInfo.brand, remoteInfo.title, remoteInfo.color, remoteInfo.weight].filter(Boolean).join(' ');
+      const smart = typeof SpoolmanDB !== 'undefined' && SpoolmanDB.matchSmart
+        ? SpoolmanDB.matchSmart({ text: queryText, brand: remoteInfo.brand || '', colorName: remoteInfo.color || '' }, { limit: 6 })
+        : { best: null, confidence: 0, signals: {} };
+
+      if (smart.best && smart.confidence >= 60) {
+        applySpoolmanSelection(smart.best);
+        if ($('fil-barcode')) $('fil-barcode').value = clean;
+        showToast(`Barcode riconosciuto (${remoteInfo.source} + SpoolmanDB ${smart.confidence}%): ${smart.best.manufacturer} ${smart.best.material} — ${smart.best.colorName}.`, 'success');
+      } else {
+        if (smart.signals && smart.signals.brand) $('fil-model').value = smart.signals.brand;
+        else if (remoteInfo.brand) $('fil-model').value = remoteInfo.brand;
+        if (smart.signals && smart.signals.material) $('fil-type').value = smart.signals.material;
+        if (smart.signals && smart.signals.colorName) $('fil-color-name').value = smart.signals.colorName;
+        if ($('smdb-search-input')) {
+          $('smdb-search-input').value = [remoteInfo.brand, smart.signals && smart.signals.material, smart.signals && smart.signals.colorName].filter(Boolean).join(' ') || remoteInfo.title.slice(0, 40);
+          renderSpoolmanSearchResults();
+        }
+        updateFilamentAutoCode(false);
+        showToast(`Prodotto trovato (${remoteInfo.source}): "${remoteInfo.title.slice(0, 55)}". Conferma il match in SpoolmanDB.`, 'info');
+      }
+      return true;
+    }
+
+    showToast(`Barcode ${clean} non trovato nei database esterni: seleziona il filamento da SpoolmanDB e salva per memorizzarlo automaticamente.`, 'info');
+    if ($('smdb-search-input')) $('smdb-search-input').focus();
+    return false;
+  }
+
+  window.PartVaultBarcodeLookup = resolveBarcodeSmart;
 
   function applySelectedFilamentToEditor(filId) {
     updateEditorFilamentBadge();
@@ -7288,6 +7650,7 @@
     renderEditorPhotos();
     recomputeEditorFilenames();
     $('btn-calc-cost').classList.remove('btn-calc-stale');
+    updateEditorBedFitBadge();
     applyEditorQuickMode(!!state.settings.editorQuickMode, false);
     openModal('editor-modal');
     const drawerBody = $('part-form');
@@ -7405,6 +7768,12 @@
     updateEditorEconomics();
   }
 
+  function updateEditorBedFitBadge() {
+    const dims = parseDimensionsString($('f-dimensions') ? $('f-dimensions').value : '');
+    const prnId = $('f-printer-id') ? $('f-printer-id').value : '';
+    renderBedFitBadge($('editor-bed-fit-badge'), dims, prnId);
+  }
+
   function applySelectedPrinterToEditor(printerId, recalculateEnergy = true) {
     const pr = findPrinterById(printerId);
     const watts = pr ? pr.watts : (state.settings.defaultPrinterWatts ?? 150);
@@ -7414,8 +7783,9 @@
     $('f-printer-watts').value = String(watts);
     $('f-wear-cost').value = Number(wear).toFixed(2);
     $('editor-wear-info-tag').textContent = pr
-      ? `${pr.name}: ${watts}W · Usura ${formatMoney(wear)}`
+      ? `${pr.name} (${formatPrinterBed(pr, true)}): ${watts}W · Usura ${formatMoney(wear)}`
       : `Usura base: ${formatMoney(wear)} / stampa`;
+    updateEditorBedFitBadge();
 
     if (recalculateEnergy) {
       const mins = parseEditorPrintMinutes();
@@ -8834,7 +9204,7 @@
       };
       const manifest = {
         app: 'PartVault',
-        version: '5.1.1',
+        version: '5.3.0',
         format: 'zip-v1',
         exportedAt: new Date().toISOString(),
         studioPrefs,
@@ -9360,16 +9730,29 @@
       dispatchSearchRender();
     });
 
-    // QR Scanner / Instant Open on Enter in Search Bar (Parts + Filaments)
+    // QR & Barcode Scanner / Instant Open on Enter in Search Bar (Parts + Filaments + USB/BT Scanners)
     $('search-input').addEventListener('keydown', (e) => {
       if (e.key !== 'Enter') return;
       const q = $('search-input').value.trim();
       if (!q) return;
+      const byBarcode = findFilamentByBarcode(q);
+      if (byBarcode) {
+        e.preventDefault();
+        switchView('filaments');
+        openFilamentModal(byBarcode.id, false);
+        showToast(`Bobina riconosciuta: ${byBarcode.code} (${byBarcode.model} ${byBarcode.type}).`, 'success');
+        return;
+      }
       if (state.activeView === 'filaments') {
         const exactFil = getActiveFilaments().find((f) => (f.code || '').toLowerCase() === q.toLowerCase());
         if (exactFil) { e.preventDefault(); openFilamentModal(exactFil.id, false); return; }
         const listF = getFilteredFilaments();
         if (listF.length === 1) { e.preventDefault(); openFilamentModal(listF[0].id, false); return; }
+      }
+      if (!state.clientMode && isLikelyBarcode(q)) {
+        e.preventDefault();
+        resolveBarcodeSmart(q, { openModalIfNew: true });
+        return;
       }
       const exact = state.parts.find((p) => p.id.toLowerCase() === q.toLowerCase());
       if (exact) {
@@ -9568,7 +9951,33 @@
     $('btn-jq-delete').addEventListener('click', deleteCurrentJob);
     $('queue-modal').addEventListener('click', (e) => { if (e.target === $('queue-modal')) closeModal('queue-modal'); });
 
-    // Multi-Printer Profiles Controls (Settings + Editor)
+    // Multi-Printer Profiles & Build Plate Controls (Settings + Editor + Queue + 3D Viewer)
+    if ($('s-prn-bed-preset')) {
+      $('s-prn-bed-preset').addEventListener('change', (e) => {
+        const ps = PRINTER_BED_PRESETS.find((p) => p.key === e.target.value);
+        if (!ps) return;
+        $('s-prn-bed-x').value = String(ps.x);
+        $('s-prn-bed-y').value = String(ps.y);
+        $('s-prn-bed-z').value = String(ps.z);
+      });
+      ['s-prn-bed-x', 's-prn-bed-y', 's-prn-bed-z'].forEach((id) => {
+        const el = $(id);
+        if (el) {
+          el.addEventListener('input', () => {
+            $('s-prn-bed-preset').value = findBedPresetKey($('s-prn-bed-x').value, $('s-prn-bed-y').value, $('s-prn-bed-z').value);
+          });
+        }
+      });
+    }
+    if ($('f-dimensions')) {
+      $('f-dimensions').addEventListener('input', updateEditorBedFitBadge);
+    }
+    if ($('jq-printer-id')) {
+      $('jq-printer-id').addEventListener('change', updateQueueModalEstimate);
+    }
+    if ($('v3d-printer-plate')) {
+      $('v3d-printer-plate').addEventListener('change', (e) => applyViewer3DBuildPlate(e.target.value));
+    }
     $('btn-add-printer').addEventListener('click', addPrinterFromSettings);
     $('f-printer-id').addEventListener('change', (e) => applySelectedPrinterToEditor(e.target.value, true));
     $('btn-open-printer-settings').addEventListener('click', async () => {
@@ -9703,6 +10112,16 @@
       setSpoolmanColorFilter(null, null, true);
     });
     $('btn-smdb-refresh').addEventListener('click', () => initSpoolmanDbInModal(true));
+    if ($('btn-fil-lookup-barcode')) {
+      $('btn-fil-lookup-barcode').addEventListener('click', async () => {
+        const bc = $('fil-barcode') ? $('fil-barcode').value.trim() : '';
+        if (!bc || bc.length < 6) {
+          showToast('Inserisci o scansiona prima un codice EAN/UPC valido.', 'info');
+          return;
+        }
+        await resolveBarcodeSmart(bc, { openModalIfNew: false });
+      });
+    }
 
     // Pesa Bobina Calculator Controls (#weigh-spool-modal)
     $('btn-fil-open-weigh').addEventListener('click', () => openWeighSpoolModal({ mode: 'form' }));
@@ -9742,6 +10161,7 @@
       const dims = Viewer3D.getCurrentDimensionsText();
       if (dims) {
         $('f-dimensions').value = dims;
+        updateEditorBedFitBadge();
         setEditorDirty(true);
         showToast(`Misure applicate alla scheda: ${dims}`, 'success');
       }
@@ -10198,7 +10618,7 @@
 
     $('btn-copy-apps-script').addEventListener('click', async () => {
       await navigator.clipboard.writeText(DriveSync.APPS_SCRIPT_TEMPLATE);
-      showToast('Script v5.1.1 copiato! Incollalo su script.google.com.', 'success');
+      showToast('Script v5.3.0 copiato! Incollalo su script.google.com.', 'success');
     });
 
     const onAutoSyncSettingChange = async () => {

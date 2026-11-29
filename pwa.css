@@ -990,7 +990,7 @@ html.is-pwa-root { overscroll-behavior-y: none; }
 
 
 /* ==========================================================================
-   v5.1.1-app — Rifinitura Grafica Finale (9.5/10):
+   v5.3.0-app — Rifinitura Grafica Finale (9.5/10):
    Primo schermo compatto, Card mobile bilanciate, Fix Vista Cliente & Tema Chiaro,
    Raggi coerenti con "Piano di Stampa", Swipe Indicator mai tagliato
    ========================================================================== */
@@ -1155,7 +1155,7 @@ html.is-pwa-root { overscroll-behavior-y: none; }
   }
 }
 
-/* v5.1.1: Keyboard & Switch accessibility focus-visible ring across PWA native shell */
+/* v5.3.0: Keyboard & Switch accessibility focus-visible ring across PWA native shell */
 body.is-pwa #pv-appbar button:focus-visible,
 body.is-pwa #pv-fab:focus-visible,
 body.is-pwa .sidebar-nav .nav-item:focus-visible,
@@ -1169,7 +1169,7 @@ body.is-pwa .pv-fchip:focus-visible {
 }
 
 /* ==========================================================================
-   v5.1.1 — Ergonomia Touch >= 44px, Raggi Industriali & Badge Filtri Mobile
+   v5.3.0 — Ergonomia Touch >= 44px, Raggi Industriali & Badge Filtri Mobile
    ========================================================================== */
 .pv-search-filter-pill {
   position: absolute;
@@ -1249,7 +1249,7 @@ body.is-pwa .pv-fchip:focus-visible {
 }
 
 /* ==========================================================================
-   v5.1.1 — Calibrated Light Theme Mobile Chrome & QR Scan Confirmation Flash
+   v5.3.0 — Calibrated Light Theme Mobile Chrome & QR Scan Confirmation Flash
    ========================================================================== */
 .pwa-scan-frame.pv-scan-ok {
   border-color: #5BD69A !important;
@@ -1298,7 +1298,7 @@ body.is-pwa .pv-fchip:focus-visible {
 }
 
 /* ==========================================================================
-   v5.1.1 — Mobile Native Fluid Motion (Spring Pill, Reactive Sheet & PTR)
+   v5.3.0 — Mobile Native Fluid Motion (Spring Pill, Reactive Sheet & PTR)
    ========================================================================== */
 body.is-pwa .pv-sheet {
   animation: pv-sheet-up 0.32s var(--ease-out-expo);

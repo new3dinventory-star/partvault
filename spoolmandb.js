@@ -480,11 +480,196 @@ const SpoolmanDB = (() => {
     return bits.join(' · ');
   }
 
+  // ---------- Smart Multi-Signal Filament Matcher (Tab JSON-LD / Barcode Lookup -> SpoolmanDB) ----------
+  const SMART_SERIES_TOKENS = [
+    'matte', 'basic', 'silk', 'hf', 'high speed', 'rapid', 'pro', 'plus', 'pla+',
+    'polylite', 'polyterra', 'polymax', 'fiberon', 'prusament', 'galaxy', 'sparkle',
+    'marble', 'wood', 'metal', 'cf', 'gf', 'petg-cf', 'pa6-cf', 'paht-cf', 'tpu 95a', 'translucent', 'transparent', 'glow'
+  ];
+
+  function extractSmartSignals(rawText, hints = {}) {
+    const text = String(rawText || '').trim();
+    const low = text.toLowerCase();
+
+    let brand = String(hints.brand || '').trim();
+    if (!brand) {
+      const brandMap = [
+        ['Bambu Lab', /bambu\s*lab|bambulab/i],
+        ['Sunlu', /\bsunlu\b/i],
+        ['Jayo', /\bjayo\b/i],
+        ['eSUN', /\besun\b/i],
+        ['Polymaker', /\bpolymaker|polylite|polyterra|polymax|fiberon\b/i],
+        ['Prusament', /\bprusament\b/i],
+        ['Elegoo', /\belegoo\b/i],
+        ['Creality', /\bcreality|hyper\s*pla\b/i],
+        ['Overture', /\boverture\b/i],
+        ['Eryone', /\beryone\b/i],
+        ['Anycubic', /\banycubic\b/i],
+        ['Geeetech', /\bgeeetech\b/i],
+        ['Hatchbox', /\bhatchbox\b/i],
+        ['3DJake', /\b3djake\b/i],
+        ['FormFutura', /\bformfutura\b/i],
+        ['Fiberlogy', /\bfiberlogy\b/i],
+        ['Spectrum', /\bspectrum\b/i],
+        ['AzureFilm', /\bazurefilm\b/i]
+      ];
+      for (const [bName, rx] of brandMap) {
+        if (rx.test(text)) { brand = bName; break; }
+      }
+    }
+
+    let material = String(hints.material || '').trim();
+    if (!material) {
+      const matMap = [
+        ['PAHT-CF', /\bpaht[\s-]*cf\b/i],
+        ['PA6-CF', /\bpa6[\s-]*cf|pa12[\s-]*cf|nylon[\s-]*cf\b/i],
+        ['PETG-CF', /\bpetg[\s-]*cf\b/i],
+        ['PLA-CF', /\bpla[\s-]*cf\b/i],
+        ['PLA Matte', /\bpla[\s-]*matte|\bmatte[\s-]*pla\b/i],
+        ['PLA Silk', /\bpla[\s-]*silk|\bsilk[\s-]*pla\b/i],
+        ['PLA+', /\bpla\+|pla\s*plus\b/i],
+        ['PETG', /\bpetg\b/i],
+        ['ASA', /\basa\b/i],
+        ['ABS+', /\babs\+|abs\s*plus\b/i],
+        ['ABS', /\babs\b/i],
+        ['TPU 95A', /\btpu\b/i],
+        ['PC', /\bpolycarbonate\b|\bpc[\s-]*blend\b/i],
+        ['PLA', /\bpla\b/i]
+      ];
+      for (const [mName, rx] of matMap) {
+        if (rx.test(text)) { material = mName; break; }
+      }
+    }
+
+    let colorName = String(hints.colorName || '').trim();
+    if (!colorName) {
+      for (const [itName, kws] of Object.entries(COLOR_KEYWORDS)) {
+        for (const kw of kws) {
+          const escaped = kw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          const rx = new RegExp('(?:^|[^a-z0-9])' + escaped + '(?:$|[^a-z0-9])', 'i');
+          if (rx.test(low)) {
+            colorName = itName.charAt(0).toUpperCase() + itName.slice(1);
+            break;
+          }
+        }
+        if (colorName) break;
+      }
+    }
+
+    let weight = Number(hints.weight) || 0;
+    if (!weight) {
+      const kgM = /\b(\d+(?:[.,]\d+)?)\s*kg\b/i.exec(text);
+      const gM = /\b(250|500|750|850|1000|2000|3000|5000)\s*g\b/i.exec(text);
+      if (kgM) weight = Math.round(parseFloat(kgM[1].replace(',', '.')) * 1000);
+      else if (gM) weight = parseInt(gM[1], 10);
+    }
+
+    const series = SMART_SERIES_TOKENS.filter((tk) => low.includes(tk));
+    const words = low.replace(/[^a-z0-9+]+/g, ' ').split(/\s+/).filter((w) => w.length >= 2);
+    return { brand, material, colorName, weight, series, words, raw: text };
+  }
+
+  function matchSmart(input, { limit = 5 } = {}) {
+    if (items.length === 0) {
+      items = normalizeList(STARTER_FILAMENTS);
+      sourceMode = 'starter';
+    }
+    const opts = typeof input === 'string' ? { text: input } : (input || {});
+    const sig = extractSmartSignals(opts.text || [opts.brand, opts.material, opts.colorName, opts.name].filter(Boolean).join(' '), opts);
+
+    if (!sig.brand && !sig.material && !sig.colorName && sig.words.length === 0) {
+      return { signals: sig, best: null, confidence: 0, candidates: [] };
+    }
+
+    const brandLow = sig.brand.toLowerCase();
+    const matLow = sig.material.toLowerCase();
+    const matBase = matLow.split(/[\s+-]/)[0];
+    const colorKey = sig.colorName.toLowerCase();
+    const colorKws = colorKey ? (COLOR_KEYWORDS[colorKey] || [colorKey]) : [];
+
+    const scored = [];
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i];
+      const itBrand = it.manufacturer.toLowerCase();
+      const itMat = it.material.toLowerCase();
+      const itName = it.name.toLowerCase();
+      const itColor = it.colorName.toLowerCase();
+      const hay = it.searchText;
+
+      let pts = 0;
+      let maxPts = 0;
+
+      if (brandLow) {
+        maxPts += 36;
+        if (itBrand === brandLow || itBrand.includes(brandLow) || brandLow.includes(itBrand)) pts += 36;
+        else continue;
+      }
+
+      if (matLow) {
+        maxPts += 28;
+        if (itMat === matLow) pts += 28;
+        else if (itMat.includes(matLow) || matLow.includes(itMat) || itName.includes(matLow)) pts += 23;
+        else if (matBase && (itMat.startsWith(matBase) || itMat.includes(matBase))) pts += 13;
+      }
+
+      if (colorKws.length > 0) {
+        maxPts += 26;
+        const cHay = `${itName} ${itColor} ${it.finish}`.toLowerCase();
+        if (colorKws.some((kw) => cHay === kw || cHay.includes(kw))) pts += 26;
+        else if (colorKey && itColor.includes(colorKey)) pts += 22;
+      }
+
+      if (sig.series.length > 0) {
+        maxPts += 10;
+        let hitSeries = 0;
+        for (const s of sig.series) {
+          if (hay.includes(s)) hitSeries++;
+        }
+        pts += Math.min(10, Math.round((hitSeries / sig.series.length) * 10));
+      }
+
+      if (sig.weight > 0) {
+        maxPts += 6;
+        if (it.weight === sig.weight) pts += 6;
+      }
+
+      if (sig.words.length > 0) {
+        let matchedW = 0;
+        for (const w of sig.words) {
+          if (hay.includes(w)) matchedW++;
+        }
+        pts += Math.min(8, Math.round((matchedW / Math.max(1, Math.min(sig.words.length, 6))) * 8));
+        if (maxPts === 0) maxPts = 20;
+      }
+
+      if (pts <= 0) continue;
+      const denom = Math.max(30, maxPts + 6);
+      const confidence = Math.max(5, Math.min(99, Math.round((pts / denom) * 100)));
+      const bonus = (it.spoolWeight !== null ? 2 : 0) + (it.extruderTemp !== null ? 1 : 0);
+      scored.push({ item: it, confidence, sortScore: pts + bonus });
+    }
+
+    if (scored.length === 0 && brandLow && (matLow || colorKws.length > 0)) {
+      return matchSmart({ text: sig.raw, brand: '', material: sig.material, colorName: sig.colorName, weight: sig.weight }, { limit });
+    }
+
+    scored.sort((a, b) => b.confidence - a.confidence || b.sortScore - a.sortScore || a.item.name.localeCompare(b.item.name, 'it'));
+    const candidates = scored.slice(0, limit).map((x) => ({ item: x.item, confidence: x.confidence }));
+    const best = candidates.length > 0 ? candidates[0] : null;
+    return {
+      signals: sig,
+      best: best ? best.item : null,
+      confidence: best ? best.confidence : 0,
+      candidates
+    };
+  }
+
   return {
     TARE_PRESETS,
     ensureLoaded,
     getStatus,
     search,
+    matchSmart,
     formatSpecsNote
   };
 })();

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <title>PartVault Studio v5.1.1</title>
+  <title>PartVault Studio v5.3.0</title>
   <meta name="theme-color" content="#15191E">
   <meta name="description" content="PartVault Studio: catalogo ricambi, bobine e coda di stampa dell'officina 3D, sincronizzati con Google Drive.">
   <link rel="manifest" href="manifest.webmanifest">
@@ -48,7 +48,7 @@
         <div class="sidebar-brand-text" style="min-width:0; flex:1;">
           <div class="brand-name" id="brand-name-display">PartVault Studio</div>
           <div class="brand-meta">
-            <span class="ver-pill">v5.1.1</span>
+            <span class="ver-pill">v5.3.0</span>
             <span id="sidebar-operator-label" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">Operatore</span>
           </div>
         </div>
@@ -780,7 +780,7 @@
 
             <div id="sync-panel-bridge">
               <div class="info-banner success">
-                <strong>Zero Google Cloud Console e Zero Drive Desktop:</strong> 1) Clicca <em>Copia Script v5.1.1 (.gs)</em> &rarr; 2) Incollalo su <strong>script.google.com</strong> (imposta <code>SECRET_KEY</code>) &rarr; 3) <em>Deployment &rarr; App Web</em> &rarr; 4) Incolla URL e chiave qui sotto.
+                <strong>Zero Google Cloud Console e Zero Drive Desktop:</strong> 1) Clicca <em>Copia Script v5.3.0 (.gs)</em> &rarr; 2) Incollalo su <strong>script.google.com</strong> (imposta <code>SECRET_KEY</code>) &rarr; 3) <em>Deployment &rarr; App Web</em> &rarr; 4) Incolla URL e chiave qui sotto.
               </div>
               <div class="form-grid">
                 <div class="form-group">
@@ -793,7 +793,7 @@
                 </div>
               </div>
               <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:11px;">
-                <button type="button" id="btn-copy-apps-script" class="btn btn-sm">Copia Script v5.1.1 (.gs)</button>
+                <button type="button" id="btn-copy-apps-script" class="btn btn-sm">Copia Script v5.3.0 (.gs)</button>
                 <button type="button" id="btn-save-sync-config" class="btn btn-sm">Salva Configurazione</button>
                 <button type="button" id="btn-test-bridge" class="btn btn-sm">Testa Connessione</button>
                 <button type="button" id="btn-run-bridge-sync" class="btn btn-sm btn-primary">Sincronizza Ora</button>
@@ -1007,31 +1007,59 @@
           <!-- MULTI-PRINTER PROFILES -->
           <div class="studio-panel hidden" data-settings-panel="printers" style="grid-column: 1 / -1;">
             <div class="panel-heading">
-              <span class="panel-step"><span class="step-num">PRN</span>Profili Stampante Multipli &amp; Promemoria Manutenzione</span>
-              <span class="panel-heading-sub">Potenza (W), usura (€/stampa) e promemoria manutenzione ugello/cinghie ogni tot ore di stampa</span>
+              <span class="panel-step"><span class="step-num">PRN</span>Profili Stampante Multipli, Piatto di Stampa &amp; Manutenzione</span>
+              <span class="panel-heading-sub">Volume piatto (X × Y × Z mm), potenza (W), usura (€/stampa) e promemoria manutenzione ugello/cinghie</span>
             </div>
 
             <div id="printers-settings-list" class="printers-list"></div>
 
-            <div class="form-grid-costs-5" style="align-items:end;">
-              <div class="form-group">
-                <label for="s-prn-name">Nome Stampante *</label>
-                <input id="s-prn-name" class="form-control" type="text" placeholder="Es. Bambu Lab X1C / Prusa MK4">
+            <div class="printer-add-card">
+              <div class="form-grid-4" style="align-items:end;">
+                <div class="form-group">
+                  <label for="s-prn-name">Nome Stampante *</label>
+                  <input id="s-prn-name" class="form-control" type="text" placeholder="Es. Bambu Lab X1C / Prusa MK4">
+                </div>
+                <div class="form-group">
+                  <label for="s-prn-watts">Potenza (W) *</label>
+                  <input id="s-prn-watts" class="form-control" type="number" step="5" min="0" placeholder="150">
+                </div>
+                <div class="form-group">
+                  <label for="s-prn-wear">Usura (€/stampa) *</label>
+                  <input id="s-prn-wear" class="form-control" type="number" step="0.05" min="0" placeholder="1.20">
+                </div>
+                <div class="form-group">
+                  <label for="s-prn-maint-hours">Promemoria ogni (h) <span class="opt">0 = off</span></label>
+                  <input id="s-prn-maint-hours" class="form-control" type="number" step="10" min="0" value="300" placeholder="300">
+                </div>
               </div>
-              <div class="form-group">
-                <label for="s-prn-watts">Potenza (W) *</label>
-                <input id="s-prn-watts" class="form-control" type="number" step="5" min="0" placeholder="150">
-              </div>
-              <div class="form-group">
-                <label for="s-prn-wear">Usura (€/stampa) *</label>
-                <input id="s-prn-wear" class="form-control" type="number" step="0.05" min="0" placeholder="1.20">
-              </div>
-              <div class="form-group">
-                <label for="s-prn-maint-hours">Promemoria ogni (h) <span class="opt">0 = off</span></label>
-                <input id="s-prn-maint-hours" class="form-control" type="number" step="10" min="0" value="300" placeholder="300">
-              </div>
-              <div class="form-group">
-                <button type="button" id="btn-add-printer" class="btn btn-primary btn-sm" style="width:100%;">+ Aggiungi Stampante</button>
+              <div class="printer-bed-add-row">
+                <div class="form-group">
+                  <label for="s-prn-bed-preset">Piatto di Stampa (Preset)</label>
+                  <select id="s-prn-bed-preset" class="form-control">
+                    <option value="256x256x256">256 × 256 × 256 mm — Bambu X1C / P1S / P1P / A1</option>
+                    <option value="180x180x180">180 × 180 × 180 mm — Bambu A1 mini / Prusa MINI</option>
+                    <option value="250x210x220">250 × 210 × 220 mm — Prusa MK4 / MK3S+</option>
+                    <option value="220x220x250">220 × 220 × 250 mm — Ender 3 / Creality K1 / Kobra</option>
+                    <option value="300x300x300">300 × 300 × 300 mm — Creality K1 Max / Voron 300</option>
+                    <option value="350x350x350">350 × 350 × 350 mm — Voron 350 / Grande formato</option>
+                    <option value="custom">Personalizzato (inserisci X × Y × Z mm)</option>
+                  </select>
+                </div>
+                <div class="form-group">
+                  <label for="s-prn-bed-x">Larghezza X (mm)</label>
+                  <input id="s-prn-bed-x" class="form-control" type="number" min="50" max="1500" step="1" value="256">
+                </div>
+                <div class="form-group">
+                  <label for="s-prn-bed-y">Profondità Y (mm)</label>
+                  <input id="s-prn-bed-y" class="form-control" type="number" min="50" max="1500" step="1" value="256">
+                </div>
+                <div class="form-group">
+                  <label for="s-prn-bed-z">Altezza Z (mm)</label>
+                  <input id="s-prn-bed-z" class="form-control" type="number" min="50" max="1500" step="1" value="256">
+                </div>
+                <div class="form-group">
+                  <button type="button" id="btn-add-printer" class="btn btn-primary btn-sm" style="width:100%;">+ Aggiungi Stampante</button>
+                </div>
               </div>
             </div>
           </div>
@@ -1226,6 +1254,7 @@
                 </div>
                 <button type="button" id="btn-open-printer-settings" class="btn btn-xs" style="align-self:end; height:32px;" title="Gestisci profili stampante nelle Impostazioni">Gestisci</button>
               </div>
+              <div id="editor-bed-fit-badge" class="bed-fit-badge hidden" aria-live="polite"></div>
 
               <div class="form-grid-costs-5" data-editor-adv="1">
                 <div class="form-group">
@@ -1497,6 +1526,7 @@
           <div class="viewer3d-hint">Trascina ruota · Rotella zoom · Doppio clic reset</div>
           <div class="viewer3d-hud">
             <span id="v3d-dims-badge" class="viewer3d-badge">Caricamento modello 3D...</span>
+            <span id="v3d-plate-badge" class="viewer3d-badge hidden"></span>
             <span id="v3d-tris-badge" class="viewer3d-badge hidden">0 triangoli</span>
           </div>
           <div class="viewer3d-controls">
@@ -1522,10 +1552,14 @@
       <div class="modal-footer" id="v3d-capture-footer">
         <div class="v3d-capture-bar">
           <div class="v3d-capture-left">
-            <label for="v3d-shot-bg" style="font-weight:700; color:var(--text-secondary); margin:0;">Sfondo render:</label>
+            <label for="v3d-printer-plate" style="font-weight:700; color:var(--text-secondary); margin:0;">Piatto:</label>
+            <select id="v3d-printer-plate" class="select-pill" aria-label="Seleziona piatto di stampa 3D">
+              <option value="">Griglia libera (Auto)</option>
+            </select>
+            <label for="v3d-shot-bg" style="font-weight:700; color:var(--text-secondary); margin:0 0 0 6px;">Sfondo:</label>
             <select id="v3d-shot-bg" class="select-pill" aria-label="Sfondo render 3D">
-              <option value="studio-dark">Studio Scuro (Carbon)</option>
-              <option value="studio-light">Studio Chiaro (Catalogo)</option>
+              <option value="studio-dark">Studio Scuro</option>
+              <option value="studio-light">Studio Chiaro</option>
               <option value="transparent">Trasparente (PNG)</option>
             </select>
           </div>
@@ -1937,6 +1971,14 @@
           </div>
 
           <div class="form-group full">
+            <label for="fil-barcode">Barcode / EAN / SKU Bobina <span class="opt">(opz. — auto-riconoscimento allo scanner)</span></label>
+            <div class="input-row">
+              <input id="fil-barcode" class="form-control" type="text" placeholder="Es. 6975337030010 o codice scatola">
+              <button type="button" id="btn-fil-lookup-barcode" class="btn btn-xs btn-copper" title="Cerca EAN/UPC online e incrocia con SpoolmanDB">Riconosci EAN</button>
+            </div>
+          </div>
+
+          <div class="form-group full">
             <label for="fil-purchase-url">Link Acquisto / Fornitore <span class="opt">(opz. — store per riordino rapido)</span></label>
             <div class="input-row">
               <input id="fil-purchase-url" class="form-control" type="text" inputmode="url" placeholder="https://eu.store.bambulab.com/... oppure https://www.amazon.it/...">
@@ -2154,6 +2196,7 @@
             <select id="jq-printer-id" class="form-control">
               <option value="">— Qualsiasi stampante —</option>
             </select>
+            <div id="jq-bed-fit-badge" class="bed-fit-badge hidden" aria-live="polite"></div>
           </div>
           <div class="form-group">
             <label for="jq-status">Stato Ordine</label>

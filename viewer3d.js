@@ -1,4 +1,4 @@
-// PartVault v5.1 — Offline WebGL 3D Studio Viewer (.STL, .3MF & .GCODE)
+// PartVault v5.2 — Offline WebGL 3D Studio Viewer (.STL, .3MF & .GCODE)
 // Fix v3.1: vero wireframe a 3 spigoli per triangolo, viste camera preset (Iso/Fronte/Lato/Alto),
 // selettore materiale/colore (Acciaio/Rame/Grafite) e doppio clic per reset vista.
 
@@ -12,8 +12,14 @@ const Viewer3D = (() => {
   let wireBuffer = null;
   let gridBuffer = null;
   let gridVertexCount = 0;
+  let plateBorderBuffer = null;
+  let plateBorderVertexCount = 0;
   let shadowBuffer = null;
   let axisBuffer = null;
+  let currentScale = 1;
+  let currentFloorY = -0.84;
+  let currentPlate = null; // { x, y, z, name } in mm
+  let currentPlateFits = true;
   let vertexCount = 0;
   let wireVertexCount = 0;
   let renderKind = 'mesh'; // 'mesh' | 'gcode'
@@ -163,6 +169,7 @@ const Viewer3D = (() => {
       normals: norm,
       wireframePositions: wire.subarray(0, wp),
       floorY: minYNorm - 0.02,
+      scale,
       dimensions: {
         x: Math.round(sizeX * 10) / 10,
         y: Math.round(sizeY * 10) / 10,
@@ -200,6 +207,7 @@ const Viewer3D = (() => {
     return {
       linePositions: out,
       floorY: minYNorm - 0.02,
+      scale,
       dimensions: {
         x: Math.round(sizeX * 10) / 10,
         y: Math.round(sizeY * 10) / 10,
@@ -283,6 +291,7 @@ const Viewer3D = (() => {
       if (normBuffer) { gl.deleteBuffer(normBuffer); normBuffer = null; }
       if (wireBuffer) { gl.deleteBuffer(wireBuffer); wireBuffer = null; }
       if (gridBuffer) { gl.deleteBuffer(gridBuffer); gridBuffer = null; }
+      if (plateBorderBuffer) { gl.deleteBuffer(plateBorderBuffer); plateBorderBuffer = null; }
       if (shadowBuffer) { gl.deleteBuffer(shadowBuffer); shadowBuffer = null; }
       if (axisBuffer) { gl.deleteBuffer(axisBuffer); axisBuffer = null; }
       if (program) { gl.deleteProgram(program); program = null; }
@@ -390,6 +399,7 @@ const Viewer3D = (() => {
     normBuffer = gl.createBuffer();
     wireBuffer = gl.createBuffer();
     gridBuffer = gl.createBuffer();
+    plateBorderBuffer = gl.createBuffer();
     shadowBuffer = gl.createBuffer();
     axisBuffer = gl.createBuffer();
 
@@ -404,21 +414,87 @@ const Viewer3D = (() => {
     bindInteraction();
   }
 
-  function buildFloorGrid(floorY) {
+  function evaluatePlateFit(plate, dims) {
+    if (!plate || !plate.x || !plate.y || !dims) return { fits: true, fitXY: true, fitZ: true, rotated: false };
+    const dx = Number(dims.x) || 0;
+    const dy = Number(dims.y) || 0;
+    const dz = Number(dims.z) || 0;
+    const fitNormal = dx <= plate.x + 0.25 && dy <= plate.y + 0.25;
+    const fitRot = dy <= plate.x + 0.25 && dx <= plate.y + 0.25;
+    const fitXY = fitNormal || fitRot;
+    const fitZ = !plate.z || dz <= plate.z + 0.25;
+    return { fits: fitXY && fitZ, fitXY, fitZ, rotated: !fitNormal && fitRot };
+  }
+
+  function buildFloorGrid(floorY, plate = null) {
+    currentFloorY = floorY;
     const lines = [];
-    const extent = 1.6;
-    const steps = 10;
-    const step = (extent * 2) / steps;
-    for (let i = 0; i <= steps; i++) {
-      const p = -extent + i * step;
-      lines.push(p, floorY, -extent, p, floorY, extent);
-      lines.push(-extent, floorY, p, extent, floorY, p);
+    const borderLines = [];
+
+    if (plate && plate.x > 0 && plate.y > 0 && currentScale > 0) {
+      const hx = Math.min(26, (plate.x * 0.5) * currentScale);
+      const hz = Math.min(26, (plate.y * 0.5) * currentScale);
+      const stepMm = Math.max(plate.x, plate.y) >= 240 ? 20 : 10;
+      const stepGL = stepMm * currentScale;
+      const maxLines = 48;
+
+      if (stepGL > 0.01) {
+        const countX = Math.min(maxLines, Math.floor(hx / stepGL));
+        for (let i = -countX; i <= countX; i++) {
+          const px = i * stepGL;
+          lines.push(px, floorY, -hz, px, floorY, hz);
+        }
+        const countZ = Math.min(maxLines, Math.floor(hz / stepGL));
+        for (let j = -countZ; j <= countZ; j++) {
+          const pz = j * stepGL;
+          lines.push(-hx, floorY, pz, hx, floorY, pz);
+        }
+      }
+
+      // Exact build plate outer perimeter + subtle Z corner height ticks
+      const by = floorY + 0.004;
+      borderLines.push(
+        -hx, by, -hz,   hx, by, -hz,
+         hx, by, -hz,   hx, by,  hz,
+         hx, by,  hz,  -hx, by,  hz,
+        -hx, by,  hz,  -hx, by, -hz
+      );
+      const nw = Math.min(hx * 0.14, 0.22);
+      borderLines.push(-nw, by, hz + 0.05, nw, by, hz + 0.05);
+
+      if (plate.z > 0) {
+        const hzHeight = Math.min(26, plate.z * currentScale);
+        const cornerTick = Math.min(hzHeight, Math.max(0.16, Math.min(hx, hz) * 0.18));
+        const corners = [[-hx, -hz], [hx, -hz], [hx, hz], [-hx, hz]];
+        for (const [cxp, czp] of corners) {
+          borderLines.push(cxp, by, czp, cxp, by + cornerTick, czp);
+        }
+      }
+
+      const fitRes = evaluatePlateFit(plate, currentDims);
+      currentPlateFits = fitRes.fits;
+    } else {
+      const extent = 1.6;
+      const steps = 10;
+      const step = (extent * 2) / steps;
+      for (let i = 0; i <= steps; i++) {
+        const p = -extent + i * step;
+        lines.push(p, floorY, -extent, p, floorY, extent);
+        lines.push(-extent, floorY, p, extent, floorY, p);
+      }
+      currentPlateFits = true;
     }
+
     gridVertexCount = lines.length / 3;
     gl.bindBuffer(gl.ARRAY_BUFFER, gridBuffer);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(lines), gl.STATIC_DRAW);
 
-    // Build soft contact shadow quad slightly above floor grid
+    plateBorderVertexCount = borderLines.length / 3;
+    if (plateBorderBuffer) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, plateBorderBuffer);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(borderLines), gl.STATIC_DRAW);
+    }
+
     const sy = floorY + 0.002;
     const sr = 1.15;
     gl.bindBuffer(gl.ARRAY_BUFFER, shadowBuffer);
@@ -471,7 +547,7 @@ const Viewer3D = (() => {
         const dist = getPinchDist();
         if (lastPinchDist > 0 && dist > 0) {
           const delta = lastPinchDist - dist;
-          targetDistance = Math.max(1.05, Math.min(7.2, targetDistance + delta * 0.0085));
+          targetDistance = Math.max(1.05, Math.min(18.0, targetDistance + delta * 0.0095));
           distance = targetDistance;
           requestRender();
         }
@@ -513,7 +589,7 @@ const Viewer3D = (() => {
     canvas.addEventListener('dblclick', () => { resetCamera(); });
     canvas.addEventListener('wheel', (e) => {
       e.preventDefault();
-      targetDistance = Math.max(1.05, Math.min(7.2, targetDistance + e.deltaY * 0.0024));
+      targetDistance = Math.max(1.05, Math.min(18.0, targetDistance + e.deltaY * 0.0026));
       requestRender();
     }, { passive: false });
 
@@ -537,7 +613,7 @@ const Viewer3D = (() => {
     const ey = Math.sin(pitch) * distance;
     const ez = Math.cos(pitch) * Math.cos(yaw) * distance;
 
-    const proj = mat4Perspective(Math.PI / 4, w / h, 0.05, 50);
+    const proj = mat4Perspective(Math.PI / 4, w / h, 0.05, 140);
     const view = mat4LookAt([ex, ey, ez], [0, 0, 0], [0, 1, 0]);
     const mvp = mat4Mul(proj, view);
 
@@ -563,6 +639,20 @@ const Viewer3D = (() => {
         gl.uniform3f(uBaseColor, 0.58, 0.64, 0.72);
       }
       gl.drawArrays(gl.LINES, 0, gridVertexCount);
+      if (plateBorderBuffer && plateBorderVertexCount > 0) {
+        gl.bindBuffer(gl.ARRAY_BUFFER, plateBorderBuffer);
+        gl.vertexAttribPointer(aPos, 3, gl.FLOAT, false, 0, 0);
+        gl.uniform1f(uFlatMode, 1.0);
+        gl.uniform1f(uAlpha, 0.92);
+        if (!currentPlateFits) {
+          gl.uniform3f(uBaseColor, 0.95, 0.44, 0.48);
+        } else if (bgMode === 'studio-light') {
+          gl.uniform3f(uBaseColor, 0.04, 0.49, 0.45);
+        } else {
+          gl.uniform3f(uBaseColor, 0.20, 0.76, 0.71);
+        }
+        gl.drawArrays(gl.LINES, 0, plateBorderVertexCount);
+      }
     }
 
     if (shadowBuffer && bgMode !== 'transparent' && (vertexCount > 0 || wireVertexCount > 0)) {
@@ -801,10 +891,11 @@ const Viewer3D = (() => {
       vertexCount = 0;
       wireVertexCount = linesData.linePositions.length / 3;
       currentDims = linesData.dimensions;
+      currentScale = linesData.scale || 1;
 
       gl.bindBuffer(gl.ARRAY_BUFFER, wireBuffer);
       gl.bufferData(gl.ARRAY_BUFFER, linesData.linePositions, gl.STATIC_DRAW);
-      buildFloorGrid(linesData.floorY);
+      buildFloorGrid(linesData.floorY, currentPlate);
 
       yaw = targetYaw = 0.68;
       pitch = targetPitch = 0.45;
@@ -828,6 +919,7 @@ const Viewer3D = (() => {
     vertexCount = mesh.positions.length / 3;
     wireVertexCount = mesh.wireframePositions.length / 3;
     currentDims = mesh.dimensions;
+    currentScale = mesh.scale || 1;
 
     gl.bindBuffer(gl.ARRAY_BUFFER, posBuffer);
     gl.bufferData(gl.ARRAY_BUFFER, mesh.positions, gl.STATIC_DRAW);
@@ -838,7 +930,7 @@ const Viewer3D = (() => {
     gl.bindBuffer(gl.ARRAY_BUFFER, wireBuffer);
     gl.bufferData(gl.ARRAY_BUFFER, mesh.wireframePositions, gl.STATIC_DRAW);
 
-    buildFloorGrid(mesh.floorY);
+    buildFloorGrid(mesh.floorY, currentPlate);
 
     yaw = targetYaw = 0.68;
     pitch = targetPitch = 0.45;
@@ -911,6 +1003,30 @@ const Viewer3D = (() => {
     requestRender();
   }
 
+  function setBuildPlate(plate) {
+    if (plate && Number(plate.x) > 0 && Number(plate.y) > 0) {
+      currentPlate = {
+        x: Math.round(Number(plate.x)),
+        y: Math.round(Number(plate.y)),
+        z: Math.round(Number(plate.z) || 0),
+        name: String(plate.name || '')
+      };
+    } else {
+      currentPlate = null;
+    }
+    if (gl && gridBuffer) {
+      buildFloorGrid(currentFloorY, currentPlate);
+      if (currentPlate && currentScale > 0) {
+        const plateDiag = Math.hypot(currentPlate.x, currentPlate.y) * currentScale;
+        targetDistance = Math.max(2.4, Math.min(14.0, Math.max(2.6, plateDiag * 1.05)));
+      } else {
+        targetDistance = 2.6;
+      }
+      requestRender();
+    }
+    return Object.assign({ plate: currentPlate, dims: currentDims }, evaluatePlateFit(currentPlate, currentDims));
+  }
+
   function setBackgroundMode(mode) {
     bgMode = ['studio-dark', 'studio-light', 'transparent'].includes(mode) ? mode : 'studio-dark';
     requestRender();
@@ -942,6 +1058,7 @@ const Viewer3D = (() => {
     toggleWireframe,
     toggleGrid,
     setGridVisible,
+    setBuildPlate,
     setBackgroundMode,
     setOnAutoRotateChange,
     getCurrentDimensionsText,

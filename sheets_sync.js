@@ -413,8 +413,8 @@ const SheetsSync = (() => {
 
     if (idMap[TAB_PRN] !== undefined) {
       const sid = idMap[TAB_PRN];
-      styleHeaderRow(sid, 8);
-      setColWidths(sid, [180, 95, 115, 95, 130, 105, 165, 90]);
+      styleHeaderRow(sid, 9);
+      setColWidths(sid, [180, 95, 115, 95, 130, 105, 165, 90, 145]);
       setColNumberFmt(sid, 1, 'NUMBER', '#,##0');
       setColNumberFmt(sid, 2, 'CURRENCY', '€ #,##0.00');
       setColNumberFmt(sid, 3, 'NUMBER', '0.0');
@@ -634,7 +634,7 @@ const SheetsSync = (() => {
   function buildPrintersRows(printers) {
     const headers = [
       'Stampante', 'Potenza (W)', 'Usura (€/stampa)', 'Ore Totali',
-      'Ore da Manutenzione', 'Intervallo (h)', 'Stato Manutenzione', 'Predefinita'
+      'Ore da Manutenzione', 'Intervallo (h)', 'Stato Manutenzione', 'Predefinita', 'Piatto (mm)'
     ];
     const active = (printers || []).filter((p) => p && !p.deleted);
     const rows = [headers];
@@ -650,6 +650,7 @@ const SheetsSync = (() => {
         else if (sinceH >= intervalH * 0.85) st = 'In scadenza';
         else st = 'OK';
       }
+      const bedStr = (pr.bedX && pr.bedY) ? `${pr.bedX} × ${pr.bedY} × ${pr.bedZ || 250}` : '';
       rows.push([
         pr.name || '',
         Number(pr.watts) || 0,
@@ -658,7 +659,8 @@ const SheetsSync = (() => {
         sinceH,
         intervalH,
         st,
-        pr.isDefault ? 'Sì' : 'No'
+        pr.isDefault ? 'Sì' : 'No',
+        bedStr
       ]);
     }
     return rows;
@@ -688,7 +690,7 @@ const SheetsSync = (() => {
         `'${TAB_CAT}'!A1:R`,
         `'${TAB_FIL}'!A1:N`,
         `'${TAB_QUEUE}'!A1:K`,
-        `'${TAB_PRN}'!A1:H`
+        `'${TAB_PRN}'!A1:I`
       ]
     });
 

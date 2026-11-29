@@ -1,4 +1,4 @@
-// PartVault Studio v5.1.1 — Shell App Nativa 10/10 (PWA)
+// PartVault Studio v5.3.0 — Shell App Nativa 10/10 (PWA)
 // Non modifica app.js: mantiene 100% compatibilità con l'estensione Chrome.
 // Novità v4.3.7-app:
 //  - Condivisione nativa Foto + Scheda su WhatsApp (navigator.share con File)
@@ -512,7 +512,7 @@
     wrap.setAttribute('aria-label', 'Scansiona etichetta QR');
     wrap.innerHTML = `
       <div class="pwa-scan-top">
-        <strong>Inquadra l'etichetta QR</strong>
+        <strong>Inquadra QR o Barcode</strong>
         <div class="pwa-scan-top-acts">
           <button type="button" class="btn btn-sm pwa-torch-btn hidden" id="pwa-scan-torch" aria-label="Accendi o spegni torcia" aria-pressed="false">${ICON.torch}<span>Torcia</span></button>
           <button type="button" class="btn btn-sm" id="pwa-scan-close">Chiudi</button>
@@ -527,7 +527,7 @@
       <form id="pwa-scan-form" class="pwa-scan-form" autocomplete="off">
         <label for="pwa-scan-code">Oppure scrivi il codice</label>
         <div class="pwa-scan-row">
-          <input id="pwa-scan-code" class="form-control" type="text" placeholder="PAN-MON-001 o BAM-PETGCF-NER" autocapitalize="characters" enterkeyhint="go">
+          <input id="pwa-scan-code" class="form-control" type="text" placeholder="PAN-MON-001, BAM-PETGCF-NER o EAN-13" autocapitalize="characters" enterkeyhint="go">
           <button type="submit" class="btn btn-primary">Apri</button>
         </div>
       </form>`;
@@ -588,8 +588,17 @@
     updateModalState();
 
     let useNativeDetector = false;
+    let supportedNativeFormats = ['qr_code'];
+    const wantedFormats = ['qr_code', 'ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_39'];
     if ('BarcodeDetector' in window) {
-      try { useNativeDetector = (await window.BarcodeDetector.getSupportedFormats()).includes('qr_code'); } catch { useNativeDetector = false; }
+      try {
+        const avail = await window.BarcodeDetector.getSupportedFormats();
+        const filtered = wantedFormats.filter((f) => avail.includes(f));
+        if (filtered.length > 0) {
+          supportedNativeFormats = filtered;
+          useNativeDetector = true;
+        }
+      } catch { useNativeDetector = false; }
     }
     const useJsFallback = !useNativeDetector && typeof window.QRCodeDecoder === 'object' && typeof window.QRCodeDecoder.decode === 'function';
 
@@ -637,12 +646,13 @@
     try { await video.play(); } catch { /* ignore */ }
 
     if (engEl) {
-      engEl.textContent = useNativeDetector ? 'Scanner QR HD' : 'Scanner QR locale (iOS / Safari)';
+      const has1D = useNativeDetector && supportedNativeFormats.some((f) => f !== 'qr_code');
+      engEl.textContent = has1D ? 'Scanner QR + Barcode (EAN/UPC)' : (useNativeDetector ? 'Scanner QR HD' : 'Scanner QR locale (iOS / Safari)');
       engEl.classList.remove('hidden');
     }
 
     if (useNativeDetector) {
-      const detector = new window.BarcodeDetector({ formats: ['qr_code'] });
+      const detector = new window.BarcodeDetector({ formats: supportedNativeFormats });
       const tickNative = async () => {
         if (!scanStream) return;
         try {
@@ -725,10 +735,18 @@
     const code = String(raw || '').trim();
     if (!code) return;
     let isFilament = false;
+    let isKnownBarcode = false;
     try {
       const fils = (await Platform.getStorage('filaments_v1', [])) || [];
-      isFilament = fils.some((f) => f && !f.deleted && String(f.code || '').toLowerCase() === code.toLowerCase());
+      const low = code.toLowerCase();
+      isFilament = fils.some((f) => f && !f.deleted && String(f.code || '').toLowerCase() === low);
+      isKnownBarcode = fils.some((f) => f && !f.deleted && String(f.barcode || '').trim().toLowerCase() === low);
     } catch { /* ignore */ }
+
+    if ((isKnownBarcode || /^[0-9]{8,14}$/.test(code)) && typeof window.PartVaultBarcodeLookup === 'function') {
+      await window.PartVaultBarcodeLookup(code, { openModalIfNew: true });
+      return;
+    }
 
     const targetView = isFilament ? 'filaments' : 'catalog';
     goView(targetView);

@@ -4513,7 +4513,7 @@ body.density-compact .card-overlay-top .id-pill { font-size: 11px; padding: 2px 
   .editor-camera-bar { display: flex; }
 }
 
-/* v5.1.1 — Smooth fade-in for decoded cover & preview photos */
+/* v5.3.0 — Smooth fade-in for decoded cover & preview photos */
 @keyframes pvImgFadeIn {
   from { opacity: 0; }
   to { opacity: 1; }
@@ -4533,7 +4533,7 @@ body.density-compact .card-overlay-top .id-pill { font-size: 11px; padding: 2px 
   }
 }
 
-/* v5.1.1: Catalog chunked pagination & device storage quota indicator */
+/* v5.3.0: Catalog chunked pagination & device storage quota indicator */
 .catalog-load-more {
   display: flex;
   justify-content: center;
@@ -4551,7 +4551,7 @@ body.density-compact .card-overlay-top .id-pill { font-size: 11px; padding: 2px 
 }
 
 /* ==========================================================================
-   v5.1.1 — UX / UI / Ergonomia: Card Pulite, Settings a Tab, Editor Rapido,
+   v5.3.0 — UX / UI / Ergonomia: Card Pulite, Settings a Tab, Editor Rapido,
    Onboarding, Skeleton Loader & Lock-Screen Adattiva al Tema
    ========================================================================== */
 
@@ -4830,7 +4830,7 @@ body.density-compact .card-overlay-top .id-pill { font-size: 11px; padding: 2px 
 }
 
 /* ==========================================================================
-   v5.1.1 — VISUAL POLISH 10/10
+   v5.3.0 — VISUAL POLISH 10/10
    Motion, Kanban Drag-and-Drop, Bobine Radiali, Micro-feedback,
    Header Pulito, Logo Studio, Stati Vuoti Vettoriali & Assi XYZ 3D
    ========================================================================== */
@@ -4999,7 +4999,7 @@ svg.ico { stroke-width: var(--ico-stroke); }
 }
 
 /* ==========================================================================
-   v5.1.1 — FLUID MOTION ENGINE (60/120fps GPU-Composited Choreography)
+   v5.3.0 — FLUID MOTION ENGINE (60/120fps GPU-Composited Choreography)
    ========================================================================== */
 
 /* 1) Tactile Press & Micro-Elevation on Interactive Controls */
@@ -5273,4 +5273,108 @@ svg.ico { stroke-width: var(--ico-stroke); }
   .pv-tab-ink, .modal-backdrop, .drawer-backdrop, .lightbox, .cmd-backdrop, .quote-dock {
     transition: none !important;
   }
+}
+
+/* ==========================================================================
+   v5.3.0 — Piatto di Stampa Stampanti, Verifica Ingombro & Viewer 3D Plate
+   ========================================================================== */
+.printer-add-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: var(--radius-ctrl);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+.printer-bed-add-row {
+  display: grid;
+  grid-template-columns: minmax(210px, 2.2fr) repeat(3, minmax(78px, 0.8fr)) minmax(150px, 1.1fr);
+  gap: 10px;
+  align-items: end;
+}
+@media (max-width: 960px) {
+  .printer-bed-add-row {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .printer-bed-add-row > :first-child,
+  .printer-bed-add-row > :last-child {
+    grid-column: 1 / -1;
+  }
+}
+
+.micro-tag.bed-tag {
+  background: var(--primary-soft);
+  color: var(--primary);
+  border-color: rgb(var(--primary-rgb) / 0.35);
+}
+
+.printer-bed-inline-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+}
+.printer-bed-inline-lbl,
+.printer-bed-unit {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+.printer-bed-preset-sel {
+  width: auto !important;
+  min-width: 118px;
+  padding: 3px 8px !important;
+  font-size: 11.5px !important;
+  height: 28px;
+}
+.printer-bed-dim input.form-control {
+  width: 60px !important;
+  padding: 3px 6px !important;
+  font-size: 11.5px !important;
+  height: 28px;
+  font-family: var(--mono);
+  text-align: center;
+}
+
+.bed-fit-badge {
+  margin-top: 6px;
+  padding: 6px 10px;
+  border-radius: var(--radius-ctrl);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.35;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-2);
+  color: var(--text-secondary);
+}
+.bed-fit-badge.is-ok {
+  background: var(--success-soft);
+  border-color: rgba(91, 214, 154, 0.38);
+  color: var(--success);
+}
+.bed-fit-badge.is-err {
+  background: var(--danger-soft);
+  border-color: rgba(242, 112, 122, 0.45);
+  color: var(--danger);
+}
+.bed-fit-badge.is-info {
+  background: var(--surface-2);
+  color: var(--text-muted);
+}
+
+.viewer3d-badge.is-fit-ok {
+  border-color: rgba(91, 214, 154, 0.55);
+  color: #5BD69A;
+}
+.viewer3d-badge.is-fit-err {
+  border-color: rgba(242, 112, 122, 0.65);
+  color: #F2707A;
+}
+.v3d-capture-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
 }
