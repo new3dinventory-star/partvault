@@ -1690,6 +1690,9 @@
     document.documentElement.setAttribute('data-theme', isDark ? 'dark' : 'light');
     $('theme-toggle-label').textContent = isDark ? 'Chiaro' : 'Scuro';
 
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) metaTheme.setAttribute('content', isDark ? '#15191E' : '#E4E7EA');
+
     const isCompact = state.settings.density === 'compact';
     document.body.classList.toggle('density-compact', isCompact);
     $('btn-density-toggle').textContent = isCompact ? 'Comoda' : 'Compatta';
@@ -1702,7 +1705,71 @@
     $('brand-name-display').textContent = company;
     $('client-brand-display').textContent = company;
     $('sidebar-operator-label').textContent = state.settings.operatorName || 'Operatore';
+
+    const customLogo = state.settings.customLogo || '';
+    const applyLogoImg = (el, fallbackSrc) => {
+      if (el) el.src = customLogo || fallbackSrc;
+    };
+    applyLogoImg($('brand-logo-img'), 'icons/icon48.png');
+    applyLogoImg($('client-logo-img'), 'icons/icon48.png');
+    applyLogoImg($('lock-logo-img'), 'icons/icon128.png');
+    applyLogoImg($('s-logo-preview'), 'icons/icon48.png');
+    const pwaBarLogo = document.querySelector('#pv-appbar .pv-logo');
+    if (pwaBarLogo) pwaBarLogo.src = customLogo || 'icons/icon-192.png';
+    if ($('btn-reset-logo')) $('btn-reset-logo').classList.toggle('hidden', !customLogo);
+
     updateSyncStatusUI();
+  }
+
+  function appendPrintBrandBlock(headerEl, companyName) {
+    const brandWrap = headerEl.querySelector('.print-company');
+    if (!brandWrap) return;
+    brandWrap.innerHTML = '';
+    const logoSrc = state.settings.customLogo || 'icons/icon48.png';
+    const im = document.createElement('img');
+    im.className = 'print-logo';
+    im.src = logoSrc;
+    im.alt = '';
+    const span = document.createElement('span');
+    span.textContent = companyName;
+    brandWrap.append(im, span);
+  }
+
+  async function processAndSaveCustomLogo(file) {
+    if (!file || !file.type || !file.type.startsWith('image/')) {
+      showToast('Seleziona un file immagine valido (PNG, JPG, WebP, SVG).', 'error');
+      return;
+    }
+    try {
+      const imgUrl = URL.createObjectURL(file);
+      let img;
+      try {
+        img = await new Promise((resolve, reject) => {
+          const el = new Image();
+          el.onload = () => resolve(el);
+          el.onerror = reject;
+          el.src = imgUrl;
+        });
+      } finally {
+        URL.revokeObjectURL(imgUrl);
+      }
+      const maxDim = 160;
+      const ratio = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+      const tw = Math.max(1, Math.round((img.width || 160) * ratio));
+      const th = Math.max(1, Math.round((img.height || 160) * ratio));
+      const canvas = document.createElement('canvas');
+      canvas.width = tw;
+      canvas.height = th;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0, tw, th);
+      const dataUrl = canvas.toDataURL('image/png');
+      state.settings.customLogo = dataUrl;
+      await saveSettings();
+      applyThemeAndBrand();
+      showToast('Logo Studio aggiornato! Visibile in header, PIN, Side Panel e PDF.', 'success');
+    } catch {
+      showToast('Impossibile elaborare l'immagine selezionata.', 'error');
+    }
   }
 
   function updateSyncStatusUI() {
@@ -1924,7 +1991,12 @@
     const cardEl = $('catalog-grid').querySelector(`article.part-card[data-part-id="${CSS.escape(partId)}"]`);
     if (cardEl && state.viewMode === 'grid' && state.statusFilter !== 'low-stock' && state.statusFilter !== 'alerts' && state.sortBy !== 'stock-asc') {
       const qtyEl = cardEl.querySelector('.stock-qty-val');
-      if (qtyEl) qtyEl.textContent = String(next);
+      if (qtyEl) {
+        qtyEl.textContent = String(next);
+        qtyEl.classList.remove('pv-bump');
+        void qtyEl.offsetWidth;
+        qtyEl.classList.add('pv-bump');
+      }
       const sRow = cardEl.querySelector('.card-stock-row');
       if (sRow) {
         const low = isPartLowStock(part);
@@ -2377,7 +2449,7 @@
       header.className = 'print-header';
       const titleLbl = req.kind === 'filament' ? 'Etichette Libreria Filamenti QR' : 'Etichette Magazzino QR';
       header.innerHTML = `<div class="print-company"></div><div class="print-meta">${titleLbl} · ${today}<br>${req.items.length} etichette</div>`;
-      header.querySelector('.print-company').textContent = company;
+      appendPrintBrandBlock(header, company);
       sheet.appendChild(header);
 
       const grid = document.createElement('div');
@@ -2678,7 +2750,7 @@
     const header = document.createElement('div');
     header.className = 'print-header';
     header.innerHTML = `<div class="print-company"></div><div class="print-meta">Preventivo Cliente · ${today}${clientName ? '<br>Spett.le <strong></strong>' : ''}</div>`;
-    header.querySelector('.print-company').textContent = company;
+    appendPrintBrandBlock(header, company);
     if (clientName) header.querySelector('.print-meta strong').textContent = clientName;
     sheet.appendChild(header);
 
@@ -3514,6 +3586,24 @@
 
       const card = document.createElement('article');
       card.className = 'queue-card ' + jobCardStatusClass(job.status);
+      card.dataset.jobId = job.id;
+      card.dataset.jobStatus = job.status;
+      if (job.status !== 'Completato') {
+        card.draggable = true;
+        card.addEventListener('dragstart', (ev) => {
+          state.draggingJobId = job.id;
+          card.classList.add('is-dragging');
+          try {
+            ev.dataTransfer.effectAllowed = 'move';
+            ev.dataTransfer.setData('text/plain', job.id);
+          } catch { /* ignore */ }
+        });
+        card.addEventListener('dragend', () => {
+          state.draggingJobId = null;
+          card.classList.remove('is-dragging');
+          document.querySelectorAll('.queue-col.is-drop-target').forEach((c) => c.classList.remove('is-drop-target'));
+        });
+      }
 
       const thumbWrap = document.createElement('div');
       const cover = part ? getCoverPhotoRef(part) : null;
@@ -3695,6 +3785,33 @@
         const colJobs = filtered.filter((j) => j.status === colDef.status);
         const colEl = document.createElement('div');
         colEl.className = 'queue-col ' + colDef.cls;
+        colEl.dataset.colStatus = colDef.status;
+
+        colEl.addEventListener('dragover', (ev) => {
+          if (!state.draggingJobId) return;
+          ev.preventDefault();
+          try { ev.dataTransfer.dropEffect = 'move'; } catch { /* ignore */ }
+          colEl.classList.add('is-drop-target');
+        });
+        colEl.addEventListener('dragleave', (ev) => {
+          if (!colEl.contains(ev.relatedTarget)) {
+            colEl.classList.remove('is-drop-target');
+          }
+        });
+        colEl.addEventListener('drop', (ev) => {
+          ev.preventDefault();
+          colEl.classList.remove('is-drop-target');
+          const draggedId = state.draggingJobId || (ev.dataTransfer && ev.dataTransfer.getData('text/plain'));
+          state.draggingJobId = null;
+          if (!draggedId) return;
+          const jobObj = state.printQueue.find((j) => j.id === draggedId);
+          if (!jobObj || jobObj.status === colDef.status) return;
+          if (colDef.status === 'Completato') {
+            completeJobOrder(draggedId, false);
+          } else {
+            updateJobStatus(draggedId, colDef.status);
+          }
+        });
 
         const colHead = document.createElement('div');
         colHead.className = 'queue-col-head';
@@ -4943,9 +5060,14 @@
 
         const colorRow = document.createElement('div');
         colorRow.className = 'filament-color-row';
+        const spRadial = getFilamentSpoolMetrics(f);
         const swatch = document.createElement('span');
-        swatch.className = 'spool-swatch';
+        swatch.className = 'spool-swatch' + (spRadial.level !== 'ok' ? ' is-lvl-' + spRadial.level : '');
+        swatch.style.setProperty('--spool-color', f.colorHex || '#6b7280');
+        swatch.style.setProperty('--spool-pct', `${spRadial.pct}%`);
         swatch.style.background = f.colorHex || '#6b7280';
+        swatch.dataset.pct = `${spRadial.pct}%`;
+        swatch.title = `${f.colorName} — ${spRadial.remaining} g residui (${spRadial.pct}%)`;
         const colTxt = document.createElement('div');
         colTxt.style.minWidth = '0';
         const modTitle = document.createElement('h3');
@@ -8009,7 +8131,7 @@
     const header = document.createElement('div');
     header.className = 'print-header';
     header.innerHTML = `<div class="print-company"></div><div class="print-meta">Scheda Prodotto · ${today}<br>Rif. <strong></strong></div>`;
-    header.querySelector('.print-company').textContent = company;
+    appendPrintBrandBlock(header, company);
     header.querySelector('.print-meta strong').textContent = part.id;
 
     const title = document.createElement('h1');
@@ -8593,7 +8715,7 @@
 
       const manifest = {
         app: 'PartVault',
-        version: '4.5.0',
+        version: '5.0.0',
         format: 'zip-v1',
         exportedAt: new Date().toISOString(),
         taxonomy: state.taxonomy,
@@ -9922,7 +10044,7 @@
 
     $('btn-copy-apps-script').addEventListener('click', async () => {
       await navigator.clipboard.writeText(DriveSync.APPS_SCRIPT_TEMPLATE);
-      showToast('Script v4.5.0 copiato! Incollalo su script.google.com.', 'success');
+      showToast('Script v5.0.0 copiato! Incollalo su script.google.com.', 'success');
     });
 
     const onAutoSyncSettingChange = async () => {
@@ -10078,6 +10200,23 @@
     $('btn-sheets-pull').addEventListener('click', pullPriceAndStockFromGoogleSheet);
 
     // Settings: General, Security, Backup
+    if ($('btn-upload-logo') && $('s-logo-input')) {
+      $('btn-upload-logo').addEventListener('click', () => $('s-logo-input').click());
+      $('s-logo-input').addEventListener('change', async (e) => {
+        const f = e.target.files && e.target.files[0];
+        e.target.value = '';
+        if (f) await processAndSaveCustomLogo(f);
+      });
+    }
+    if ($('btn-reset-logo')) {
+      $('btn-reset-logo').addEventListener('click', async () => {
+        state.settings.customLogo = '';
+        await saveSettings();
+        applyThemeAndBrand();
+        showToast('Logo predefinito PartVault ripristinato.', 'info');
+      });
+    }
+
     $('btn-save-general').addEventListener('click', async () => {
       state.settings.companyName = $('s-company').value.trim() || 'PartVault Studio';
       state.settings.operatorName = $('s-operator').value.trim() || 'Operatore';

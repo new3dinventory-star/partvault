@@ -988,7 +988,7 @@ html.is-pwa-root { overscroll-behavior-y: none; }
 
 
 /* ==========================================================================
-   v4.5.0-app — Rifinitura Grafica Finale (9.5/10):
+   v5.0.0-app — Rifinitura Grafica Finale (9.5/10):
    Primo schermo compatto, Card mobile bilanciate, Fix Vista Cliente & Tema Chiaro,
    Raggi coerenti con "Piano di Stampa", Swipe Indicator mai tagliato
    ========================================================================== */
@@ -1153,7 +1153,7 @@ html.is-pwa-root { overscroll-behavior-y: none; }
   }
 }
 
-/* v4.5.0: Keyboard & Switch accessibility focus-visible ring across PWA native shell */
+/* v5.0.0: Keyboard & Switch accessibility focus-visible ring across PWA native shell */
 body.is-pwa #pv-appbar button:focus-visible,
 body.is-pwa #pv-fab:focus-visible,
 body.is-pwa .sidebar-nav .nav-item:focus-visible,
@@ -1167,7 +1167,7 @@ body.is-pwa .pv-fchip:focus-visible {
 }
 
 /* ==========================================================================
-   v4.5.0 — Ergonomia Touch >= 44px, Raggi Industriali & Badge Filtri Mobile
+   v5.0.0 — Ergonomia Touch >= 44px, Raggi Industriali & Badge Filtri Mobile
    ========================================================================== */
 .pv-search-filter-pill {
   position: absolute;
@@ -1243,5 +1243,54 @@ body.is-pwa .pv-fchip:focus-visible {
   body.is-pwa .modal.modal-sm,
   body.is-pwa .pv-sheet {
     border-radius: 14px 14px 0 0;
+  }
+}
+
+/* ==========================================================================
+   v5.0.0 — Calibrated Light Theme Mobile Chrome & QR Scan Confirmation Flash
+   ========================================================================== */
+.pwa-scan-frame.pv-scan-ok {
+  border-color: #5BD69A !important;
+  box-shadow: 0 0 0 4px rgba(91, 214, 154, 0.35), 0 0 28px rgba(91, 214, 154, 0.55) !important;
+  transform: scale(1.03);
+  transition: transform 0.14s var(--ease), border-color 0.12s, box-shadow 0.12s;
+}
+.pwa-scan-frame.pv-scan-ok .pwa-scan-laser {
+  background: #5BD69A !important;
+}
+
+@media (max-width: 1180px) {
+  [data-theme="light"] body.is-pwa #pv-appbar,
+  html[data-theme="light"] body.is-pwa #pv-appbar {
+    background: rgba(244, 245, 246, 0.94);
+    color: var(--text);
+    border-bottom: 1px solid var(--border-strong);
+  }
+  html[data-theme="light"] body.is-pwa #pv-appbar .pv-bar-title,
+  html[data-theme="light"] body.is-pwa #pv-appbar .pv-icon-btn {
+    color: var(--text);
+  }
+  html[data-theme="light"] body.is-pwa .sidebar-nav {
+    background: rgba(255, 255, 255, 0.95);
+    border-top: 1px solid var(--border-strong);
+    box-shadow: 0 -4px 18px rgba(27, 33, 40, 0.08);
+  }
+  html[data-theme="light"] body.is-pwa .nav-item {
+    color: var(--text-muted);
+  }
+  html[data-theme="light"] body.is-pwa .nav-item.active {
+    color: var(--primary);
+  }
+  html[data-theme="light"] body.is-pwa .nav-item.active svg.ico {
+    background: var(--primary-soft);
+    color: var(--primary);
+  }
+  html[data-theme="light"] body.is-pwa .nav-badge {
+    background: var(--surface-2);
+    color: var(--text-secondary);
+  }
+  html[data-theme="light"] body.is-pwa .nav-item.active .nav-badge {
+    background: var(--primary);
+    color: var(--on-primary);
   }
 }

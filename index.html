@@ -3,10 +3,11 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <title>PartVault Studio v4.5.0</title>
+  <title>PartVault Studio v5.0.0</title>
   <meta name="theme-color" content="#15191E">
   <meta name="description" content="PartVault Studio: catalogo ricambi, bobine e coda di stampa dell'officina 3D, sincronizzati con Google Drive.">
   <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/svg+xml" href="icons/favicon.svg">
   <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -22,7 +23,7 @@
   <!-- Lock / PIN Screen -->
   <div id="lock-screen" class="lock-screen hidden" role="dialog" aria-modal="true">
     <div class="lock-card">
-      <img src="icons/icon128.png" alt="PartVault">
+      <img id="lock-logo-img" src="icons/icon128.png" alt="PartVault">
       <h2 id="lock-title">Accesso Protetto</h2>
       <p id="lock-subtitle">Inserisci il PIN per accedere all'archivio PartVault.</p>
       <form id="lock-form" autocomplete="off">
@@ -42,12 +43,12 @@
     <aside class="sidebar staff-only" aria-label="Menu principale">
       <div class="sidebar-brand">
         <div class="brand-logo-wrap">
-          <img src="icons/icon48.png" alt="PartVault">
+          <img id="brand-logo-img" src="icons/icon48.png" alt="PartVault">
         </div>
         <div class="sidebar-brand-text" style="min-width:0; flex:1;">
           <div class="brand-name" id="brand-name-display">PartVault Studio</div>
           <div class="brand-meta">
-            <span class="ver-pill">v4.5.0</span>
+            <span class="ver-pill">v5.0.0</span>
             <span id="sidebar-operator-label" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">Operatore</span>
           </div>
         </div>
@@ -169,7 +170,7 @@
       <!-- Sticky Command Bar -->
       <header class="command-bar">
         <div class="client-brand-inline">
-          <img src="icons/icon48.png" alt="Logo">
+          <img id="client-logo-img" src="icons/icon48.png" alt="Logo">
           <div class="brand-name" id="client-brand-display">PartVault Studio</div>
         </div>
 
@@ -316,7 +317,12 @@
         <div id="catalog-load-more" class="catalog-load-more hidden"></div>
 
         <div id="empty-state" class="empty-state hidden">
-          <svg class="ico" style="width:42px; height:42px; color:var(--copper); opacity:0.85;" viewBox="0 0 24 24"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>
+          <svg class="empty-illus" viewBox="0 0 120 84" fill="none" aria-hidden="true">
+            <path d="M10 68H110M18 75H102" stroke="currentColor" stroke-opacity="0.22" stroke-width="1.5" stroke-dasharray="3 4"/>
+            <path d="M60 12L94 30V58L60 76L26 58V30L60 12Z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
+            <path d="M26 30L60 48L94 30M60 48V76" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+            <rect x="46" y="21" width="28" height="8" rx="2" fill="var(--tape)" stroke="var(--tape-ink)" stroke-width="1"/>
+          </svg>
           <h3>Nessun articolo trovato</h3>
           <p id="empty-state-msg">Crea la prima scheda pezzo: trascina un file <code>.3mf</code> per autocompilare peso, tempo di stampa, materiale e anteprima, oppure carica l'esempio Panatta.</p>
           <div class="empty-actions">
@@ -389,7 +395,12 @@
         <div id="queue-list" class="queue-list"></div>
 
         <div id="queue-empty" class="empty-state hidden">
-          <svg class="ico" style="width:42px; height:42px; color:var(--copper); opacity:0.85;" viewBox="0 0 24 24"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+          <svg class="empty-illus" viewBox="0 0 120 84" fill="none" aria-hidden="true">
+            <rect x="18" y="14" width="84" height="56" rx="6" stroke="currentColor" stroke-width="1.8"/>
+            <path d="M18 30H102" stroke="currentColor" stroke-opacity="0.4" stroke-width="1.5"/>
+            <path d="M52 30V42L60 50L68 42V30" stroke="var(--primary)" stroke-width="2" stroke-linejoin="round"/>
+            <path d="M36 60H84" stroke="var(--tape)" stroke-width="3" stroke-linecap="round"/>
+          </svg>
           <h3>Nessuna stampa in coda</h3>
           <p id="queue-empty-msg">Aggiungi un ordine cliente qui oppure premi <strong>+ Coda</strong> direttamente da qualsiasi scheda del Catalogo o dal Preventivatore.</p>
           <div class="empty-actions">
@@ -524,7 +535,12 @@
         </div>
 
         <div id="filaments-empty" class="empty-state hidden">
-          <svg class="ico" style="width:42px; height:42px; color:var(--copper); opacity:0.85;" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/></svg>
+          <svg class="empty-illus" viewBox="0 0 120 84" fill="none" aria-hidden="true">
+            <circle cx="60" cy="42" r="30" stroke="currentColor" stroke-width="2"/>
+            <circle cx="60" cy="42" r="22" stroke="var(--primary)" stroke-width="1.6" stroke-dasharray="6 4"/>
+            <circle cx="60" cy="42" r="10" stroke="currentColor" stroke-width="2"/>
+            <path d="M88 52H106" stroke="var(--tape)" stroke-width="2.5" stroke-linecap="round"/>
+          </svg>
           <h3>Nessun filamento in libreria</h3>
           <p id="filaments-empty-msg">Registra le tue bobine con colore, modello, codice e ubicazione per trovarle subito in officina e collegarle alle schede pezzo.</p>
           <div class="empty-actions">
@@ -640,6 +656,10 @@
             </table>
           </div>
           <div id="assets-empty" class="empty-state hidden">
+            <svg class="empty-illus" viewBox="0 0 120 84" fill="none" aria-hidden="true">
+            <path d="M16 24C16 20.7 18.7 18 22 18H46L54 26H98C101.3 26 104 28.7 104 32V64C104 67.3 101.3 70 98 70H22C18.7 70 16 67.3 16 64V24Z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
+            <path d="M32 44H88M32 54H68" stroke="var(--primary)" stroke-opacity="0.7" stroke-width="1.8" stroke-linecap="round"/>
+          </svg>
             <h3>Nessun elemento trovato</h3>
             <p>Aggiungi una scheda pezzo nel Catalogo: tutti i suoi file e foto appariranno qui raggruppati in un unico elemento.</p>
           </div>
@@ -760,7 +780,7 @@
 
             <div id="sync-panel-bridge">
               <div class="info-banner success">
-                <strong>Zero Google Cloud Console e Zero Drive Desktop:</strong> 1) Clicca <em>Copia Script v4.5.0 (.gs)</em> &rarr; 2) Incollalo su <strong>script.google.com</strong> (imposta <code>SECRET_KEY</code>) &rarr; 3) <em>Deployment &rarr; App Web</em> &rarr; 4) Incolla URL e chiave qui sotto.
+                <strong>Zero Google Cloud Console e Zero Drive Desktop:</strong> 1) Clicca <em>Copia Script v5.0.0 (.gs)</em> &rarr; 2) Incollalo su <strong>script.google.com</strong> (imposta <code>SECRET_KEY</code>) &rarr; 3) <em>Deployment &rarr; App Web</em> &rarr; 4) Incolla URL e chiave qui sotto.
               </div>
               <div class="form-grid">
                 <div class="form-group">
@@ -773,7 +793,7 @@
                 </div>
               </div>
               <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:11px;">
-                <button type="button" id="btn-copy-apps-script" class="btn btn-sm">Copia Script v4.5.0 (.gs)</button>
+                <button type="button" id="btn-copy-apps-script" class="btn btn-sm">Copia Script v5.0.0 (.gs)</button>
                 <button type="button" id="btn-save-sync-config" class="btn btn-sm">Salva Configurazione</button>
                 <button type="button" id="btn-test-bridge" class="btn btn-sm">Testa Connessione</button>
                 <button type="button" id="btn-run-bridge-sync" class="btn btn-sm btn-primary">Sincronizza Ora</button>
@@ -865,6 +885,18 @@
               <div class="form-group">
                 <label for="s-operator">Nome Operatore (log &amp; revisioni)</label>
                 <input id="s-operator" class="form-control" type="text" placeholder="Es. Marco / Laboratorio">
+              </div>
+              <div class="form-group full">
+                <label for="s-logo-input">Logo Azienda / Studio <span class="opt">(header, PIN, Side Panel e PDF clienti)</span></label>
+                <div class="studio-logo-picker">
+                  <img id="s-logo-preview" class="studio-logo-preview" src="icons/icon48.png" alt="Anteprima logo studio">
+                  <div class="studio-logo-actions">
+                    <button type="button" id="btn-upload-logo" class="btn btn-xs btn-primary">Carica Logo PNG/JPG</button>
+                    <button type="button" id="btn-reset-logo" class="btn btn-xs hidden">Ripristina Predefinito</button>
+                    <input id="s-logo-input" type="file" accept="image/*" class="hidden">
+                    <span class="studio-logo-hint">Ottimizzato automaticamente a 160×160 px.</span>
+                  </div>
+                </div>
               </div>
               <div class="form-group full">
                 <label for="s-id-format">Formato Codifica Articoli ([MARCA]-[MODELLO]-...)</label>
@@ -1461,6 +1493,7 @@
             <div class="pv-spinner"></div>
             <span>Elaborazione geometria 3D…</span>
           </div>
+          <div class="viewer3d-axes-legend" aria-hidden="true"><span class="ax-x">X</span><span class="ax-z">Z↑</span><span class="ax-y">Y</span></div>
           <div class="viewer3d-hint">Trascina ruota · Rotella zoom · Doppio clic reset</div>
           <div class="viewer3d-hud">
             <span id="v3d-dims-badge" class="viewer3d-badge">Caricamento modello 3D...</span>

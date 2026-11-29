@@ -1,4 +1,4 @@
-// PartVault v3.9 — Offline WebGL 3D Studio Viewer (.STL, .3MF & .GCODE)
+// PartVault v5.0 — Offline WebGL 3D Studio Viewer (.STL, .3MF & .GCODE)
 // Fix v3.1: vero wireframe a 3 spigoli per triangolo, viste camera preset (Iso/Fronte/Lato/Alto),
 // selettore materiale/colore (Acciaio/Rame/Grafite) e doppio clic per reset vista.
 
@@ -12,6 +12,8 @@ const Viewer3D = (() => {
   let wireBuffer = null;
   let gridBuffer = null;
   let gridVertexCount = 0;
+  let shadowBuffer = null;
+  let axisBuffer = null;
   let vertexCount = 0;
   let wireVertexCount = 0;
   let renderKind = 'mesh'; // 'mesh' | 'gcode'
@@ -33,9 +35,9 @@ const Viewer3D = (() => {
   let currentDims = null;
 
   const MATERIALS = {
-    cobalt: [0.20, 0.76, 0.71],
-    copper: [0.96, 0.78, 0.26],
-    graphite: [0.58, 0.63, 0.70]
+    cobalt:   { color: [0.20, 0.76, 0.71], spec: 0.36, shininess: 34.0 },
+    copper:   { color: [0.96, 0.78, 0.26], spec: 0.62, shininess: 56.0 },
+    graphite: { color: [0.56, 0.61, 0.68], spec: 0.16, shininess: 14.0 }
   };
   let activeMaterial = 'cobalt';
 
@@ -270,6 +272,8 @@ const Viewer3D = (() => {
       if (normBuffer) { gl.deleteBuffer(normBuffer); normBuffer = null; }
       if (wireBuffer) { gl.deleteBuffer(wireBuffer); wireBuffer = null; }
       if (gridBuffer) { gl.deleteBuffer(gridBuffer); gridBuffer = null; }
+      if (shadowBuffer) { gl.deleteBuffer(shadowBuffer); shadowBuffer = null; }
+      if (axisBuffer) { gl.deleteBuffer(axisBuffer); axisBuffer = null; }
       if (program) { gl.deleteProgram(program); program = null; }
     } catch { /* ignore */ }
   }
@@ -296,8 +300,10 @@ const Viewer3D = (() => {
       attribute vec3 aNorm;
       uniform mat4 uMVP;
       varying vec3 vNorm;
+      varying vec3 vWorldPos;
       void main() {
         vNorm = aNorm;
+        vWorldPos = aPos;
         gl_Position = uMVP * vec4(aPos, 1.0);
       }
     `);
@@ -305,21 +311,40 @@ const Viewer3D = (() => {
     const fs = compileShader(gl.FRAGMENT_SHADER, `
       precision mediump float;
       varying vec3 vNorm;
+      varying vec3 vWorldPos;
       uniform vec3 uBaseColor;
+      uniform vec3 uCamPos;
       uniform float uFlatMode;
       uniform float uAlpha;
+      uniform float uSpecStrength;
+      uniform float uShininess;
       void main() {
+        if (uFlatMode > 1.5) {
+          // Soft radial contact shadow on build plate
+          float r = length(vWorldPos.xz) / 1.15;
+          float falloff = smoothstep(1.0, 0.0, r);
+          float a = falloff * falloff * uAlpha;
+          gl_FragColor = vec4(uBaseColor, a);
+          return;
+        }
         if (uFlatMode > 0.5) {
           gl_FragColor = vec4(uBaseColor, uAlpha);
           return;
         }
         vec3 n = normalize(gl_FrontFacing ? vNorm : -vNorm);
-        vec3 l1 = normalize(vec3(0.6, 0.85, 0.55));
-        vec3 l2 = normalize(vec3(-0.7, 0.3, -0.5));
+        vec3 v = normalize(uCamPos - vWorldPos);
+        vec3 l1 = normalize(vec3(0.62, 0.88, 0.58));
+        vec3 l2 = normalize(vec3(-0.72, 0.35, -0.52));
         float d1 = max(dot(n, l1), 0.0);
         float d2 = max(dot(n, l2), 0.0);
         float hemi = 0.5 + 0.5 * n.y;
-        vec3 col = uBaseColor * (0.28 + 0.62 * d1 + 0.24 * hemi) + vec3(0.91, 0.55, 0.35) * (0.18 * d2);
+        vec3 h1 = normalize(l1 + v);
+        float spec1 = pow(max(dot(n, h1), 0.0), uShininess) * uSpecStrength;
+        float rim = pow(1.0 - max(dot(n, v), 0.0), 3.0) * 0.14;
+        vec3 col = uBaseColor * (0.26 + 0.60 * d1 + 0.24 * hemi)
+          + vec3(0.95, 0.80, 0.55) * (0.14 * d2)
+          + vec3(1.0, 1.0, 1.0) * spec1
+          + mix(uBaseColor, vec3(1.0), 0.45) * rim;
         gl_FragColor = vec4(col, 1.0);
       }
     `);
@@ -341,8 +366,11 @@ const Viewer3D = (() => {
     locs = {
       uMVP: gl.getUniformLocation(program, 'uMVP'),
       uBaseColor: gl.getUniformLocation(program, 'uBaseColor'),
+      uCamPos: gl.getUniformLocation(program, 'uCamPos'),
       uFlatMode: gl.getUniformLocation(program, 'uFlatMode'),
       uAlpha: gl.getUniformLocation(program, 'uAlpha'),
+      uSpecStrength: gl.getUniformLocation(program, 'uSpecStrength'),
+      uShininess: gl.getUniformLocation(program, 'uShininess'),
       aPos: gl.getAttribLocation(program, 'aPos'),
       aNorm: gl.getAttribLocation(program, 'aNorm')
     };
@@ -351,6 +379,16 @@ const Viewer3D = (() => {
     normBuffer = gl.createBuffer();
     wireBuffer = gl.createBuffer();
     gridBuffer = gl.createBuffer();
+    shadowBuffer = gl.createBuffer();
+    axisBuffer = gl.createBuffer();
+
+    // Preload XYZ axis triad lines (X red, Y green-up, Z blue)
+    gl.bindBuffer(gl.ARRAY_BUFFER, axisBuffer);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([
+      0, 0, 0,  0.75, 0, 0,
+      0, 0, 0,  0, 0.75, 0,
+      0, 0, 0,  0, 0, 0.75
+    ]), gl.STATIC_DRAW);
 
     bindInteraction();
   }
@@ -368,6 +406,15 @@ const Viewer3D = (() => {
     gridVertexCount = lines.length / 3;
     gl.bindBuffer(gl.ARRAY_BUFFER, gridBuffer);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(lines), gl.STATIC_DRAW);
+
+    // Build soft contact shadow quad slightly above floor grid
+    const sy = floorY + 0.002;
+    const sr = 1.15;
+    gl.bindBuffer(gl.ARRAY_BUFFER, shadowBuffer);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([
+      -sr, sy, -sr,   sr, sy, -sr,   sr, sy, sr,
+      -sr, sy, -sr,   sr, sy, sr,   -sr, sy, sr
+    ]), gl.STATIC_DRAW);
   }
 
   function bindInteraction() {
@@ -457,7 +504,7 @@ const Viewer3D = (() => {
     }
   }
 
-  function drawScene(w, h, includeGrid = true) {
+  function drawScene(w, h, includeGrid = true, includeTriad = true) {
     gl.viewport(0, 0, w, h);
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
@@ -474,11 +521,12 @@ const Viewer3D = (() => {
     const mvp = mat4Mul(proj, view);
 
     gl.useProgram(program);
-    const { uMVP, uBaseColor, uFlatMode, uAlpha, aPos, aNorm } = locs;
+    const { uMVP, uBaseColor, uCamPos, uFlatMode, uAlpha, uSpecStrength, uShininess, aPos, aNorm } = locs;
 
     gl.uniformMatrix4fv(uMVP, false, mvp);
+    gl.uniform3f(uCamPos, ex, ey, ez);
 
-    // 1) Floor reference grid (adapts contrast for light vs dark studio backgrounds)
+    // 1) Floor reference grid + Soft Contact Shadow
     if (includeGrid && gridVertexCount > 0) {
       gl.bindBuffer(gl.ARRAY_BUFFER, gridBuffer);
       gl.enableVertexAttribArray(aPos);
@@ -487,17 +535,32 @@ const Viewer3D = (() => {
       gl.vertexAttrib3f(aNorm, 0, 1, 0);
       gl.uniform1f(uFlatMode, 1.0);
       if (bgMode === 'studio-light') {
-        gl.uniform1f(uAlpha, 0.30);
+        gl.uniform1f(uAlpha, 0.28);
         gl.uniform3f(uBaseColor, 0.25, 0.29, 0.36);
       } else {
-        gl.uniform1f(uAlpha, 0.30);
+        gl.uniform1f(uAlpha, 0.28);
         gl.uniform3f(uBaseColor, 0.58, 0.64, 0.72);
       }
       gl.drawArrays(gl.LINES, 0, gridVertexCount);
     }
 
+    if (shadowBuffer && bgMode !== 'transparent' && (vertexCount > 0 || wireVertexCount > 0)) {
+      gl.depthMask(false);
+      gl.bindBuffer(gl.ARRAY_BUFFER, shadowBuffer);
+      gl.enableVertexAttribArray(aPos);
+      gl.vertexAttribPointer(aPos, 3, gl.FLOAT, false, 0, 0);
+      gl.disableVertexAttribArray(aNorm);
+      gl.vertexAttrib3f(aNorm, 0, 1, 0);
+      gl.uniform1f(uFlatMode, 2.0);
+      gl.uniform1f(uAlpha, bgMode === 'studio-light' ? 0.22 : 0.42);
+      gl.uniform3f(uBaseColor, 0.04, 0.05, 0.07);
+      gl.drawArrays(gl.TRIANGLES, 0, 6);
+      gl.depthMask(true);
+    }
+
     // 2) Part Mesh (Solid / Wireframe) OR G-code Toolpath Lines
-    const matCol = MATERIALS[activeMaterial] || MATERIALS.cobalt;
+    const matDef = MATERIALS[activeMaterial] || MATERIALS.cobalt;
+    const matCol = matDef.color;
     if (renderKind === 'gcode' && wireVertexCount > 0) {
       gl.bindBuffer(gl.ARRAY_BUFFER, wireBuffer);
       gl.enableVertexAttribArray(aPos);
@@ -529,8 +592,46 @@ const Viewer3D = (() => {
 
       gl.uniform1f(uFlatMode, 0.0);
       gl.uniform1f(uAlpha, 1.0);
+      gl.uniform1f(uSpecStrength, matDef.spec);
+      gl.uniform1f(uShininess, matDef.shininess);
       gl.uniform3f(uBaseColor, matCol[0], matCol[1], matCol[2]);
       gl.drawArrays(gl.TRIANGLES, 0, vertexCount);
+    }
+
+    // 3) Corner XYZ Orientation Triad (skipped during PNG snapshot export)
+    if (includeTriad && axisBuffer && w >= 180 && h >= 140) {
+      const triadSize = Math.round(Math.min(w, h) * 0.16);
+      const pad = Math.max(10, Math.round(triadSize * 0.18));
+      gl.viewport(pad, pad, triadSize, triadSize);
+      gl.disable(gl.DEPTH_TEST);
+
+      const tx = Math.cos(pitch) * Math.sin(yaw) * 2.3;
+      const ty = Math.sin(pitch) * 2.3;
+      const tz = Math.cos(pitch) * Math.cos(yaw) * 2.3;
+      const tProj = mat4Perspective(Math.PI / 4, 1, 0.1, 20);
+      const tView = mat4LookAt([tx, ty, tz], [0, 0, 0], [0, 1, 0]);
+      gl.uniformMatrix4fv(uMVP, false, mat4Mul(tProj, tView));
+
+      gl.bindBuffer(gl.ARRAY_BUFFER, axisBuffer);
+      gl.enableVertexAttribArray(aPos);
+      gl.vertexAttribPointer(aPos, 3, gl.FLOAT, false, 0, 0);
+      gl.disableVertexAttribArray(aNorm);
+      gl.vertexAttrib3f(aNorm, 0, 1, 0);
+      gl.uniform1f(uFlatMode, 1.0);
+      gl.uniform1f(uAlpha, 0.92);
+
+      // X axis (Red)
+      gl.uniform3f(uBaseColor, 0.95, 0.44, 0.48);
+      gl.drawArrays(gl.LINES, 0, 2);
+      // Z-up (displayed as Y in GL space — Emerald)
+      gl.uniform3f(uBaseColor, 0.36, 0.84, 0.60);
+      gl.drawArrays(gl.LINES, 2, 2);
+      // Y depth (Blue)
+      gl.uniform3f(uBaseColor, 0.48, 0.65, 1.0);
+      gl.drawArrays(gl.LINES, 4, 2);
+
+      gl.enable(gl.DEPTH_TEST);
+      gl.viewport(0, 0, w, h);
     }
   }
 
@@ -581,7 +682,7 @@ const Viewer3D = (() => {
     try {
       canvas.width = shotW;
       canvas.height = shotH;
-      drawScene(shotW, shotH, !!includeGrid);
+      drawScene(shotW, shotH, !!includeGrid, false);
       gl.finish();
 
       const ctx = outCanvas.getContext('2d');

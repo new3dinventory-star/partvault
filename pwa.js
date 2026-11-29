@@ -1,4 +1,4 @@
-// PartVault Studio v4.5.0 — Shell App Nativa 10/10 (PWA)
+// PartVault Studio v5.0.0 — Shell App Nativa 10/10 (PWA)
 // Non modifica app.js: mantiene 100% compatibilità con l'estensione Chrome.
 // Novità v4.3.7-app:
 //  - Condivisione nativa Foto + Scheda su WhatsApp (navigator.share con File)
@@ -651,8 +651,13 @@
             if (codes && codes[0] && codes[0].rawValue) {
               buzz([15, 35, 25]);
               const val = codes[0].rawValue;
-              closeScanner();
-              openCode(val);
+              const frm = document.querySelector('#pwa-scan .pwa-scan-frame');
+              if (frm) frm.classList.add('pv-scan-ok');
+              setTimeout(() => {
+                if (frm) frm.classList.remove('pv-scan-ok');
+                closeScanner();
+                openCode(val);
+              }, 180);
               return;
             }
           }
@@ -681,8 +686,13 @@
             const decoded = window.QRCodeDecoder.decode(img.data, 360, 360);
             if (decoded) {
               buzz([15, 35, 25]);
-              closeScanner();
-              openCode(decoded);
+              const frm = document.querySelector('#pwa-scan .pwa-scan-frame');
+              if (frm) frm.classList.add('pv-scan-ok');
+              setTimeout(() => {
+                if (frm) frm.classList.remove('pv-scan-ok');
+                closeScanner();
+                openCode(decoded);
+              }, 180);
               return;
             }
           }

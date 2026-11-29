@@ -79,6 +79,17 @@
   --radius: 7px;
   --radius-sm: 6px;
   --radius-tape: 2px;
+  --radius-ctrl: 6px;
+  --radius-card: 10px;
+  --radius-pill: 999px;
+  --fs-xs: 11px;
+  --fs-sm: 12px;
+  --fs-base: 13.5px;
+  --fs-md: 15px;
+  --fs-lg: 18px;
+  --fs-xl: 22px;
+  --fs-2xl: 28px;
+  --ico-stroke: 1.8;
 
   --shadow-xs: 0 1px 0 rgba(27, 33, 40, 0.06);
   --shadow-sm: 0 2px 6px rgba(27, 33, 40, 0.08);
@@ -905,7 +916,6 @@ textarea.form-control { resize: vertical; min-height: 54px; }
 .modal-backdrop { position: fixed; inset: 0; z-index: 150; background: rgba(12, 14, 18, 0.76); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); display: flex; align-items: center; justify-content: center; padding: 20px; overflow-y: auto; }
 .modal { background: var(--surface); border: 1px solid var(--border-strong); box-shadow: var(--shadow-lg), var(--specular); border-radius: var(--radius-xl); width: 100%; max-width: 920px; max-height: 92vh; display: flex; flex-direction: column; overflow: hidden; animation: modalPop 0.2s var(--ease); }
 .modal-sm { max-width: 480px; }
-@keyframes modalPop { from { transform: scale(0.96); opacity: 0; } to { transform: scale(1); opacity: 1; } }
 .modal-header { padding: 14px 22px; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; gap: 12px; background: var(--surface-2); }
 .modal-title { font-size: 15.5px; font-weight: 800; margin: 0; display: flex; align-items: center; gap: 10px; }
 .modal-body { padding: 18px 22px; overflow-y: auto; flex: 1; }
@@ -981,23 +991,25 @@ textarea.form-control { resize: vertical; min-height: 54px; }
 @media print {
   body > *:not(#print-sheet) { display: none !important; }
   #print-sheet { display: block !important; background: #ffffff; color: #14161a; padding: 12px 18px; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
-  .print-header { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 2px solid #14161a; padding-bottom: 10px; margin-bottom: 16px; }
-  .print-company { font-size: 20px; font-weight: 800; }
-  .print-meta { font-size: 12px; color: #475569; text-align: right; }
-  .print-title { font-size: 22px; font-weight: 800; margin: 0 0 4px; }
-  .print-sub { font-size: 13.5px; color: #475569; margin: 0 0 16px; }
+  .print-header { display: flex; justify-content: space-between; align-items: center; border-top: 4px solid #0A7D74; border-bottom: 1.5px solid #15191E; padding: 12px 0 11px; margin-bottom: 18px; }
+  .print-company { display: inline-flex; align-items: center; gap: 10px; font-size: 19px; font-weight: 800; letter-spacing: -0.02em; color: #15191E; }
+  .print-logo { width: 32px; height: 32px; border-radius: 6px; object-fit: contain; border: 1px solid #cbd5e1; background: #fff; }
+  .print-meta { font-size: 11.5px; color: #475569; text-align: right; line-height: 1.45; }
+  .print-title { font-size: 23px; font-weight: 800; letter-spacing: -0.02em; color: #15191E; margin: 0 0 4px; }
+  .print-sub { font-size: 13px; color: #475569; margin: 0 0 16px; }
   .print-gallery { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-bottom: 16px; }
-  .print-gallery img { width: 100%; height: 220px; object-fit: cover; border-radius: 8px; border: 1px solid #cbd5e1; }
-  .print-gallery img.single { grid-column: 1 / -1; height: 300px; object-fit: contain; background: #f8fafc; }
-  .print-specs { width: 100%; border-collapse: collapse; margin-bottom: 16px; }
-  .print-specs td, .print-specs th { padding: 8px 10px; border-bottom: 1px solid #e2e8f0; font-size: 12.5px; text-align: left; }
-  .print-specs th { background: #EEF0F2; font-size: 10.5px; text-transform: uppercase; color: #3f444e; }
-  .print-specs td:first-child { color: #475569; }
-  .print-price-card { background: #F3F5F7; border-left: 5px solid #A67C00; padding: 14px 18px; border-radius: 6px; margin-bottom: 16px; }
-  .print-price-card .lbl { font-size: 11px; text-transform: uppercase; font-weight: 800; color: #A67C00; }
-  .print-price-card .val { font-size: 26px; font-weight: 800; }
-  .print-desc { font-size: 13px; line-height: 1.55; white-space: pre-wrap; margin-bottom: 18px; }
-  .print-footer { border-top: 1px solid #cbd5e1; padding-top: 9px; font-size: 11px; color: #64748b; display: flex; justify-content: space-between; }
+  .print-gallery img { width: 100%; height: 220px; object-fit: cover; border-radius: 6px; border: 1px solid #cbd5e1; }
+  .print-gallery img.single { grid-column: 1 / -1; height: 290px; object-fit: contain; background: #f8fafc; }
+  .print-specs { width: 100%; border-collapse: collapse; margin-bottom: 16px; border: 1px solid #e2e8f0; }
+  .print-specs td, .print-specs th { padding: 8px 11px; border-bottom: 1px solid #e2e8f0; font-size: 12px; text-align: left; }
+  .print-specs tbody tr:nth-child(even) { background: #f8fafc; }
+  .print-specs th { background: #15191E; color: #ffffff; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.04em; }
+  .print-specs td:first-child { color: #475569; font-weight: 600; }
+  .print-price-card { background: #F8FAFC; border: 1px solid #cbd5e1; border-left: 5px solid #0A7D74; padding: 14px 18px; border-radius: 6px; margin-bottom: 16px; display: flex; justify-content: space-between; align-items: baseline; }
+  .print-price-card .lbl { font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; font-weight: 700; color: #0A7D74; }
+  .print-price-card .val { font-size: 26px; font-weight: 800; color: #15191E; font-variant-numeric: tabular-nums; }
+  .print-desc { font-size: 12.5px; line-height: 1.55; white-space: pre-wrap; margin-bottom: 18px; padding: 11px 14px; background: #f8fafc; border-radius: 6px; border: 1px solid #e2e8f0; }
+  .print-footer { border-top: 1px solid #cbd5e1; padding-top: 9px; font-size: 10.5px; font-family: ui-monospace, Menlo, monospace; color: #64748b; display: flex; justify-content: space-between; }
   .print-quote-thumb { width: 48px; height: 48px; object-fit: cover; border-radius: 6px; border: 1px solid #cbd5e1; }
 
   /* A4 Warehouse QR Labels Grid */
@@ -4474,7 +4486,7 @@ body.density-compact .card-overlay-top .id-pill { font-size: 11px; padding: 2px 
   .editor-camera-bar { display: flex; }
 }
 
-/* v4.5.0 — Smooth fade-in for decoded cover & preview photos */
+/* v5.0.0 — Smooth fade-in for decoded cover & preview photos */
 @keyframes pvImgFadeIn {
   from { opacity: 0; }
   to { opacity: 1; }
@@ -4494,7 +4506,7 @@ body.density-compact .card-overlay-top .id-pill { font-size: 11px; padding: 2px 
   }
 }
 
-/* v4.5.0: Catalog chunked pagination & device storage quota indicator */
+/* v5.0.0: Catalog chunked pagination & device storage quota indicator */
 .catalog-load-more {
   display: flex;
   justify-content: center;
@@ -4512,7 +4524,7 @@ body.density-compact .card-overlay-top .id-pill { font-size: 11px; padding: 2px 
 }
 
 /* ==========================================================================
-   v4.5.0 — UX / UI / Ergonomia: Card Pulite, Settings a Tab, Editor Rapido,
+   v5.0.0 — UX / UI / Ergonomia: Card Pulite, Settings a Tab, Editor Rapido,
    Onboarding, Skeleton Loader & Lock-Screen Adattiva al Tema
    ========================================================================== */
 
@@ -4788,4 +4800,173 @@ body.density-compact .card-overlay-top .id-pill { font-size: 11px; padding: 2px 
 }
 @media (prefers-reduced-motion: reduce) {
   .pv-skeleton, .pv-spinner { animation: none; }
+}
+
+/* ==========================================================================
+   v5.0.0 — VISUAL POLISH 10/10
+   Motion, Kanban Drag-and-Drop, Bobine Radiali, Micro-feedback,
+   Header Pulito, Logo Studio, Stati Vuoti Vettoriali & Assi XYZ 3D
+   ========================================================================== */
+
+/* 1) Unified Icon Stroke Weight & Decluttered Desktop Topbar */
+svg.ico { stroke-width: var(--ico-stroke); }
+@media (min-width: 1181px) {
+  .sidebar-collapse-btn { display: none !important; }
+}
+
+/* 2) Smooth Spatial View Transitions */
+@keyframes pvViewEnter {
+  from { opacity: 0; transform: translateY(5px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.view-section:not(.hidden) {
+  animation: pvViewEnter 0.17s var(--ease);
+}
+
+/* 3) Live Radial Remaining Gauge on Filament Spool Swatch */
+.filament-card-body .spool-swatch {
+  --spool-ring: var(--success);
+  --spool-pct: 100%;
+  border: none;
+  padding: 5px;
+  background: conic-gradient(var(--spool-ring) var(--spool-pct), var(--surface-2) 0) !important;
+  box-shadow: 0 0 0 1px var(--border-strong);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.filament-card-body .spool-swatch.is-lvl-warn { --spool-ring: var(--warning); }
+.filament-card-body .spool-swatch.is-lvl-low,
+.filament-card-body .spool-swatch.is-lvl-empty { --spool-ring: var(--danger); }
+.filament-card-body .spool-swatch::before {
+  inset: 5px;
+  background:
+    repeating-radial-gradient(circle at 50% 50%, rgba(0, 0, 0, 0.18) 0 1px, transparent 1px 3.5px),
+    var(--spool-color, #6b7280);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.28);
+}
+.filament-card-body .spool-swatch::after {
+  content: attr(data-pct);
+  width: 42%;
+  height: 42%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text);
+  letter-spacing: -0.03em;
+  box-shadow: 0 0 0 3px var(--surface-2), 0 0 0 4px var(--border-strong);
+}
+.spool-meter-fill {
+  transition: width 0.35s var(--ease), background-color 0.25s var(--ease);
+}
+
+/* 4) Desktop Kanban Drag-and-Drop States */
+.queue-card[draggable="true"] {
+  cursor: grab;
+  transition: transform 0.15s var(--ease), opacity 0.15s, border-color 0.15s, box-shadow 0.15s;
+}
+.queue-card[draggable="true"]:active { cursor: grabbing; }
+.queue-card.is-dragging {
+  opacity: 0.42;
+  transform: scale(0.98);
+  border-style: dashed;
+}
+.queue-col {
+  border-radius: 8px;
+  transition: background-color 0.16s var(--ease), box-shadow 0.16s var(--ease);
+}
+.queue-col.is-drop-target {
+  background: rgb(var(--primary-rgb) / 0.08);
+  box-shadow: inset 0 0 0 2px rgb(var(--primary-rgb) / 0.55);
+  padding: 6px;
+  margin: -6px;
+}
+
+/* 5) Stock Counter Micro-Pulse */
+@keyframes pvBump {
+  0% { transform: scale(1); color: var(--primary); }
+  45% { transform: scale(1.24); color: var(--primary); }
+  100% { transform: scale(1); }
+}
+.stock-qty-val.pv-bump {
+  display: inline-block;
+  animation: pvBump 0.28s var(--ease);
+}
+
+/* 6) Custom Studio Logo Picker */
+.studio-logo-picker {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 12px;
+  border-radius: var(--radius-ctrl);
+  background: var(--surface-2);
+  border: 1px solid var(--border-strong);
+}
+.studio-logo-preview {
+  width: 48px;
+  height: 48px;
+  border-radius: 8px;
+  object-fit: contain;
+  background: var(--frame);
+  border: 1px solid var(--border-strong);
+  flex-shrink: 0;
+}
+.studio-logo-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.studio-logo-hint {
+  width: 100%;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+/* 7) Monochrome Technical Empty State Illustrations */
+.empty-illus {
+  width: 112px;
+  height: 78px;
+  color: var(--text-muted);
+  margin: 0 auto 10px;
+  display: block;
+  opacity: 0.88;
+}
+
+/* 8) Viewer 3D XYZ Triad Legend */
+.viewer3d-axes-legend {
+  position: absolute;
+  left: 14px;
+  bottom: 12px;
+  z-index: 4;
+  display: inline-flex;
+  gap: 6px;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: rgba(21, 25, 30, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 700;
+  pointer-events: none;
+}
+.viewer3d-axes-legend .ax-x { color: #F2707A; }
+.viewer3d-axes-legend .ax-z { color: #5BD69A; }
+.viewer3d-axes-legend .ax-y { color: #7AA7FF; }
+
+/* 9) Light Theme Elevation Refinement */
+[data-theme="light"] .part-card,
+[data-theme="light"] .filament-card,
+[data-theme="light"] .queue-card,
+[data-theme="light"] .studio-panel {
+  box-shadow: 0 1px 2px rgba(27, 33, 40, 0.06), 0 4px 12px -6px rgba(27, 33, 40, 0.08);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .view-section:not(.hidden),
+  .stock-qty-val.pv-bump { animation: none !important; }
 }
