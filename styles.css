@@ -5575,3 +5575,72 @@ svg.ico { stroke-width: var(--ico-stroke); }
   .psm-footer-left, .psm-footer-right { justify-content: stretch; }
   .psm-footer-left .btn, .psm-footer-right .btn { flex: 1 1 auto; }
 }
+
+/* ==========================================================================
+   v5.3.6 — Viewer 3D Shell+Core Weight & Cost Estimator Bar
+   ========================================================================== */
+.v3d-est-bar {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius-ctrl);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.v3d-est-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.v3d-est-title {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--primary);
+}
+.v3d-est-geom {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.v3d-est-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+.v3d-est-sel {
+  height: 30px !important;
+  min-height: 30px !important;
+  padding: 0 8px !important;
+  font-size: 12px !important;
+  width: auto !important;
+  flex: 0 1 auto;
+}
+.v3d-est-result {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  font-variant-numeric: tabular-nums;
+}
+.v3d-est-result strong {
+  font-size: 15px;
+  color: var(--text);
+}
+.v3d-est-result span {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--copper);
+}
+@media (max-width: 680px) {
+  .v3d-est-sel { flex: 1 1 30%; min-width: 96px; }
+  .v3d-est-result { margin-left: 0; width: 100%; justify-content: flex-start; }
+  #btn-v3d-apply-weight { width: 100%; }
+}

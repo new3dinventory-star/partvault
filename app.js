@@ -1670,7 +1670,7 @@
       $('view-' + v).classList.toggle('hidden', v !== viewName);
     });
 
-    const labels = { catalog: 'Catalogo Articoli', queue: 'Ordini & Stampa', filaments: 'Libreria Filamenti', assets: 'Archivio Media', settings: 'Impostazioni' };
+    const labels = { catalog: 'Progetti', queue: 'Ordini & Stampa', filaments: 'Libreria Filamenti', assets: 'Archivio Media', settings: 'Impostazioni' };
     $('topbar-view-label').textContent = labels[viewName] || 'Studio';
 
     updateSearchPlaceholder();
@@ -2465,12 +2465,73 @@
     }
   }
 
+  function inferEstimatorMaterialKey(rawStr) {
+    const s = String(rawStr || '').toUpperCase();
+    if (s.includes('PETG-CF') || s.includes('PETG CF')) return 'PETG-CF';
+    if (s.includes('PA-CF') || s.includes('PA6') || s.includes('PAHT') || s.includes('NYLON')) return 'PA-CF';
+    if (s.includes('PETG')) return 'PETG';
+    if (s.includes('ASA')) return 'ASA';
+    if (s.includes('ABS')) return 'ABS';
+    if (s.includes('TPU') || s.includes('TPE') || s.includes('FLEX')) return 'TPU';
+    if (s.includes('PC')) return 'PC';
+    if (s.includes('PLA')) return 'PLA';
+    return 'PETG';
+  }
+
+  function resolveEstimatorPricePerKg() {
+    const editorIsOpen = !$('editor-modal').classList.contains('hidden');
+    if (editorIsOpen && $('f-filament-id') && $('f-filament-id').value) {
+      const f = findFilamentById($('f-filament-id').value);
+      if (f && f.pricePerKg !== '' && !isNaN(Number(f.pricePerKg)) && Number(f.pricePerKg) > 0) return Number(f.pricePerKg);
+    }
+    if (state.viewer3dPartId) {
+      const p = state.parts.find((x) => x.id === state.viewer3dPartId);
+      if (p && p.filamentId) {
+        const f = findFilamentById(p.filamentId);
+        if (f && f.pricePerKg !== '' && !isNaN(Number(f.pricePerKg)) && Number(f.pricePerKg) > 0) return Number(f.pricePerKg);
+      }
+    }
+    const defKg = Number(state.settings.filamentPricePerKg);
+    return Number.isFinite(defKg) && defKg > 0 ? defKg : 22;
+  }
+
+  function updateViewer3DWeightEstimator() {
+    const bar = $('v3d-est-bar');
+    if (!bar) return;
+    const stats = Viewer3D.getCurrentMeshStats ? Viewer3D.getCurrentMeshStats() : null;
+    if (!stats || !stats.volumeCm3 || stats.volumeCm3 <= 0 || state.clientMode) {
+      bar.classList.add('hidden');
+      state.viewer3dLastEstGrams = null;
+      return;
+    }
+    bar.classList.remove('hidden');
+    const mat = ($('v3d-est-mat') && $('v3d-est-mat').value) || 'PETG';
+    const infillPct = parseFloat(($('v3d-est-infill') && $('v3d-est-infill').value) || '20');
+    const wallMm = parseFloat(($('v3d-est-walls') && $('v3d-est-walls').value) || '1.3');
+    const pricePerKg = resolveEstimatorPricePerKg();
+    const est = Viewer3D.estimateWeightShellCore({ material: mat, infillPct, wallMm, pricePerKg });
+    if (!est) {
+      bar.classList.add('hidden');
+      state.viewer3dLastEstGrams = null;
+      return;
+    }
+    state.viewer3dLastEstGrams = est.weightGrams;
+    $('v3d-est-geom').textContent = `Vol: ${est.volumeCm3.toLocaleString('it-IT', { maximumFractionDigits: 1 })} cm³ · Sup: ${est.surfaceCm2.toLocaleString('it-IT', { maximumFractionDigits: 1 })} cm²`;
+    $('v3d-est-weight').textContent = `~${est.weightGrams.toLocaleString('it-IT', { maximumFractionDigits: 1 })} g`;
+    $('v3d-est-cost').textContent = est.materialCost !== null ? `· ${formatMoney(est.materialCost)} (${pricePerKg} €/kg)` : '';
+    const editorIsOpen = !$('editor-modal').classList.contains('hidden');
+    if ($('btn-v3d-apply-weight')) {
+      $('btn-v3d-apply-weight').classList.toggle('hidden', !editorIsOpen || state.clientMode);
+    }
+  }
+
   async function open3DViewerForBlob(blob, filename, partId = null) {
     state.viewer3dPartId = partId || null;
     state.viewer3dFilename = filename || 'modello_3d';
     $('v3d-filename').textContent = filename || 'Modello 3D';
     $('v3d-dims-badge').textContent = 'Analisi geometria 3D...';
     $('v3d-tris-badge').classList.add('hidden');
+    if ($('v3d-est-bar')) $('v3d-est-bar').classList.add('hidden');
     $('btn-v3d-rotate').textContent = 'Pausa';
     $('btn-v3d-wire').textContent = 'Wireframe';
     $('btn-v3d-wire').classList.remove('active');
@@ -2505,6 +2566,16 @@
         ? `G-code 3D · ${(info.segments || 0).toLocaleString('it-IT')} tratti`
         : `${(info.triangles || 0).toLocaleString('it-IT')} triangoli`;
       $('v3d-tris-badge').classList.remove('hidden');
+      if (info.mode === 'mesh' && $('v3d-est-mat')) {
+        let matHint = '';
+        if (editorIsOpen && $('f-material') && $('f-material').value) matHint = $('f-material').value;
+        else if (partId) {
+          const partObj = state.parts.find((p) => p.id === partId);
+          if (partObj) matHint = getPartMaterial(partObj);
+        }
+        if (matHint) $('v3d-est-mat').value = inferEstimatorMaterialKey(matHint);
+      }
+      updateViewer3DWeightEstimator();
 
       const plateSel = $('v3d-printer-plate');
       if (plateSel) {
@@ -4015,7 +4086,7 @@
       const hasFilteredEmpty = allJobs.length > 0;
       $('btn-queue-empty-reset').classList.toggle('hidden', !hasFilteredEmpty);
       $('queue-empty-msg').textContent = !hasFilteredEmpty
-        ? 'Crea un ordine di produzione qui oppure accoda un articolo direttamente dal Catalogo o dal Preventivatore.'
+        ? 'Crea un ordine di produzione qui oppure accoda un articolo direttamente da Progetti o dal Preventivatore.'
         : 'Nessun ordine corrisponde ai filtri o alla ricerca corrente.';
       return;
     }
@@ -4481,7 +4552,7 @@
 
   function openQueueModal(jobId = null, prefillPartId = null) {
     if (state.parts.length === 0) {
-      showToast('Crea prima almeno una scheda pezzo nel Catalogo.', 'info');
+      showToast('Crea prima almeno una scheda pezzo in Progetti.', 'info');
       return;
     }
     state.editingJobId = jobId;
@@ -4527,7 +4598,7 @@
     const partId = $('jq-part-id').value;
     const part = state.parts.find((p) => p.id === partId);
     if (!part) {
-      showToast('Seleziona un pezzo valido dal catalogo.', 'error');
+      showToast('Seleziona un pezzo valido da Progetti.', 'error');
       return;
     }
     const client = $('jq-client').value.trim();
@@ -9407,7 +9478,7 @@
       };
       const manifest = {
         app: 'PartVault',
-        version: '5.3.5',
+        version: '5.3.7',
         format: 'zip-v1',
         exportedAt: new Date().toISOString(),
         studioPrefs,
@@ -9646,7 +9717,7 @@
     const actions = [];
     if (!state.clientMode) {
       actions.push(
-        { id: 'act-new-part', group: 'Azioni Rapide', title: 'Nuovo Articolo', sub: 'Crea una nuova scheda nel Catalogo', badge: 'N', run: () => openEditor(null) },
+        { id: 'act-new-part', group: 'Azioni Rapide', title: 'Nuovo Articolo', sub: 'Crea una nuova scheda in Progetti', badge: 'N', run: () => openEditor(null) },
         { id: 'act-new-job', group: 'Azioni Rapide', title: 'Nuovo Ordine in Coda di Stampa', sub: 'Pianifica un pezzo da stampare per un cliente', badge: 'Coda', run: () => openQueueModal(null, null) },
         { id: 'act-new-fil', group: 'Azioni Rapide', title: 'Nuovo Filamento in Libreria', sub: 'Registra una bobina con codice Modello-Tipo-Colore', badge: 'Bobina', run: () => openFilamentModal(null, false) },
         { id: 'act-cat-pdf', group: 'Azioni Rapide', title: 'Esporta Listino Catalogo PDF', sub: 'Genera catalogo commerciale multi-pagina filtrato', badge: 'PDF', run: () => openCatalogPdfModal() },
@@ -9657,7 +9728,7 @@
           { id: 'act-sidepanel', group: 'Azioni Rapide', title: 'Apri Pannello Laterale Chrome', sub: 'Versione compatta accanto a WhatsApp Web, Gmail o Amazon (Alt+Shift+P)', badge: 'Panel', run: openChromeSidePanel }
         ] : []),
         { id: 'act-client-mode', group: 'Azioni Rapide', title: 'Attiva Vista Cliente', sub: 'Oscura costi interni, tempi e note riservate', badge: 'Showroom', run: () => { setClientMode(true); showToast('Vista Cliente attiva.', 'info'); } },
-        { id: 'act-nav-cat', group: 'Navigazione', title: 'Vai a Catalogo Articoli', sub: 'Vista principale articoli', badge: 'Alt+1', run: () => switchView('catalog') },
+        { id: 'act-nav-cat', group: 'Navigazione', title: 'Vai a Progetti', sub: 'Vista principale articoli', badge: 'Alt+1', run: () => switchView('catalog') },
         { id: 'act-nav-queue', group: 'Navigazione', title: 'Vai a Ordini & Stampa', sub: 'Registro ordini e coda di stampa', badge: 'Alt+2', run: () => switchView('queue') },
         { id: 'act-nav-fil', group: 'Navigazione', title: 'Vai a Libreria Filamenti', sub: 'Bobine, residui in grammi e link acquisto', badge: 'Alt+3', run: () => switchView('filaments') },
         { id: 'act-nav-assets', group: 'Navigazione', title: 'Vai a Archivio Media', sub: 'Bundle unificati e tabella DB completa', badge: 'Alt+4', run: () => switchView('assets') },
@@ -9687,7 +9758,7 @@
     for (const p of visibleParts) {
       items.push({
         id: 'part-' + p.id,
-        group: 'Articoli Catalogo',
+        group: 'Progetti',
         code: p.id,
         title: p.name,
         sub: [p.model ? `${p.brand} · ${p.model}` : p.brand, getPartMaterial(p), p.price !== '' && p.price !== null ? formatMoney(p.price) : ''].filter(Boolean).join(' · '),
@@ -10385,6 +10456,22 @@
         showToast(`Misure applicate alla scheda: ${dims}`, 'success');
       }
     });
+    ['v3d-est-mat', 'v3d-est-infill', 'v3d-est-walls'].forEach((id) => {
+      const el = $(id);
+      if (el) el.addEventListener('change', updateViewer3DWeightEstimator);
+    });
+    if ($('btn-v3d-apply-weight')) {
+      $('btn-v3d-apply-weight').addEventListener('click', () => {
+        const g = state.viewer3dLastEstGrams;
+        if (g && g > 0 && $('f-weight')) {
+          const rounded = Math.max(1, Math.round(g));
+          $('f-weight').value = String(rounded);
+          $('f-weight').dispatchEvent(new Event('input', { bubbles: true }));
+          setEditorDirty(true);
+          showToast(`Peso stimato applicato alla scheda: ${rounded} g`, 'success');
+        }
+      });
+    }
     $('btn-qm-reset').addEventListener('click', () => {
       $('q-client-name').value = '';
       $('q-discount').value = '0';
@@ -10881,7 +10968,7 @@
 
     $('btn-copy-apps-script').addEventListener('click', async () => {
       await navigator.clipboard.writeText(DriveSync.APPS_SCRIPT_TEMPLATE);
-      showToast('Script v5.3.5 copiato! Incollalo su script.google.com.', 'success');
+      showToast('Script v5.3.7 copiato! Incollalo su script.google.com.', 'success');
     });
 
     const onAutoSyncSettingChange = async () => {

@@ -52,6 +52,7 @@ const Viewer3D = (() => {
   let lastX = 0;
   let lastY = 0;
   let currentDims = null;
+  let currentMeshStats = null;
 
   const MATERIALS = {
     cobalt:   { color: [0.20, 0.76, 0.71], spec: 0.36, shininess: 34.0 },
@@ -123,9 +124,26 @@ const Viewer3D = (() => {
     const wireCap = Math.ceil(triTotal / wireStride) * 18;
     const wire = new Float32Array(wireCap);
     let wp = 0;
+    let signedVolMm3 = 0;
+    let surfAreaMm2 = 0;
 
     for (let t = 0; t < triTotal; t++) {
       const i = t * 9;
+      const r0x = rawPos[i] - cx, r0y = rawPos[i + 1] - cy, r0z = rawPos[i + 2] - cz;
+      const r1x = rawPos[i + 3] - cx, r1y = rawPos[i + 4] - cy, r1z = rawPos[i + 5] - cz;
+      const r2x = rawPos[i + 6] - cx, r2y = rawPos[i + 7] - cy, r2z = rawPos[i + 8] - cz;
+      signedVolMm3 += (
+        r0x * (r1y * r2z - r1z * r2y) +
+        r0y * (r1z * r2x - r1x * r2z) +
+        r0z * (r1x * r2y - r1y * r2x)
+      ) / 6.0;
+      const e1x = r1x - r0x, e1y = r1y - r0y, e1z = r1z - r0z;
+      const e2x = r2x - r0x, e2y = r2y - r0y, e2z = r2z - r0z;
+      surfAreaMm2 += 0.5 * Math.hypot(
+        e1y * e2z - e1z * e2y,
+        e1z * e2x - e1x * e2z,
+        e1x * e2y - e1y * e2x
+      );
       const ax = (rawPos[i] - cx) * scale;
       const ay = (rawPos[i + 2] - cz) * scale;
       const az = -(rawPos[i + 1] - cy) * scale;
@@ -172,6 +190,8 @@ const Viewer3D = (() => {
       wireframePositions: wire.subarray(0, wp),
       floorY: minYNorm - 0.02,
       scale,
+      volumeCm3: Math.round((Math.abs(signedVolMm3) / 1000) * 100) / 100,
+      surfaceCm2: Math.round((surfAreaMm2 / 100) * 100) / 100,
       dimensions: {
         x: Math.round(sizeX * 10) / 10,
         y: Math.round(sizeY * 10) / 10,
@@ -911,6 +931,7 @@ const Viewer3D = (() => {
       wireVertexCount = linesData.linePositions.length / 3;
       currentDims = linesData.dimensions;
       currentScale = linesData.scale || 1;
+      currentMeshStats = null;
 
       gl.bindBuffer(gl.ARRAY_BUFFER, wireBuffer);
       gl.bufferData(gl.ARRAY_BUFFER, linesData.linePositions, gl.STATIC_DRAW);
@@ -939,6 +960,7 @@ const Viewer3D = (() => {
     wireVertexCount = mesh.wireframePositions.length / 3;
     currentDims = mesh.dimensions;
     currentScale = mesh.scale || 1;
+    currentMeshStats = { volumeCm3: mesh.volumeCm3, surfaceCm2: mesh.surfaceCm2 };
 
     gl.bindBuffer(gl.ARRAY_BUFFER, posBuffer);
     gl.bufferData(gl.ARRAY_BUFFER, mesh.positions, gl.STATIC_DRAW);
@@ -964,7 +986,9 @@ const Viewer3D = (() => {
       dimensions: mesh.dimensions,
       dimensionsText: `${mesh.dimensions.x} × ${mesh.dimensions.y} × ${mesh.dimensions.z} mm`,
       triangles: mesh.triangles,
-      segments: 0
+      segments: 0,
+      volumeCm3: mesh.volumeCm3,
+      surfaceCm2: mesh.surfaceCm2
     };
   }
 
@@ -1087,8 +1111,52 @@ const Viewer3D = (() => {
     }
   }
 
+  const MATERIAL_DENSITIES = {
+    'PLA': 1.24,
+    'PETG': 1.27,
+    'PETG-CF': 1.29,
+    'ASA': 1.07,
+    'ABS': 1.04,
+    'PA-CF': 1.18,
+    'TPU': 1.21,
+    'PC': 1.20
+  };
+
+  function getCurrentMeshStats() {
+    return currentMeshStats ? Object.assign({}, currentMeshStats) : null;
+  }
+
+  function estimateWeightShellCore({ material = 'PETG', infillPct = 20, wallMm = 1.3, pricePerKg = 22 } = {}) {
+    if (!currentMeshStats || !currentMeshStats.volumeCm3 || currentMeshStats.volumeCm3 <= 0) return null;
+    const V = currentMeshStats.volumeCm3;
+    const A = currentMeshStats.surfaceCm2 || 0;
+    const density = MATERIAL_DENSITIES[material] || 1.24;
+    const infill = Math.max(0, Math.min(100, Number(infillPct) || 0)) / 100;
+    const wCm = Math.max(0.4, Number(wallMm) || 1.3) / 10;
+
+    const vShell = infill >= 0.999 ? V : Math.min(V, A * wCm * 0.90);
+    const vCore = Math.max(0, V - vShell);
+    const vPlastic = vShell + vCore * infill;
+    const weightGrams = Math.round(vPlastic * density * 10) / 10;
+    const pk = Number(pricePerKg);
+    const materialCost = Number.isFinite(pk) && pk > 0
+      ? Math.round(((weightGrams / 1000) * pk) * 100) / 100
+      : null;
+
+    return {
+      volumeCm3: V,
+      surfaceCm2: A,
+      density,
+      weightGrams,
+      materialCost
+    };
+  }
+
   return {
     loadBlob,
+    MATERIAL_DENSITIES,
+    getCurrentMeshStats,
+    estimateWeightShellCore,
     setPresetView,
     setMaterial,
     resetCamera,

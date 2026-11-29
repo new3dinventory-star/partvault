@@ -1,4 +1,4 @@
-// PartVault Studio v5.3.5 — Shell App Nativa 10/10 (PWA)
+// PartVault Studio v5.3.7 — Shell App Nativa 10/10 (PWA)
 // Non modifica app.js: mantiene 100% compatibilità con l'estensione Chrome.
 // Novità v4.3.7-app:
 //  - Condivisione nativa Foto + Scheda su WhatsApp (navigator.share con File)
@@ -793,7 +793,7 @@
   };
 
   const VIEWS = {
-    catalog: { title: 'Catalogo', fab: ['btn-new-part', 'Nuovo articolo'] },
+    catalog: { title: 'Progetti', fab: ['btn-new-part', 'Nuovo articolo'] },
     queue: { title: 'Ordini', fab: ['btn-new-job', 'Nuovo ordine'] },
     filaments: { title: 'Filamenti', fab: ['btn-new-filament', 'Nuova bobina'] },
     assets: { title: 'Archivio' },
@@ -901,7 +901,7 @@
       : 'icons/icon-192.png';
     bar.innerHTML = `
       <img class="pv-logo" src="${initLogoSrc}" alt="">
-      <div class="pv-bar-title" id="pv-bar-title" aria-live="polite">Catalogo</div>
+      <div class="pv-bar-title" id="pv-bar-title" aria-live="polite">Progetti</div>
       <button type="button" class="pv-icon-btn" id="pv-act-sync" aria-label="Sincronizza con Google Drive">${ICON.sync}<span class="pv-dot"></span></button>
       <button type="button" class="pv-icon-btn" id="pv-act-more" aria-label="Altre azioni" aria-haspopup="dialog">${ICON.more}</button>
       <button type="button" class="pv-icon-btn" id="pv-act-exit">Esci</button>`;
@@ -909,7 +909,7 @@
 
     const hero = document.createElement('div');
     hero.id = 'pv-hero';
-    hero.innerHTML = '<h1 id="pv-hero-title">Catalogo</h1><div class="pv-hero-sub" id="pv-hero-sub"><i></i><span id="pv-hero-status"></span></div>';
+    hero.innerHTML = '<h1 id="pv-hero-title">Progetti</h1><div class="pv-hero-sub" id="pv-hero-sub"><i></i><span id="pv-hero-status"></span></div>';
     const stage = document.querySelector('.main-stage');
     const cmd = document.querySelector('.command-bar');
     if (stage) stage.insertBefore(hero, cmd || stage.firstChild);
@@ -1447,7 +1447,7 @@
 
   function setupMobileFilterSheets() {
     const configs = [
-      { viewId: 'view-catalog', title: 'Filtri Catalogo', selectIds: ['brand-filter', 'model-filter', 'sort-select'] },
+      { viewId: 'view-catalog', title: 'Filtri Progetti', selectIds: ['brand-filter', 'model-filter', 'sort-select'] },
       { viewId: 'view-filaments', title: 'Filtri Filamenti', selectIds: ['fil-type-filter', 'fil-model-filter', 'fil-color-filter', 'fil-grade-filter', 'fil-location-filter', 'fil-sort-select'] },
       { viewId: 'view-queue', title: 'Filtri Coda', selectIds: ['queue-printer-filter'] }
     ];
