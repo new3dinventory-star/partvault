@@ -664,10 +664,15 @@ const SpoolmanDB = (() => {
     };
   }
 
+  function getAllItems() {
+    return items.slice();
+  }
+
   return {
     TARE_PRESETS,
     ensureLoaded,
     getStatus,
+    getAllItems,
     search,
     matchSmart,
     formatSpecsNote

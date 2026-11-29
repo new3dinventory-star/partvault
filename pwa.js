@@ -1,4 +1,4 @@
-// PartVault Studio v5.3.1 — Shell App Nativa 10/10 (PWA)
+// PartVault Studio v5.3.2 — Shell App Nativa 10/10 (PWA)
 // Non modifica app.js: mantiene 100% compatibilità con l'estensione Chrome.
 // Novità v4.3.7-app:
 //  - Condivisione nativa Foto + Scheda su WhatsApp (navigator.share con File)
@@ -241,6 +241,8 @@
     if (dot && dot.classList.contains('syncing')) return true;
     const scan = $('pwa-scan');
     if (scan && !scan.classList.contains('hidden')) return true;
+    const cm = $('pv-color-matcher');
+    if (cm && !cm.classList.contains('hidden')) return true;
     return !!document.querySelector('.pv-sheet-backdrop.pv-open');
   }
 
@@ -777,6 +779,7 @@
     lock: SVG('<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>'),
     cmd: SVG('<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>'),
     scan: SVG('<path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M7 12h10"/>'),
+    pipette: SVG('<path d="M2 22l1-1h3l9-9"/><path d="M3 21v-3l9-9"/><path d="M15 6l3.4-3.4a2.1 2.1 0 1 1 3 3L18 9l.4.4a2.1 2.1 0 1 1-3 3l-3.8-3.8a2.1 2.1 0 1 1 3-3l.4.4z"/>'),
     install: SVG('<path d="M12 3v12M7 10l5 5 5-5"/><path d="M5 21h14"/>'),
     share: SVG('<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/>'),
     torch: SVG('<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>'),
@@ -804,7 +807,7 @@
 
   const buzz = (p = 8) => { try { if (navigator.vibrate) navigator.vibrate(p); } catch { /* ignore */ } };
   const anyModalOpen = () => !!document.querySelector(
-    '.modal-backdrop:not(.hidden), .drawer-backdrop:not(.hidden), .lightbox:not(.hidden), .cmd-backdrop:not(.hidden), #pwa-scan:not(.hidden), .pv-sheet-backdrop.pv-open'
+    '.modal-backdrop:not(.hidden), .drawer-backdrop:not(.hidden), .lightbox:not(.hidden), .cmd-backdrop:not(.hidden), #pwa-scan:not(.hidden), #pv-color-matcher:not(.hidden), .pv-sheet-backdrop.pv-open'
   );
   const textOf = (id) => (($(id) && $(id).textContent) || '').trim();
 
@@ -865,6 +868,7 @@
   }
 
   function closeTopmostOverlay() {
+    if (window.PVColorMatcher && window.PVColorMatcher.isOpen()) { window.PVColorMatcher.close(); return true; }
     if ($('pwa-scan') && !$('pwa-scan').classList.contains('hidden')) { closeScanner(); return true; }
     if ($('pv-card-sheet') && $('pv-card-sheet').classList.contains('pv-open')) { closeCardSheet(); return true; }
     if ($('pv-filters-sheet') && $('pv-filters-sheet').classList.contains('pv-open')) { closeFiltersSheet(); return true; }
@@ -933,6 +937,7 @@
       <div class="pv-sheet">
         <div class="pv-sheet-head"><img src="icons/icon-192.png" alt=""><div><strong id="pv-menu-company"></strong><small id="pv-menu-meta"></small></div></div>
         <button type="button" class="pv-sheet-item" data-pv="scan">${ICON.scan}<span>Scansiona etichetta QR</span></button>
+        <button type="button" class="pv-sheet-item" data-pv="colormatch">${ICON.pipette}<span>Campiona Colore (Color Matcher)</span></button>
         <button type="button" class="pv-sheet-item" data-pv="client">${ICON.eye}<span>Vista Cliente</span></button>
         <button type="button" class="pv-sheet-item" data-pv="wakelock">${ICON.sun}<span>Schermo sempre acceso</span><small id="pv-menu-wake">Spento</small></button>
         <button type="button" class="pv-sheet-item" data-pv="theme">${ICON.theme}<span>Tema</span><small id="pv-menu-theme"></small></button>
@@ -1001,6 +1006,7 @@
       closeMenu();
       setTimeout(() => {
         if (act === 'scan') openScanner();
+        else if (act === 'colormatch') openColorMatcher({ mode: 'match' });
         else if (act === 'client') $('btn-showroom-enter') && $('btn-showroom-enter').click();
         else if (act === 'wakelock') toggleWakeLock();
         else if (act === 'theme') $('btn-theme-toggle') && $('btn-theme-toggle').click();
@@ -1856,12 +1862,105 @@
     });
   }
 
+
+  // ---------------------------------------------------------------------------
+  // Color Matcher: accessi rapidi (Barra Comandi, Menu ⋯, Calibra Bobina, Editor)
+  // ---------------------------------------------------------------------------
+  function openColorMatcher(opts = {}) {
+    if (!window.PVColorMatcher) {
+      toast('Color Matcher non caricato.');
+      return;
+    }
+    window.PVColorMatcher.open(Object.assign({}, opts, {
+      onClose: () => {
+        updateModalState();
+        if (typeof opts.onClose === 'function') opts.onClose();
+      }
+    }));
+    updateModalState();
+  }
+
+  function buildColorMatcherTriggers() {
+    if (!window.PVColorMatcher) return;
+
+    // 1) Pulsante nella Command Bar accanto allo Scanner QR
+    const bar = document.querySelector('.command-bar-right');
+    if (bar && !$('pwa-btn-colormatch')) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.id = 'pwa-btn-colormatch';
+      b.className = 'btn btn-xs pwa-cm-btn staff-only';
+      b.title = 'Campiona colore dal vivo (Color Matcher)';
+      b.setAttribute('aria-label', 'Campiona colore dal vivo');
+      b.innerHTML = ICON.pipette;
+      b.addEventListener('click', () => { buzz(6); openColorMatcher({ mode: 'match' }); });
+      const scanBtn = $('pwa-btn-scan');
+      if (scanBtn && scanBtn.nextSibling) bar.insertBefore(b, scanBtn.nextSibling);
+      else bar.insertBefore(b, bar.firstChild);
+    }
+
+    // 2) Pulsante "Calibra da pezzo stampato" nel modale Filamento (#filament-modal)
+    const filColorRow = $('fil-color-hex') && $('fil-color-hex').closest('.color-input-row');
+    if (filColorRow && !$('pwa-btn-cal-spool')) {
+      const bCal = document.createElement('button');
+      bCal.type = 'button';
+      bCal.id = 'pwa-btn-cal-spool';
+      bCal.className = 'btn btn-xs pv-cm-inline-btn';
+      bCal.title = 'Campiona il colore reale da un pezzo già stampato con questa bobina';
+      bCal.innerHTML = `${ICON.pipette}<span>Calibra</span>`;
+      bCal.addEventListener('click', () => {
+        buzz(6);
+        openColorMatcher({
+          mode: 'calibrate',
+          onSelect: ({ hex, ral }) => {
+            setField('fil-color-hex', hex);
+            const notesEl = $('fil-notes');
+            if (notesEl) {
+              const ralTag = ral ? ` ≈ RAL ${ral.code}` : '';
+              const tag = `[Colore calibrato da stampa ${hex}${ralTag}]`;
+              const cleaned = String(notesEl.value || '').replace(/\[Colore calibrato da stampa[^\]]*\]/gi, '').trim();
+              setField('fil-notes', cleaned ? `${cleaned} ${tag}` : tag);
+            }
+            toast(`Colore bobina calibrato: ${hex}${ral ? ' (≈ RAL ' + ral.code + ')' : ''}`, 'success');
+          }
+        });
+      });
+      filColorRow.appendChild(bCal);
+    }
+
+    // 3) Pulsante "Abbina" nell'Editor Ricambio (#editor-modal) accanto a #f-filament-id
+    const edFilRow = $('f-filament-id') && $('f-filament-id').closest('.input-row');
+    if (edFilRow && !$('pwa-btn-editor-cm')) {
+      const bAssign = document.createElement('button');
+      bAssign.type = 'button';
+      bAssign.id = 'pwa-btn-editor-cm';
+      bAssign.className = 'btn btn-xs pv-cm-inline-btn';
+      bAssign.title = 'Campiona il colore del pezzo e assegna la bobina più vicina';
+      bAssign.innerHTML = `${ICON.pipette}<span>Abbina</span>`;
+      bAssign.addEventListener('click', () => {
+        buzz(6);
+        openColorMatcher({
+          mode: 'assign',
+          onSelect: ({ spool, pin }) => {
+            if (spool && spool.id) {
+              setField('f-filament-id', spool.id);
+              const ralTxt = pin && pin.ral ? ` (≈ RAL ${pin.ral.code})` : '';
+              toast(`Bobina assegnata: ${spool.code}${ralTxt}`, 'success');
+            }
+          }
+        });
+      });
+      edFilRow.appendChild(bAssign);
+    }
+  }
+
   function init() {
     document.documentElement.classList.add('is-pwa-root');
     document.body.classList.add('is-pwa');
     showSplash();
     buildScanner();
     buildShell();
+    buildColorMatcherTriggers();
     setupKeypad();
     setupMobileKeyboardUX();
     registerServiceWorker();

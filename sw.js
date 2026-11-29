@@ -1,14 +1,15 @@
-// PartVault Studio PWA — service worker v5.3.1
+// PartVault Studio PWA — service worker v5.3.2
 // Per pubblicare un aggiornamento incrementa VERSION.
 // L'installazione scarica i file scavalcando la cache HTTP del browser (GitHub Pages
 // la tiene 10 minuti): senza { cache: 'reload' } la nuova versione partiva con file vecchi.
-const VERSION = 'pv-studio-5.3.1-app1';
+const VERSION = 'pv-studio-5.3.2-app1';
 const ASSETS = [
   './',
   './index.html',
   './manifest.webmanifest',
   './styles.css',
   './pwa.css',
+  './color_matcher.css',
   './platform.js',
   './db.js',
   './combobox.js',
@@ -16,6 +17,7 @@ const ASSETS = [
   './viewer3d.js',
   './qrcode.js',
   './qr_decoder.js',
+  './color_matcher.js',
   './drive_sync.js',
   './sheets_sync.js',
   './spoolmandb.js',

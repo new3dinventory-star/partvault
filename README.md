@@ -1,3 +1,13 @@
+## Novità v5.3.2-app — Color Matcher Industriale Offline
+- **Campionatore Colore dal Vivo & da Foto (`color_matcher.js` + `color_matcher.css`):**
+  - Fotocamera posteriore con **Torcia LED** (`torch`), **Congela scatto** con mirino spostabile e caricamento **Foto** da galleria/WhatsApp.
+  - **Calibrazione Bianco 1-tap (`Calibra Bianco`)** per neutralizzare neon/LED delle palestre.
+  - **Scarto automatico riflessi/ombre** (media troncata 15%) + **indicatore qualità campione** in tempo reale (riflesso, buio, omogeneità).
+  - **Distanza percettiva CIEDE2000 (ΔE₀₀)** + riconoscimento offline di tutti i **213 codici RAL Classic** con nome italiano.
+  - **Ricerca doppia:** *In Officina* (`filaments_v1`, con filtri Materiale & Finitura, grammi residui, ubicazione, Target A–F e badge `★ Calibrato`) + *Da Acquistare* (intero catalogo **SpoolmanDB** offline con aggiunta 1-tap).
+  - **Confronto AR "Accosta"** (riquadro colore senza bordi trascinabile sopra il telaio) + **Palette multi-punto** (fino a 3 pin: *Telaio / Dettagli / Imbottitura*) con copia `HEX + RAL`.
+  - **Calibra da pezzo stampato** direttamente dentro il modale Filamento e **Abbina colore** direttamente nell'Editor Ricambio.
+
 # PartVault Studio – Web App Nativa (PWA v5.3.1-app)
 
 Lo Studio completo di PartVault, installabile su telefono, tablet e PC come app nativa
