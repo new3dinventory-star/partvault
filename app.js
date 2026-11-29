@@ -153,12 +153,29 @@
     try { if (pvBroadcast) pvBroadcast.postMessage({ type: 'pv-data-changed', reason, at: Date.now() }); } catch { /* ignore */ }
   }
 
+  let ignoreSelfStorageUntil = 0;
+  function markSelfStorageWrite() {
+    ignoreSelfStorageUntil = Date.now() + 450;
+  }
+
   function setExtensionSessionUnlocked(flag) {
     try {
       if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.session) {
         chrome.storage.session.set({ pv_unlocked: !!flag });
       }
     } catch { /* ignore */ }
+  }
+
+  async function isExtensionSessionUnlocked() {
+    if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.session) {
+      return new Promise((resolve) => {
+        chrome.storage.session.get(['pv_unlocked'], (res) => {
+          if (chrome.runtime && chrome.runtime.lastError) { resolve(false); return; }
+          resolve(!!(res && res.pv_unlocked));
+        });
+      });
+    }
+    return false;
   }
 
   function openChromeSidePanel() {
@@ -178,12 +195,25 @@
   // ---------- Utility Helpers ----------
   function showToast(msg, type = 'info', action = null) {
     const box = $('toast-container');
+    const duration = action ? 6500 : 3800;
     const el = document.createElement('div');
     el.className = 'toast' + (type === 'error' ? ' error' : type === 'success' ? ' success' : '');
+    el.style.setProperty('--toast-ms', `${duration}ms`);
 
     const txt = document.createElement('span');
     txt.textContent = msg;
     el.appendChild(txt);
+
+    let dismissTimer = null;
+    let remainingMs = duration;
+    let startedAt = Date.now();
+
+    const dismiss = () => {
+      if (!el.parentNode || el.classList.contains('is-leaving')) return;
+      if (dismissTimer) { clearTimeout(dismissTimer); dismissTimer = null; }
+      el.classList.add('is-leaving');
+      setTimeout(() => { if (el.parentNode) el.remove(); }, 230);
+    };
 
     if (action && action.label && typeof action.onClick === 'function') {
       const btn = document.createElement('button');
@@ -191,14 +221,35 @@
       btn.className = 'toast-action-btn';
       btn.textContent = action.label;
       btn.addEventListener('click', () => {
-        el.remove();
+        dismiss();
         action.onClick();
       });
       el.appendChild(btn);
     }
 
+    const bar = document.createElement('span');
+    bar.className = 'toast-progress';
+    bar.setAttribute('aria-hidden', 'true');
+    el.appendChild(bar);
+
+    const scheduleDismiss = (ms) => {
+      startedAt = Date.now();
+      dismissTimer = setTimeout(dismiss, Math.max(250, ms));
+    };
+
+    el.addEventListener('mouseenter', () => {
+      if (dismissTimer) {
+        clearTimeout(dismissTimer);
+        dismissTimer = null;
+        remainingMs = Math.max(400, remainingMs - (Date.now() - startedAt));
+      }
+    });
+    el.addEventListener('mouseleave', () => {
+      if (!el.classList.contains('is-leaving')) scheduleDismiss(remainingMs);
+    });
+
     box.appendChild(el);
-    setTimeout(() => { if (el.parentNode) el.remove(); }, action ? 6500 : 3800);
+    scheduleDismiss(remainingMs);
   }
 
   function showConfirm({ title = 'Conferma', message = 'Procedere?', okText = 'Conferma', danger = true, hideCancel = false }) {
@@ -429,6 +480,7 @@
   }
 
   async function saveFilamentsToStorage(triggerSync = true) {
+    markSelfStorageWrite();
     await Platform.setStorage('filaments_v1', state.filaments);
     updateNavCounts();
     refreshFilamentPickerOptions();
@@ -511,9 +563,9 @@
   }
 
   async function savePrintersToStorage(triggerSync = true) {
+    markSelfStorageWrite();
     await Platform.setStorage('printers_v1', state.printers);
     refreshPrinterPickerOptions();
-    renderMaintenanceBanner();
     renderPrintersSettingsList();
     renderMaintenanceBanner();
     if (triggerSync) await markPendingSync();
@@ -784,6 +836,7 @@
   }
 
   async function savePrintQueueToStorage(triggerSync = true) {
+    markSelfStorageWrite();
     await Platform.setStorage('printQueue_v1', state.printQueue);
     updateNavCounts();
     if (triggerSync) await markPendingSync();
@@ -1282,6 +1335,26 @@
     modelSel.classList.toggle('hidden', items.length === 0);
   }
 
+  // ---------- Sliding Tab Ink Indicator ----------
+  function syncSlidingTabInk(containerEl, activeSelector) {
+    if (!containerEl || containerEl.offsetParent === null) return;
+    const activeEl = containerEl.querySelector(activeSelector);
+    if (!activeEl) return;
+    let ink = containerEl.querySelector(':scope > .pv-tab-ink');
+    if (!ink) {
+      ink = document.createElement('span');
+      ink.className = 'pv-tab-ink';
+      ink.setAttribute('aria-hidden', 'true');
+      containerEl.appendChild(ink);
+    }
+    const left = activeEl.offsetLeft;
+    const width = activeEl.offsetWidth;
+    if (width <= 0) return;
+    ink.style.transform = `translateX(${left}px)`;
+    ink.style.width = `${width}px`;
+    ink.classList.add('is-ready');
+  }
+
   // ---------- View Navigation ----------
   function switchView(viewName) {
     if (state.clientMode && viewName !== 'catalog') return;
@@ -1290,6 +1363,7 @@
     document.querySelectorAll('#main-nav-tabs .nav-item').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.view === viewName);
     });
+    requestAnimationFrame(() => syncSlidingTabInk($('main-nav-tabs'), '.nav-item.active'));
 
     ['catalog', 'queue', 'filaments', 'assets', 'settings'].forEach((v) => {
       $('view-' + v).classList.toggle('hidden', v !== viewName);
@@ -1321,6 +1395,7 @@
         b.classList.toggle('active', isAct);
         b.setAttribute('aria-selected', isAct ? 'true' : 'false');
       });
+      requestAnimationFrame(() => syncSlidingTabInk(tabsWrap, '.settings-tab-btn.active'));
     }
     const viewEl = $('view-settings');
     if (viewEl) {
@@ -1764,8 +1839,10 @@
       ctx.drawImage(img, 0, 0, tw, th);
       const dataUrl = canvas.toDataURL('image/png');
       state.settings.customLogo = dataUrl;
+      state.settings.customLogoUpdatedAt = new Date().toISOString();
       await saveSettings();
       applyThemeAndBrand();
+      await markPendingSync();
       showToast('Logo Studio aggiornato! Visibile in header, PIN, Side Panel e PDF.', 'success');
     } catch {
       showToast("Impossibile elaborare l'immagine selezionata.", 'error');
@@ -2970,6 +3047,7 @@
       tableWrap.classList.add('hidden');
       const frag = document.createDocumentFragment();
 
+      let cardIdx = 0;
       for (const part of slice) {
         const isSel = state.selectedQuoteIds.has(part.id);
         const mat = getPartMaterial(part);
@@ -2978,7 +3056,9 @@
         const ref3D = getFirst3DFileRef(part);
 
         const card = document.createElement('article');
-        card.className = 'part-card' + (isSel ? ' selected-quote' : '');
+        card.className = 'part-card' + (isSel ? ' selected-quote' : '') + (cardIdx < 12 ? ' pv-card-enter' : '');
+        if (cardIdx < 12) card.style.setProperty('--stagger-i', String(cardIdx));
+        cardIdx++;
         card.dataset.partId = part.id;
 
         const media = document.createElement('div');
@@ -5000,6 +5080,7 @@
       tblWrap.classList.add('hidden');
       const fFrag = document.createDocumentFragment();
 
+      let filIdx = 0;
       for (const f of list) {
         const usedCount = state.parts.filter((p) => p.filamentId === f.id).length;
         const avail = normalizeFilamentAvailability(f.availability);
@@ -5007,7 +5088,9 @@
         const isUrgent = avail === 'Esaurito' || avail === 'In esaurimento';
 
         const card = document.createElement('article');
-        card.className = 'filament-card' + (avail === 'Esaurito' ? ' is-out-of-stock' : avail === 'In esaurimento' ? ' is-low-stock' : '');
+        card.className = 'filament-card' + (avail === 'Esaurito' ? ' is-out-of-stock' : avail === 'In esaurimento' ? ' is-low-stock' : '') + (filIdx < 12 ? ' pv-card-enter' : '');
+        if (filIdx < 12) card.style.setProperty('--stagger-i', String(filIdx));
+        filIdx++;
         card.addEventListener('click', () => openFilamentModal(f.id, false));
 
         const ribbon = document.createElement('div');
@@ -8395,6 +8478,7 @@
     if (!DriveSync.parseFolderId(state.settings.driveFolderUrl)) {
       if (!silent) {
         switchView('settings');
+        switchSettingsTab('cloud');
         showToast('Incolla prima il link della cartella Google Drive nelle Impostazioni.', 'info');
       }
       return;
@@ -8404,6 +8488,7 @@
       if (silent) return;
       if (!state.settings.driveClientId) {
         switchView('settings');
+        switchSettingsTab('cloud');
         showToast('Inserisci il Client ID OAuth nella scheda Google Drive API.', 'error');
         return;
       }
@@ -8414,6 +8499,7 @@
     if (engine === 'bridge' && (!state.settings.bridgeUrl || !state.settings.bridgeSecret)) {
       if (!silent) {
         switchView('settings');
+        switchSettingsTab('cloud');
         showToast('Inserisci URL Web App e Chiave Segreta del Bridge Apps Script.', 'info');
       }
       return;
@@ -8449,6 +8535,7 @@
         await Platform.setStorage('pendingDriveDeletions', []);
       }
 
+      markSelfStorageWrite();
       if (res.taxonomy) {
         state.taxonomy = DriveSync.normalizeTaxonomy(res.taxonomy);
         await Platform.setStorage('taxonomy_v4', state.taxonomy);
@@ -8467,6 +8554,15 @@
       }
       if (res.sheetsSpreadsheetId && !state.settings.sheetsSpreadsheetId) {
         state.settings.sheetsSpreadsheetId = res.sheetsSpreadsheetId;
+      }
+      if (res.studioBrand && typeof res.studioBrand === 'object') {
+        const bTs = Date.parse(res.studioBrand.customLogoUpdatedAt || 0) || 0;
+        const lTs = Date.parse(state.settings.customLogoUpdatedAt || 0) || 0;
+        if (bTs > lTs || (!state.settings.customLogo && res.studioBrand.customLogo)) {
+          state.settings.customLogo = res.studioBrand.customLogo || '';
+          state.settings.customLogoUpdatedAt = res.studioBrand.customLogoUpdatedAt || '';
+          applyThemeAndBrand();
+        }
       }
       state.settings.lastSyncAt = res.syncedAt;
       if (res.remoteModifiedTime) state.settings.lastRemoteModifiedTime = res.remoteModifiedTime;
@@ -8558,6 +8654,7 @@
     if (!DriveSync.parseFolderId(state.settings.driveFolderUrl)) {
       if (!silent) {
         switchView('settings');
+        switchSettingsTab('cloud');
         showToast('Incolla prima il link della cartella Google Drive nelle Impostazioni.', 'info');
       }
       return;
@@ -8566,6 +8663,7 @@
       if (silent) return;
       if (!state.settings.driveClientId) {
         switchView('settings');
+        switchSettingsTab('cloud');
         showToast('Inserisci prima il Client ID Google OAuth.', 'error');
         return;
       }
@@ -8713,11 +8811,28 @@
         zipEntries.push({ name: zipPath, data: f.blob });
       }
 
+      const studioPrefs = {
+        companyName: state.settings.companyName || 'PartVault Studio',
+        operatorName: state.settings.operatorName || 'Operatore',
+        customLogo: state.settings.customLogo || '',
+        customLogoUpdatedAt: state.settings.customLogoUpdatedAt || '',
+        idFormat: state.settings.idFormat || 'dec-seq',
+        defaultFilamentRate: state.settings.defaultFilamentRate ?? 22,
+        defaultPrinterWear: state.settings.defaultPrinterWear ?? 1.2,
+        defaultPrinterWatts: state.settings.defaultPrinterWatts ?? 150,
+        defaultEnergyRate: state.settings.defaultEnergyRate ?? 0.30,
+        theme: state.settings.theme || 'dark',
+        qrLabelFormat: state.settings.qrLabelFormat || '50x30',
+        compressPhotos: state.settings.compressPhotos !== false,
+        hideWipInClientMode: state.settings.hideWipInClientMode !== false,
+        editorQuickMode: !!state.settings.editorQuickMode
+      };
       const manifest = {
         app: 'PartVault',
-        version: '5.0.1',
+        version: '5.1.0',
         format: 'zip-v1',
         exportedAt: new Date().toISOString(),
+        studioPrefs,
         taxonomy: state.taxonomy,
         filaments: state.filaments,
         printers: state.printers,
@@ -8757,6 +8872,36 @@
       }
       if (!data || !Array.isArray(data.parts)) throw new Error('File backup non valido per PartVault.');
 
+      // Pre-validate every file record BEFORE touching or clearing local IndexedDB!
+      const preparedFileRecs = [];
+      if (Array.isArray(data.files) && data.files.length > 0) {
+        for (const f of data.files) {
+          if (!f || !f.id) continue;
+          let blob = null;
+          if (zipEntriesMap && f.zipPath) {
+            const rawBytes = zipEntriesMap.get(f.zipPath);
+            if (!rawBytes) {
+              throw new Error(`Archivio backup incompleto: file mancante (${f.name || f.zipPath}). Nessun dato locale è stato modificato.`);
+            }
+            blob = new Blob([rawBytes], { type: f.mime || 'application/octet-stream' });
+          } else if (f.dataUrl) {
+            blob = await PartDB.dataURLToBlob(f.dataUrl);
+          } else {
+            continue;
+          }
+          preparedFileRecs.push({
+            id: f.id, partId: f.partId, kind: f.kind || 'attachment',
+            name: f.name, mime: f.mime || blob.type, size: f.size || blob.size,
+            blob, driveFileId: f.driveFileId || null,
+            driveBrandFolder: f.driveBrandFolder || '',
+            driveModelFolder: f.driveModelFolder || '',
+            driveProjectFolder: f.driveProjectFolder || '',
+            createdAt: f.createdAt || new Date().toISOString()
+          });
+        }
+      }
+
+      markSelfStorageWrite();
       if (mode === 'replace') {
         await PartDB.clearAll();
         state.photoUrlCache.forEach((u) => URL.revokeObjectURL(u));
@@ -8778,9 +8923,21 @@
         state.settings.lastRemoteModifiedTime = '';
         state.settings.sheetsSpreadsheetId = '';
         state.settings.sheetsLastSyncAt = null;
+        if (data.studioPrefs && typeof data.studioPrefs === 'object') {
+          Object.assign(state.settings, data.studioPrefs);
+        }
         state.settings.hasPendingSync = true;
         await saveSettings();
+        applyThemeAndBrand();
       } else {
+        if (data.studioPrefs && typeof data.studioPrefs === 'object') {
+          if (!state.settings.customLogo && data.studioPrefs.customLogo) {
+            state.settings.customLogo = data.studioPrefs.customLogo;
+            state.settings.customLogoUpdatedAt = data.studioPrefs.customLogoUpdatedAt || new Date().toISOString();
+            await saveSettings();
+            applyThemeAndBrand();
+          }
+        }
         if (data.taxonomy) {
           state.taxonomy = DriveSync.mergeTaxonomies(state.taxonomy, data.taxonomy);
           await Platform.setStorage('taxonomy_v4', state.taxonomy);
@@ -8813,28 +8970,10 @@
       const imported = partsBatch.length;
       if (partsBatch.length > 0) await PartDB.savePartsBatch(partsBatch);
 
-      if (Array.isArray(data.files) && data.files.length > 0) {
+      if (preparedFileRecs.length > 0) {
         const CHUNK = 20;
-        for (let i = 0; i < data.files.length; i += CHUNK) {
-          const slice = data.files.slice(i, i + CHUNK).filter((f) => f && (f.dataUrl || (zipEntriesMap && f.zipPath && zipEntriesMap.has(f.zipPath))));
-          const recs = await Promise.all(slice.map(async (f) => {
-            let blob;
-            if (zipEntriesMap && f.zipPath && zipEntriesMap.has(f.zipPath)) {
-              blob = new Blob([zipEntriesMap.get(f.zipPath)], { type: f.mime || 'application/octet-stream' });
-            } else {
-              blob = await PartDB.dataURLToBlob(f.dataUrl);
-            }
-            return {
-              id: f.id, partId: f.partId, kind: f.kind || 'attachment',
-              name: f.name, mime: f.mime || blob.type, size: f.size || blob.size,
-              blob, driveFileId: f.driveFileId || null,
-              driveBrandFolder: f.driveBrandFolder || '',
-              driveModelFolder: f.driveModelFolder || '',
-              driveProjectFolder: f.driveProjectFolder || '',
-              createdAt: f.createdAt || new Date().toISOString()
-            };
-          }));
-          if (recs.length > 0) await PartDB.saveFilesBatch(recs);
+        for (let i = 0; i < preparedFileRecs.length; i += CHUNK) {
+          await PartDB.saveFilesBatch(preparedFileRecs.slice(i, i + CHUNK));
         }
       }
       await markPendingSync();
@@ -8905,12 +9044,18 @@
   }
 
   function closeLightbox() {
-    $('lightbox').classList.add('hidden');
-    $('lightbox-img').src = '';
-    if (state.tempLightboxUrl) {
-      try { URL.revokeObjectURL(state.tempLightboxUrl); } catch { /* ignore */ }
-      state.tempLightboxUrl = null;
-    }
+    const lb = $('lightbox');
+    lb.classList.add('hidden');
+    const urlToRevoke = state.tempLightboxUrl;
+    state.tempLightboxUrl = null;
+    setTimeout(() => {
+      if (lb.classList.contains('hidden')) {
+        $('lightbox-img').src = '';
+      }
+      if (urlToRevoke) {
+        try { URL.revokeObjectURL(urlToRevoke); } catch { /* ignore */ }
+      }
+    }, 230);
   }
 
   // ---------- COMMAND PALETTE (macOS / Linear Style — Ctrl+K) ----------
@@ -9423,7 +9568,10 @@
     $('f-printer-id').addEventListener('change', (e) => applySelectedPrinterToEditor(e.target.value, true));
     $('btn-open-printer-settings').addEventListener('click', async () => {
       await requestCloseEditor();
-      if ($('editor-modal').classList.contains('hidden')) switchView('settings');
+      if ($('editor-modal').classList.contains('hidden')) {
+        switchView('settings');
+        switchSettingsTab('printers');
+      }
     });
 
     // Revision Comparison & Archived Attachments Toggle
@@ -9769,6 +9917,7 @@
     if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.onChanged) {
       chrome.storage.onChanged.addListener((changes, area) => {
         if (area === 'local' && (changes.filaments_v1 || changes.printQueue_v1 || changes.printers_v1)) {
+          if (Date.now() < ignoreSelfStorageUntil) return;
           handleExternalDataSync();
         }
       });
@@ -10044,7 +10193,7 @@
 
     $('btn-copy-apps-script').addEventListener('click', async () => {
       await navigator.clipboard.writeText(DriveSync.APPS_SCRIPT_TEMPLATE);
-      showToast('Script v5.0.1 copiato! Incollalo su script.google.com.', 'success');
+      showToast('Script v5.1.0 copiato! Incollalo su script.google.com.', 'success');
     });
 
     const onAutoSyncSettingChange = async () => {
@@ -10211,8 +10360,10 @@
     if ($('btn-reset-logo')) {
       $('btn-reset-logo').addEventListener('click', async () => {
         state.settings.customLogo = '';
+        state.settings.customLogoUpdatedAt = new Date().toISOString();
         await saveSettings();
         applyThemeAndBrand();
+        await markPendingSync();
         showToast('Logo predefinito PartVault ripristinato.', 'info');
       });
     }
@@ -10467,11 +10618,17 @@
     $('btn-view-table').classList.toggle('active', state.viewMode === 'table');
     await reloadData();
 
-    if (state.settings.lockOnStartup !== false) {
+    const alreadyUnlockedInSession = await isExtensionSessionUnlocked();
+    if (state.settings.lockOnStartup !== false && !alreadyUnlockedInSession) {
       showLockScreen('startup');
     } else if (state.settings.autoSyncEnabled !== false && DriveSync.isConfigured(state.settings)) {
       runDriveSyncFlow({ silent: true, checkMetaFirst: false });
     }
+    requestAnimationFrame(() => syncSlidingTabInk($('main-nav-tabs'), '.nav-item.active'));
+    window.addEventListener('resize', debounce(() => {
+      syncSlidingTabInk($('main-nav-tabs'), '.nav-item.active');
+      if (state.activeView === 'settings') syncSlidingTabInk($('settings-tabs'), '.settings-tab-btn.active');
+    }, 100), { passive: true });
     document.body.dataset.pvAppReady = '1';
   }
 

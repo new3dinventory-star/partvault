@@ -1,4 +1,4 @@
-// PartVault v5.0 — Offline WebGL 3D Studio Viewer (.STL, .3MF & .GCODE)
+// PartVault v5.1 — Offline WebGL 3D Studio Viewer (.STL, .3MF & .GCODE)
 // Fix v3.1: vero wireframe a 3 spigoli per triangolo, viste camera preset (Iso/Fronte/Lato/Alto),
 // selettore materiale/colore (Acciaio/Rame/Grafite) e doppio clic per reset vista.
 
@@ -23,7 +23,18 @@ const Viewer3D = (() => {
   let yaw = 0.68;
   let pitch = 0.45;
   let distance = 2.6;
+  let targetYaw = 0.68;
+  let targetPitch = 0.45;
+  let targetDistance = 2.6;
+  let velYaw = 0;
+  let velPitch = 0;
   let autoRotate = true;
+
+  function shortestAngleTarget(current, desired) {
+    const twoPi = Math.PI * 2;
+    let diff = ((desired - current) % twoPi + Math.PI * 3) % twoPi - Math.PI;
+    return current + diff;
+  }
   let wireframe = false;
   let showGrid = true;
   let bgMode = 'studio-dark';
@@ -438,6 +449,8 @@ const Viewer3D = (() => {
         autoRotate = false;
         if (typeof onAutoRotateChangeCb === 'function') onAutoRotateChangeCb(false);
       }
+      velYaw = 0;
+      velPitch = 0;
       if (activePointers.size === 1) {
         dragging = true;
         lastX = e.clientX;
@@ -458,7 +471,8 @@ const Viewer3D = (() => {
         const dist = getPinchDist();
         if (lastPinchDist > 0 && dist > 0) {
           const delta = lastPinchDist - dist;
-          distance = Math.max(1.05, Math.min(7.2, distance + delta * 0.0085));
+          targetDistance = Math.max(1.05, Math.min(7.2, targetDistance + delta * 0.0085));
+          distance = targetDistance;
           requestRender();
         }
         lastPinchDist = dist;
@@ -470,8 +484,12 @@ const Viewer3D = (() => {
       const dy = e.clientY - lastY;
       lastX = e.clientX;
       lastY = e.clientY;
-      yaw += dx * 0.01;
-      pitch = Math.max(-1.48, Math.min(1.48, pitch + dy * 0.01));
+      const stepY = dx * 0.01;
+      const stepP = dy * 0.01;
+      velYaw = velYaw * 0.45 + stepY * 0.55;
+      velPitch = velPitch * 0.45 + stepP * 0.55;
+      targetYaw += stepY;
+      targetPitch = Math.max(-1.48, Math.min(1.48, targetPitch + stepP));
       requestRender();
     });
 
@@ -485,6 +503,9 @@ const Viewer3D = (() => {
         lastY = rem.y;
       } else if (activePointers.size === 0) {
         dragging = false;
+        if (Math.abs(velYaw) > 0.001 || Math.abs(velPitch) > 0.001) {
+          requestRender();
+        }
       }
     };
     canvas.addEventListener('pointerup', onPointerEnd);
@@ -492,7 +513,7 @@ const Viewer3D = (() => {
     canvas.addEventListener('dblclick', () => { resetCamera(); });
     canvas.addEventListener('wheel', (e) => {
       e.preventDefault();
-      distance = Math.max(1.05, Math.min(7.2, distance + e.deltaY * 0.0022));
+      targetDistance = Math.max(1.05, Math.min(7.2, targetDistance + e.deltaY * 0.0024));
       requestRender();
     }, { passive: false });
 
@@ -654,9 +675,43 @@ const Viewer3D = (() => {
       canvas.width = w;
       canvas.height = h;
     }
-    if (autoRotate && !dragging) yaw += 0.0055 * dt;
-    drawScene(w, h, showGrid);
+    const damp = 1 - Math.exp(-0.24 * dt);
     if (autoRotate && !dragging) {
+      targetYaw += 0.0055 * dt;
+      velYaw = 0;
+      velPitch = 0;
+    } else if (!dragging) {
+      if (Math.abs(velYaw) > 0.0003 || Math.abs(velPitch) > 0.0003) {
+        targetYaw += velYaw * dt;
+        targetPitch = Math.max(-1.48, Math.min(1.48, targetPitch + velPitch * dt));
+        const friction = Math.pow(0.86, dt);
+        velYaw *= friction;
+        velPitch *= friction;
+      } else {
+        velYaw = 0;
+        velPitch = 0;
+      }
+    }
+
+    yaw += (targetYaw - yaw) * damp;
+    pitch += (targetPitch - pitch) * damp;
+    distance += (targetDistance - distance) * damp;
+
+    const settling =
+      Math.abs(targetYaw - yaw) > 0.0004 ||
+      Math.abs(targetPitch - pitch) > 0.0004 ||
+      Math.abs(targetDistance - distance) > 0.0004 ||
+      Math.abs(velYaw) > 0.0003 ||
+      Math.abs(velPitch) > 0.0003;
+
+    if (!settling) {
+      yaw = targetYaw;
+      pitch = targetPitch;
+      distance = targetDistance;
+    }
+
+    drawScene(w, h, showGrid);
+    if ((autoRotate && !dragging) || settling) {
       rafId = requestAnimationFrame(renderFrame);
     } else {
       lastFrameTs = 0;
@@ -751,9 +806,10 @@ const Viewer3D = (() => {
       gl.bufferData(gl.ARRAY_BUFFER, linesData.linePositions, gl.STATIC_DRAW);
       buildFloorGrid(linesData.floorY);
 
-      yaw = 0.68;
-      pitch = 0.45;
-      distance = 2.6;
+      yaw = targetYaw = 0.68;
+      pitch = targetPitch = 0.45;
+      distance = targetDistance = 2.6;
+      velYaw = velPitch = 0;
       autoRotate = true;
       wireframe = false;
 
@@ -784,9 +840,10 @@ const Viewer3D = (() => {
 
     buildFloorGrid(mesh.floorY);
 
-    yaw = 0.68;
-    pitch = 0.45;
-    distance = 2.6;
+    yaw = targetYaw = 0.68;
+    pitch = targetPitch = 0.45;
+    distance = targetDistance = 2.6;
+    velYaw = velPitch = 0;
     autoRotate = true;
     wireframe = false;
 
@@ -805,11 +862,13 @@ const Viewer3D = (() => {
       autoRotate = false;
       if (typeof onAutoRotateChangeCb === 'function') onAutoRotateChangeCb(false);
     }
-    distance = 2.55;
-    if (preset === 'front') { yaw = 0; pitch = 0.02; }
-    else if (preset === 'side') { yaw = Math.PI / 2; pitch = 0.02; }
-    else if (preset === 'top') { yaw = 0; pitch = 1.46; }
-    else { yaw = 0.68; pitch = 0.45; }
+    velYaw = 0;
+    velPitch = 0;
+    targetDistance = 2.55;
+    if (preset === 'front') { targetYaw = shortestAngleTarget(yaw, 0); targetPitch = 0.02; }
+    else if (preset === 'side') { targetYaw = shortestAngleTarget(yaw, Math.PI / 2); targetPitch = 0.02; }
+    else if (preset === 'top') { targetYaw = shortestAngleTarget(yaw, 0); targetPitch = 1.46; }
+    else { targetYaw = shortestAngleTarget(yaw, 0.68); targetPitch = 0.45; }
     requestRender();
   }
 
@@ -821,9 +880,11 @@ const Viewer3D = (() => {
   }
 
   function resetCamera() {
-    yaw = 0.68;
-    pitch = 0.45;
-    distance = 2.6;
+    velYaw = 0;
+    velPitch = 0;
+    targetYaw = shortestAngleTarget(yaw, 0.68);
+    targetPitch = 0.45;
+    targetDistance = 2.6;
     requestRender();
   }
 

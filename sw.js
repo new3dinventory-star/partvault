@@ -1,8 +1,8 @@
-// PartVault Studio PWA — service worker v5.0.1
+// PartVault Studio PWA — service worker v5.1.0
 // Per pubblicare un aggiornamento incrementa VERSION.
 // L'installazione scarica i file scavalcando la cache HTTP del browser (GitHub Pages
 // la tiene 10 minuti): senza { cache: 'reload' } la nuova versione partiva con file vecchi.
-const VERSION = 'pv-studio-5.0.1-app1';
+const VERSION = 'pv-studio-5.1.0-app1';
 const ASSETS = [
   './',
   './index.html',
@@ -75,18 +75,18 @@ self.addEventListener('fetch', (event) => {
   const isPage = req.mode === 'navigate';
   event.respondWith((async () => {
     const cache = await caches.open(VERSION);
+    // Strict Cache-First for versioned precached assets: guarantees atomic version consistency
+    // (never mixes new index.html with old app.js during non-atomic deploys; updates happen via VERSION bump).
     const cached = await cache.match(isPage ? './index.html' : req, { ignoreSearch: isPage });
-    const network = fetch(req, { cache: 'no-cache' }).then((res) => {
+    if (cached) return cached;
+    try {
+      const res = await fetch(req, { cache: 'no-cache' });
       if (res && res.status === 200 && res.type === 'basic') {
         cache.put(isPage ? './index.html' : req, res.clone()).catch(() => {});
       }
       return res;
-    }).catch(() => null);
-    if (cached) {
-      event.waitUntil(network);
-      return cached;
+    } catch {
+      return new Response('Offline', { status: 503, statusText: 'Offline' });
     }
-    const res = await network;
-    return res || new Response('Offline', { status: 503, statusText: 'Offline' });
   })());
 });

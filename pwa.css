@@ -526,7 +526,9 @@ body.is-standalone .pwa-install-banner { display: none !important; }
 
   body.is-pwa .filaments-grid, body.is-pwa.density-compact .filaments-grid { grid-template-columns: 1fr; gap: 12px; }
   body.is-pwa .filament-card-body, body.is-pwa.density-compact .filament-card-body { grid-template-columns: 62px minmax(0, 1fr); column-gap: 12px; padding: 14px; }
-  body.is-pwa .filament-card-body .spool-swatch { width: 62px; height: 62px; border-width: 4px; }
+  body.is-pwa .filament-card-body .spool-swatch { width: 62px; height: 62px; border: none; padding: 4px; }
+  body.is-pwa .filament-card-body .spool-swatch::before { inset: 4px; }
+  body.is-pwa .filament-card-body .spool-swatch::after { width: 52%; height: 52%; font-size: 11px; letter-spacing: -0.05em; box-shadow: 0 0 0 2px var(--surface-2), 0 0 0 3px var(--border-strong); }
   body.is-pwa .filament-card-footer { flex-direction: column; align-items: stretch; gap: 8px; }
   body.is-pwa .filament-card-footer > div:last-child { display: flex; flex-wrap: wrap; gap: 6px; }
   body.is-pwa .filament-card-footer .btn,
@@ -988,7 +990,7 @@ html.is-pwa-root { overscroll-behavior-y: none; }
 
 
 /* ==========================================================================
-   v5.0.1-app — Rifinitura Grafica Finale (9.5/10):
+   v5.1.0-app — Rifinitura Grafica Finale (9.5/10):
    Primo schermo compatto, Card mobile bilanciate, Fix Vista Cliente & Tema Chiaro,
    Raggi coerenti con "Piano di Stampa", Swipe Indicator mai tagliato
    ========================================================================== */
@@ -1153,7 +1155,7 @@ html.is-pwa-root { overscroll-behavior-y: none; }
   }
 }
 
-/* v5.0.1: Keyboard & Switch accessibility focus-visible ring across PWA native shell */
+/* v5.1.0: Keyboard & Switch accessibility focus-visible ring across PWA native shell */
 body.is-pwa #pv-appbar button:focus-visible,
 body.is-pwa #pv-fab:focus-visible,
 body.is-pwa .sidebar-nav .nav-item:focus-visible,
@@ -1167,7 +1169,7 @@ body.is-pwa .pv-fchip:focus-visible {
 }
 
 /* ==========================================================================
-   v5.0.1 — Ergonomia Touch >= 44px, Raggi Industriali & Badge Filtri Mobile
+   v5.1.0 — Ergonomia Touch >= 44px, Raggi Industriali & Badge Filtri Mobile
    ========================================================================== */
 .pv-search-filter-pill {
   position: absolute;
@@ -1247,7 +1249,7 @@ body.is-pwa .pv-fchip:focus-visible {
 }
 
 /* ==========================================================================
-   v5.0.1 — Calibrated Light Theme Mobile Chrome & QR Scan Confirmation Flash
+   v5.1.0 — Calibrated Light Theme Mobile Chrome & QR Scan Confirmation Flash
    ========================================================================== */
 .pwa-scan-frame.pv-scan-ok {
   border-color: #5BD69A !important;
@@ -1292,5 +1294,68 @@ body.is-pwa .pv-fchip:focus-visible {
   html[data-theme="light"] body.is-pwa .nav-item.active .nav-badge {
     background: var(--primary);
     color: var(--on-primary);
+  }
+}
+
+/* ==========================================================================
+   v5.1.0 — Mobile Native Fluid Motion (Spring Pill, Reactive Sheet & PTR)
+   ========================================================================== */
+body.is-pwa .pv-sheet {
+  animation: pv-sheet-up 0.32s var(--ease-out-expo);
+}
+body.is-pwa .modal.pv-snap {
+  transition: transform 0.28s var(--ease-out-expo) !important;
+}
+body.is-pwa #pv-ptr {
+  transition: background-color 0.18s ease, color 0.18s ease, box-shadow 0.18s ease;
+}
+body.is-pwa #pv-ptr.pv-armed {
+  transform: translateY(var(--pv-ptr-y, 0px)) scale(1.1);
+  box-shadow: 0 6px 20px -4px rgba(52, 195, 180, 0.55);
+}
+body.is-pwa #pv-fab {
+  transition:
+    padding 0.24s var(--ease-out-expo),
+    transform 0.22s var(--ease-spring),
+    bottom 0.24s var(--ease-out-expo),
+    opacity 0.2s ease,
+    box-shadow 0.2s ease;
+}
+body.is-pwa .quote-dock.hidden {
+  transform: translateY(20px) scale(0.96);
+}
+@starting-style {
+  body.is-pwa .quote-dock:not(.hidden) {
+    opacity: 0;
+    transform: translateY(20px) scale(0.96);
+  }
+}
+
+@media (max-width: 760px) {
+  body.is-pwa .nav-item-left svg.ico {
+    transition:
+      background-color 0.24s var(--ease-out-expo),
+      color 0.2s ease,
+      transform 0.28s var(--ease-spring),
+      padding 0.24s var(--ease-spring);
+  }
+  body.is-pwa .nav-item:active .nav-item-left svg.ico {
+    transform: scale(0.88);
+  }
+  body.is-pwa .nav-item.active .nav-item-left svg.ico {
+    transform: translateY(-1px) scale(1.04);
+  }
+  body.is-pwa .toast.is-leaving {
+    transform: translateY(16px) scale(0.96);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body.is-pwa .pv-sheet,
+  body.is-pwa .modal.pv-snap,
+  body.is-pwa #pv-fab,
+  body.is-pwa .nav-item-left svg.ico {
+    animation: none !important;
+    transition: none !important;
   }
 }

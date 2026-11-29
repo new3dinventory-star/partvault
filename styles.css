@@ -99,6 +99,12 @@
   --font: "PV Fira Sans", "Fira Sans", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
   --mono: ui-monospace, "Cascadia Mono", "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --ease-smooth: cubic-bezier(0.4, 0, 0.2, 1);
+  --dur-fast: 140ms;
+  --dur-med: 240ms;
+  --dur-slow: 340ms;
   --sidebar-w: 248px;
 
   /* Cornice macchina: sempre scura, in entrambi i temi (header, testate modali, editor) */
@@ -4486,7 +4492,7 @@ body.density-compact .card-overlay-top .id-pill { font-size: 11px; padding: 2px 
   .editor-camera-bar { display: flex; }
 }
 
-/* v5.0.1 — Smooth fade-in for decoded cover & preview photos */
+/* v5.1.0 — Smooth fade-in for decoded cover & preview photos */
 @keyframes pvImgFadeIn {
   from { opacity: 0; }
   to { opacity: 1; }
@@ -4506,7 +4512,7 @@ body.density-compact .card-overlay-top .id-pill { font-size: 11px; padding: 2px 
   }
 }
 
-/* v5.0.1: Catalog chunked pagination & device storage quota indicator */
+/* v5.1.0: Catalog chunked pagination & device storage quota indicator */
 .catalog-load-more {
   display: flex;
   justify-content: center;
@@ -4524,7 +4530,7 @@ body.density-compact .card-overlay-top .id-pill { font-size: 11px; padding: 2px 
 }
 
 /* ==========================================================================
-   v5.0.1 — UX / UI / Ergonomia: Card Pulite, Settings a Tab, Editor Rapido,
+   v5.1.0 — UX / UI / Ergonomia: Card Pulite, Settings a Tab, Editor Rapido,
    Onboarding, Skeleton Loader & Lock-Screen Adattiva al Tema
    ========================================================================== */
 
@@ -4803,7 +4809,7 @@ body.density-compact .card-overlay-top .id-pill { font-size: 11px; padding: 2px 
 }
 
 /* ==========================================================================
-   v5.0.1 — VISUAL POLISH 10/10
+   v5.1.0 — VISUAL POLISH 10/10
    Motion, Kanban Drag-and-Drop, Bobine Radiali, Micro-feedback,
    Header Pulito, Logo Studio, Stati Vuoti Vettoriali & Assi XYZ 3D
    ========================================================================== */
@@ -4969,4 +4975,281 @@ svg.ico { stroke-width: var(--ico-stroke); }
 @media (prefers-reduced-motion: reduce) {
   .view-section:not(.hidden),
   .stock-qty-val.pv-bump { animation: none !important; }
+}
+
+/* ==========================================================================
+   v5.1.0 — FLUID MOTION ENGINE (60/120fps GPU-Composited Choreography)
+   ========================================================================== */
+
+/* 1) Tactile Press & Micro-Elevation on Interactive Controls */
+.btn,
+.seg-btn,
+.nav-item,
+.settings-tab-btn,
+.stock-step-btn,
+.metric-card.kpi-clickable,
+.onboarding-step,
+.toast-action-btn,
+.card-3d-pill,
+.quote-check,
+.mult-chip {
+  transition:
+    transform var(--dur-fast) var(--ease-out-expo),
+    background-color var(--dur-fast) var(--ease-smooth),
+    border-color var(--dur-fast) var(--ease-smooth),
+    color var(--dur-fast) var(--ease-smooth),
+    box-shadow var(--dur-fast) var(--ease-smooth),
+    opacity var(--dur-fast) var(--ease-smooth);
+}
+.btn:active:not(:disabled),
+.stock-step-btn:active,
+.card-3d-pill:active,
+.mult-chip:active,
+.toast-action-btn:active,
+.onboarding-step:active {
+  transform: scale(0.96);
+}
+.metric-card.kpi-clickable:active {
+  transform: scale(0.985);
+}
+
+/* 2) Card Lift + Subtle Cover Image Zoom (Desktop Pointer Only) */
+.part-card,
+.filament-card,
+.bundle-card {
+  transition:
+    transform var(--dur-med) var(--ease-out-expo),
+    box-shadow var(--dur-med) var(--ease-out-expo),
+    border-color var(--dur-fast) var(--ease-smooth);
+}
+.card-media {
+  overflow: hidden;
+}
+.card-media img {
+  transition: transform 0.45s var(--ease-out-expo), opacity 0.22s ease;
+}
+@media (hover: hover) and (pointer: fine) {
+  .part-card:hover,
+  .filament-card:hover,
+  .bundle-card:hover {
+    transform: translateY(-2px);
+    box-shadow: var(--shadow);
+  }
+  .part-card:hover .card-media img {
+    transform: scale(1.035);
+  }
+  .metric-card.kpi-clickable:hover {
+    transform: translateY(-1px);
+  }
+  .btn-cta-new:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 6px 18px -6px rgba(52, 195, 180, 0.55), inset 0 -2px 0 rgba(0, 0, 0, 0.18);
+  }
+  .btn-cta-new:active {
+    transform: translateY(0) scale(0.97);
+  }
+}
+
+/* 3) Elastic Checkbox Pop on Quote Selection */
+@keyframes pvCheckPop {
+  0% { transform: scale(0.82); }
+  55% { transform: scale(1.16); }
+  100% { transform: scale(1); }
+}
+.part-card.selected-quote .quote-check {
+  animation: pvCheckPop 0.28s var(--ease-spring);
+}
+
+/* 4) Staggered Card Entrance (First 12 Visible Items) */
+@keyframes pvCardEnter {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+.pv-card-enter {
+  animation: pvCardEnter var(--dur-med) var(--ease-out-expo) both;
+  animation-delay: calc(var(--stagger-i, 0) * 20ms);
+}
+
+/* 5) Sliding Spring Tab Ink Indicator (#main-nav-tabs & #settings-tabs) */
+#main-nav-tabs,
+#settings-tabs {
+  position: relative;
+}
+.pv-tab-ink {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 3px;
+  border-radius: 3px 3px 0 0;
+  background: var(--frame-accent);
+  pointer-events: none;
+  opacity: 0;
+  transition:
+    transform 0.28s var(--ease-out-expo),
+    width 0.28s var(--ease-out-expo),
+    opacity 0.16s ease;
+  will-change: transform, width;
+}
+#settings-tabs .pv-tab-ink {
+  height: 2px;
+  bottom: -1px;
+  background: var(--primary);
+}
+.pv-tab-ink.is-ready {
+  opacity: 1;
+}
+#main-nav-tabs:has(> .pv-tab-ink.is-ready) .nav-item.active {
+  box-shadow: none;
+}
+#settings-tabs:has(> .pv-tab-ink.is-ready) .settings-tab-btn.active {
+  border-bottom-color: transparent;
+}
+@media (max-width: 1180px) {
+  body.is-pwa #main-nav-tabs > .pv-tab-ink { display: none !important; }
+}
+
+/* 6) Choreographed Overlay Entry & Progressive Smooth Exit (allow-discrete) */
+.modal-backdrop,
+.drawer-backdrop,
+.lightbox,
+.cmd-backdrop {
+  opacity: 1;
+  transition: opacity 0.2s var(--ease-out-expo), display 0.2s allow-discrete;
+}
+.modal-backdrop.hidden,
+.drawer-backdrop.hidden,
+.lightbox.hidden,
+.cmd-backdrop.hidden {
+  opacity: 0;
+}
+.modal-backdrop .modal,
+.cmd-backdrop .cmd-dialog {
+  transition: transform 0.24s var(--ease-out-expo), opacity 0.2s var(--ease-out-expo);
+}
+.modal-backdrop.hidden .modal,
+.cmd-backdrop.hidden .cmd-dialog {
+  opacity: 0;
+  transform: translateY(10px) scale(0.975);
+}
+.drawer-backdrop .drawer-sheet {
+  transition: transform 0.28s var(--ease-out-expo), opacity 0.22s var(--ease-out-expo);
+}
+.drawer-backdrop.hidden .drawer-sheet {
+  opacity: 0;
+  transform: translateY(16px);
+}
+.lightbox img {
+  transition: transform 0.24s var(--ease-out-expo), opacity 0.2s var(--ease-out-expo);
+}
+.lightbox.hidden img {
+  opacity: 0;
+  transform: scale(0.94);
+}
+.quote-dock {
+  transition: transform 0.26s var(--ease-spring), opacity 0.2s var(--ease-out-expo), display 0.2s allow-discrete;
+}
+.quote-dock.hidden {
+  opacity: 0;
+  transform: translateX(-50%) translateY(18px) scale(0.96);
+}
+@starting-style {
+  .modal-backdrop:not(.hidden),
+  .drawer-backdrop:not(.hidden),
+  .lightbox:not(.hidden),
+  .cmd-backdrop:not(.hidden) {
+    opacity: 0;
+  }
+  .modal-backdrop:not(.hidden) .modal,
+  .cmd-backdrop:not(.hidden) .cmd-dialog {
+    opacity: 0;
+    transform: translateY(12px) scale(0.97);
+  }
+  .drawer-backdrop:not(.hidden) .drawer-sheet {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+  .lightbox:not(.hidden) img {
+    opacity: 0;
+    transform: scale(0.93);
+  }
+  .quote-dock:not(.hidden) {
+    opacity: 0;
+    transform: translateX(-50%) translateY(18px) scale(0.96);
+  }
+}
+
+/* 7) Fluid Toast Slide-In, Countdown Progress Line & Slide-Out */
+@keyframes pvToastIn {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+@keyframes pvToastOut {
+  from {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateX(22px) scale(0.96);
+  }
+}
+@keyframes pvToastBar {
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0); }
+}
+.toast {
+  position: relative;
+  overflow: hidden;
+  animation: pvToastIn 0.28s var(--ease-spring) both;
+}
+.toast.is-leaving {
+  animation: pvToastOut 0.22s var(--ease-out-expo) forwards;
+  pointer-events: none;
+}
+.toast-progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: var(--frame-accent);
+  opacity: 0.65;
+  transform-origin: left center;
+  animation: pvToastBar var(--toast-ms, 3800ms) linear forwards;
+}
+.toast.error .toast-progress { background: #F2707A; }
+.toast.success .toast-progress { background: #5BD69A; }
+.toast:hover .toast-progress { animation-play-state: paused; }
+
+/* 8) Combobox Dropdown Smooth Entrance */
+.combobox-menu:not(.hidden) {
+  animation: pvViewEnter 0.16s var(--ease-out-expo);
+}
+
+/* 9) Reduced Motion Respect */
+@media (prefers-reduced-motion: reduce) {
+  .pv-card-enter,
+  .part-card.selected-quote .quote-check,
+  .toast,
+  .toast.is-leaving,
+  .toast-progress,
+  .combobox-menu:not(.hidden) {
+    animation: none !important;
+  }
+  .btn, .part-card, .filament-card, .bundle-card, .card-media img,
+  .pv-tab-ink, .modal-backdrop, .drawer-backdrop, .lightbox, .cmd-backdrop, .quote-dock {
+    transition: none !important;
+  }
 }

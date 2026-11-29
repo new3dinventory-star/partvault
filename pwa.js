@@ -1,4 +1,4 @@
-// PartVault Studio v5.0.1 — Shell App Nativa 10/10 (PWA)
+// PartVault Studio v5.1.0 — Shell App Nativa 10/10 (PWA)
 // Non modifica app.js: mantiene 100% compatibilità con l'estensione Chrome.
 // Novità v4.3.7-app:
 //  - Condivisione nativa Foto + Scheda su WhatsApp (navigator.share con File)
@@ -867,8 +867,12 @@
   function buildShell() {
     const bar = document.createElement('header');
     bar.id = 'pv-appbar';
+    const brandImgEl = $('brand-logo-img');
+    const initLogoSrc = (brandImgEl && brandImgEl.getAttribute('src') && brandImgEl.getAttribute('src').startsWith('data:'))
+      ? brandImgEl.getAttribute('src')
+      : 'icons/icon-192.png';
     bar.innerHTML = `
-      <img class="pv-logo" src="icons/icon-192.png" alt="">
+      <img class="pv-logo" src="${initLogoSrc}" alt="">
       <div class="pv-bar-title" id="pv-bar-title" aria-live="polite">Catalogo</div>
       <button type="button" class="pv-icon-btn" id="pv-act-sync" aria-label="Sincronizza con Google Drive">${ICON.sync}<span class="pv-dot"></span></button>
       <button type="button" class="pv-icon-btn" id="pv-act-more" aria-label="Altre azioni" aria-haspopup="dialog">${ICON.more}</button>
@@ -1494,7 +1498,7 @@
       const dy = e.touches[0].clientY - pull.y0;
       const dx = Math.abs(e.touches[0].clientX - pull.x0);
       if (dy <= 0 || window.scrollY > 0 || dx > dy) { setPtr(0, ''); pull = null; return; }
-      pull.dist = Math.min(120, dy * 0.5);
+      pull.dist = Math.round(118 * (1 - Math.exp(-dy / 210)));
       const armed = pull.dist >= 72;
       if (armed && !pull.armed) buzz(12);
       pull.armed = armed;
@@ -1527,30 +1531,45 @@
       const head = e.target.closest('.modal-header');
       if (!head || e.target.closest('button, input, select, textarea, a')) return;
       const modal = head.closest('.modal');
+      const backdrop = modal && modal.closest('.modal-backdrop');
       const close = modal && modal.querySelector('.modal-header [data-close-modal], .modal-header #btn-close-v3d');
       if (!close) return;
-      drag = { modal, close, y0: e.touches[0].clientY, dy: 0 };
+      drag = { modal, backdrop, close, y0: e.touches[0].clientY, dy: 0 };
       modal.classList.remove('pv-snap');
       modal.classList.add('pv-dragging');
+      if (backdrop) backdrop.style.transition = 'none';
     }, { passive: true });
     document.addEventListener('touchmove', (e) => {
       if (!drag) return;
-      drag.dy = Math.max(0, e.touches[0].clientY - drag.y0);
+      const rawDy = Math.max(0, e.touches[0].clientY - drag.y0);
+      drag.dy = rawDy;
       drag.modal.style.transform = `translateY(${drag.dy}px)`;
+      if (drag.backdrop) {
+        const alpha = Math.max(0.12, 0.62 * (1 - drag.dy / 360));
+        drag.backdrop.style.backgroundColor = `rgba(12, 14, 18, ${alpha.toFixed(3)})`;
+      }
     }, { passive: true });
     const end = () => {
       if (!drag) return;
-      const { modal, close, dy } = drag;
+      const { modal, backdrop, close, dy } = drag;
       drag = null;
       modal.classList.remove('pv-dragging');
       modal.classList.add('pv-snap');
+      if (backdrop) backdrop.style.transition = '';
       if (dy > 110) {
         modal.style.transform = 'translateY(100%)';
+        if (backdrop) backdrop.style.backgroundColor = 'rgba(12, 14, 18, 0)';
         buzz(8);
-        setTimeout(() => { close.click(); modal.style.transform = ''; modal.classList.remove('pv-snap'); }, 200);
+        setTimeout(() => {
+          close.click();
+          modal.style.transform = '';
+          modal.classList.remove('pv-snap');
+          if (backdrop) backdrop.style.backgroundColor = '';
+        }, 210);
       } else {
         modal.style.transform = '';
-        setTimeout(() => modal.classList.remove('pv-snap'), 240);
+        if (backdrop) backdrop.style.backgroundColor = '';
+        setTimeout(() => modal.classList.remove('pv-snap'), 260);
       }
     };
     document.addEventListener('touchend', end, { passive: true });
