@@ -3,7 +3,7 @@
 // e aggiunge: prima configurazione, sincronizzazione autonoma, foto da fotocamera,
 // scanner QR, condivisione da Android, menu impostazioni.
 (() => {
-  const APP_VERSION = '1.0.0';
+  const APP_VERSION = '1.0.1';
   const $ = (id) => document.getElementById(id);
 
   const m = {
@@ -143,18 +143,26 @@
   // ---------------------------------------------------------------------------
   // Sincronizzazione con Google Drive (stesso motore dello Studio)
   // ---------------------------------------------------------------------------
-  function filterMediaForPhone(tasks) {
+  function filterMediaForPhone(tasks, partsList = []) {
     const mode = m.settings.mPhotoMode || 'cover';
     const uploads = tasks.pendingUploads || [];
     let downloads = (tasks.pendingDownloads || []).filter((t) => t.kind === 'photo');
-    if (mode === 'none') downloads = [];
-    else if (mode === 'cover') {
-      downloads = downloads.filter((t) => t.ref && t.ref.isCover);
+    if (mode === 'none') {
+      downloads = [];
+    } else if (mode === 'cover') {
+      // Stessa logica di sidepanel.js: usa la foto con isCover, altrimenti la prima foto (photos[0])
+      const coverIds = new Set();
+      for (const p of (partsList || [])) {
+        if (!p || !Array.isArray(p.photos) || p.photos.length === 0) continue;
+        const cov = p.photos.find((ph) => ph && ph.isCover) || p.photos[0];
+        if (cov && cov.id) coverIds.add(cov.id);
+      }
+      downloads = downloads.filter((t) => t.ref && (t.ref.isCover || coverIds.has(t.ref.id)));
     }
     return { pendingUploads: uploads, pendingDownloads: downloads };
   }
 
-  async function runSync({ silent = false } = {}) {
+  async function runSync({ silent = false, skipMetaCheck = false } = {}) {
     await loadSettings();
     if (!isLinked()) {
       if (!silent) openMenu();
@@ -175,7 +183,7 @@
 
     try {
       // Controllo leggero: se nessuno ha cambiato nulla e non ho modifiche, mi fermo qui.
-      if (silent && !m.settings.hasPendingSync && m.settings.lastRemoteModifiedTime) {
+      if (silent && !skipMetaCheck && !m.settings.hasPendingSync && m.settings.lastRemoteModifiedTime) {
         const meta = await DriveSync.checkRemoteMeta(m.settings, 'bridge');
         if (meta && meta.exists && meta.modifiedTime === m.settings.lastRemoteModifiedTime) {
           return;
@@ -214,7 +222,8 @@
       await saveSettings();
       await reloadPanel();
 
-      const media = filterMediaForPhone(res);
+      const currentParts = (window.PVPanel && window.PVPanel.state && Array.isArray(window.PVPanel.state.parts)) ? window.PVPanel.state.parts : await PartDB.getAllParts(false);
+      const media = filterMediaForPhone(res, currentParts);
       const mediaCount = media.pendingUploads.length + media.pendingDownloads.length;
       if (mediaCount > 0) {
         setSyncState(72);
@@ -330,7 +339,18 @@
       return;
     }
 
+    const prevFolderId = DriveSync.parseFolderId(m.settings.driveFolderUrl);
+    const nextFolderId = DriveSync.parseFolderId(candidate.driveFolderUrl);
     Object.assign(m.settings, candidate);
+    if (prevFolderId && nextFolderId && prevFolderId !== nextFolderId) {
+      m.settings.lastRemoteModifiedTime = '';
+      m.settings.sheetsSpreadsheetId = '';
+      m.settings.hasPendingSync = true;
+      await Platform.setStorage('pendingDriveDeletions', []);
+      if (DriveSync.resetLocalDriveFileLinks) {
+        await DriveSync.resetLocalDriveFileLinks().catch(() => {});
+      }
+    }
     if (cfg.companyName) m.settings.companyName = cfg.companyName;
     m.settings.operatorName = $('m-operator').value.trim() || m.settings.operatorName || 'Telefono';
     if (pin) {
@@ -612,6 +632,7 @@
   async function closeMenu() {
     await loadSettings();
     const prevTheme = m.settings.theme;
+    const prevPhotoMode = m.settings.mPhotoMode || 'cover';
     m.settings.mPhotoMode = $('m-photo-mode').value;
     m.settings.autoSyncEnabled = $('m-autosync').value === 'true';
     m.settings.theme = $('m-theme').value;
@@ -624,6 +645,15 @@
     }
     setSyncState();
     startPolling();
+
+    const photoModeUpgraded =
+      prevPhotoMode !== m.settings.mPhotoMode &&
+      m.settings.mPhotoMode !== 'none' &&
+      !(prevPhotoMode === 'all' && m.settings.mPhotoMode === 'cover');
+    if (photoModeUpgraded && isLinked() && navigator.onLine) {
+      toast('Aggiorno le foto dal catalogo Drive…');
+      runSync({ silent: true, skipMetaCheck: true });
+    }
   }
 
   async function resetDevice() {

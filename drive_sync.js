@@ -1,4 +1,4 @@
-// PartVault v4.3 — Two-Speed Auto-Sync Engine (Struttura a Progetto + Auto-Delete)
+// PartVault v4.3.4 — Two-Speed Auto-Sync Engine (Struttura a Progetto + Auto-Delete)
 // Struttura su Google Drive:
 //   [Cartella Root]/
 //     ├── Asset/                                  -> partvault_catalog.json, catalogo_partvault.csv
@@ -11,10 +11,11 @@ const DriveSync = (() => {
   const SUB_FOTO = 'Foto';
   const SUB_FILE = 'File';
   const SUB_ASSET = 'Asset';
+  const SUB_PROGETTI = 'Progetti';
   const CATALOG_FILENAME = 'partvault_catalog.json';
   const CSV_FILENAME = 'catalogo_partvault.csv';
 
-  const APPS_SCRIPT_TEMPLATE = "// =========================================================================\n// PartVault v4.3 \u2014 Google Apps Script Bridge (Batch Upload + Cache Cartelle)\n// =========================================================================\n// STRUTTURA SU GOOGLE DRIVE:\n//   [Cartella Root]/\n//     \u251c\u2500\u2500 Asset/                                  -> partvault_catalog.json, catalogo_partvault.csv\n//     \u251c\u2500\u2500 Panatta/\n//     \u2502     \u251c\u2500\u2500 Monolith/\n//     \u2502     \u2502     \u2514\u2500\u2500 PAN-MON-001_Boccola/        -> Foto, .3mf, .stl, .f3d, PDF del progetto\n//     \u2502     \u2514\u2500\u2500 Universale/\n//     \u2502           \u2514\u2500\u2500 PAN-UNI-001_Perno/          -> File dei ricambi senza modello\n//     \u2514\u2500\u2500 [Altra Marca]/\n//           \u2514\u2500\u2500 [Modello]/\n//                 \u2514\u2500\u2500 [Codice_Nome]/\n//\n// NOVITA v3.9:\n// - Azione \"uploadFilesBatch\" per caricare piu file in un singolo round-trip HTTP.\n// - Cache cartelle in-request per azzerare ricerche ripetute su DriveApp.\n//\n// COME ATTIVARLO / AGGIORNARLO IN 60 SECONDI:\n// 1. Vai su https://script.google.com (nuovo progetto o progetto esistente).\n// 2. Sostituisci il codice con tutto questo file.\n// 3. Imposta la tua chiave segreta personale qui sotto in SECRET_KEY.\n// 4. Clicca \"Esegui il deployment\" -> \"Gestisci deployment\" -> Modifica (matita)\n//    -> Versione: \"Nuova versione\" -> \"Esegui il deployment\"\n//    (oppure \"Nuovo deployment\": App web | Esegui come: Me | Accesso: Chiunque).\n// 5. Verifica URL Web App + SECRET_KEY in PartVault -> Impostazioni.\n// =========================================================================\n\nvar SECRET_KEY = 'CAMBIA_QUESTA_CHIAVE_SEGRETA';\n\nfunction cleanSeg(name, fallback) {\n  var c = String(name || '').replace(/[\\/\\\\:*?\"<>|]/g, '').replace(/\\s+/g, ' ').trim();\n  return c || (fallback || '');\n}\n\nfunction getOrCreateSubfolder(parentFolder, name, cache) {\n  var key = parentFolder.getId() + '::' + name;\n  if (cache && cache[key]) return cache[key];\n  var it = parentFolder.getFoldersByName(name);\n  var dir = it.hasNext() ? it.next() : parentFolder.createFolder(name);\n  if (cache) cache[key] = dir;\n  return dir;\n}\n\nfunction findSubfolder(parentFolder, name, cache) {\n  if (!parentFolder || !name) return null;\n  var key = parentFolder.getId() + '::' + name;\n  if (cache && cache.hasOwnProperty(key)) return cache[key];\n  var it = parentFolder.getFoldersByName(name);\n  var dir = it.hasNext() ? it.next() : null;\n  if (cache) cache[key] = dir;\n  return dir;\n}\n\nfunction resolveProjectFolder(root, brandFolder, modelFolder, projectFolder, legacySub, createIfMissing, cache) {\n  var bClean = cleanSeg(brandFolder, 'Generale');\n  var mClean = cleanSeg(modelFolder, 'Universale');\n  var pClean = cleanSeg(projectFolder, '');\n\n  if (pClean) {\n    var bDir = createIfMissing ? getOrCreateSubfolder(root, bClean, cache) : findSubfolder(root, bClean, cache);\n    if (!bDir) return null;\n    var mDir = createIfMissing ? getOrCreateSubfolder(bDir, mClean, cache) : findSubfolder(bDir, mClean, cache);\n    if (!mDir) return null;\n    return createIfMissing ? getOrCreateSubfolder(mDir, pClean, cache) : findSubfolder(mDir, pClean, cache);\n  }\n\n  var sName = cleanSeg(legacySub, 'File');\n  var parent = root;\n  var rawBrand = cleanSeg(brandFolder, '');\n  if (rawBrand) {\n    parent = createIfMissing ? getOrCreateSubfolder(root, rawBrand, cache) : findSubfolder(root, rawBrand, cache);\n    if (!parent) return null;\n  }\n  return createIfMissing ? getOrCreateSubfolder(parent, sName, cache) : findSubfolder(parent, sName, cache);\n}\n\nfunction findFileByName(folder, name) {\n  if (!folder || !name) return null;\n  var it = folder.getFilesByName(name);\n  return it.hasNext() ? it.next() : null;\n}\n\nfunction trashFolderIfEmpty(folder, rootId) {\n  if (!folder) return;\n  try {\n    if (folder.getId() === rootId || folder.isTrashed()) return;\n    if (folder.getName() === 'Asset') return;\n    if (!folder.getFiles().hasNext() && !folder.getFolders().hasNext()) {\n      folder.setTrashed(true);\n    }\n  } catch (err) {\n    // ignore permission/trash errors\n  }\n}\n\nfunction jsonOut(obj) {\n  return ContentService\n    .createTextOutput(JSON.stringify(obj))\n    .setMimeType(ContentService.MimeType.JSON);\n}\n\nfunction doPost(e) {\n  try {\n    var req = JSON.parse(e.postData.contents);\n    if (!req.secret || req.secret !== SECRET_KEY) {\n      return jsonOut({ ok: false, error: 'Chiave segreta non valida.' });\n    }\n    if (!req.folderId) {\n      return jsonOut({ ok: false, error: 'ID cartella Google Drive mancante.' });\n    }\n\n    var root = DriveApp.getFolderById(req.folderId);\n    var rootId = root.getId();\n    var action = req.action;\n    var dirCache = {};\n\n    if (action === 'ping') {\n      return jsonOut({ ok: true, folderName: root.getName(), version: '3.9' });\n    }\n\n    if (action === 'checkMeta') {\n      var assetDir0 = getOrCreateSubfolder(root, 'Asset', dirCache);\n      var f0 = findFileByName(assetDir0, 'partvault_catalog.json');\n      if (!f0) return jsonOut({ ok: true, exists: false, modifiedTime: '' });\n      return jsonOut({\n        ok: true,\n        exists: true,\n        modifiedTime: f0.getLastUpdated().toISOString()\n      });\n    }\n\n    if (action === 'readCatalog') {\n      var assetDir = getOrCreateSubfolder(root, 'Asset', dirCache);\n      var f = findFileByName(assetDir, 'partvault_catalog.json');\n      if (!f) return jsonOut({ ok: true, found: false, catalog: null, modifiedTime: '' });\n      return jsonOut({\n        ok: true,\n        found: true,\n        modifiedTime: f.getLastUpdated().toISOString(),\n        catalog: JSON.parse(f.getBlob().getDataAsString('UTF-8'))\n      });\n    }\n\n    if (action === 'writeCatalog') {\n      var assetDir2 = getOrCreateSubfolder(root, 'Asset', dirCache);\n      var existing = findFileByName(assetDir2, 'partvault_catalog.json');\n      var jsonStr = JSON.stringify(req.catalog);\n      var targetFile;\n      if (existing) {\n        existing.setContent(jsonStr);\n        targetFile = existing;\n      } else {\n        targetFile = assetDir2.createFile('partvault_catalog.json', jsonStr, MimeType.PLAIN_TEXT);\n      }\n\n      if (req.csvText) {\n        var csvExisting = findFileByName(assetDir2, 'catalogo_partvault.csv');\n        if (csvExisting) csvExisting.setContent(req.csvText);\n        else assetDir2.createFile('catalogo_partvault.csv', req.csvText, MimeType.CSV);\n      }\n      return jsonOut({\n        ok: true,\n        modifiedTime: targetFile.getLastUpdated().toISOString()\n      });\n    }\n\n    if (action === 'uploadFile') {\n      var targetDir = resolveProjectFolder(\n        root,\n        req.brandFolder || '',\n        req.modelFolder || '',\n        req.projectFolder || '',\n        req.subfolder || 'File',\n        true,\n        dirCache\n      );\n      var bytes = Utilities.base64Decode(req.base64);\n      var blob = Utilities.newBlob(bytes, req.mime || 'application/octet-stream', req.name);\n      var old = findFileByName(targetDir, req.name);\n      if (old) old.setTrashed(true);\n      var created = targetDir.createFile(blob);\n      return jsonOut({ ok: true, fileId: created.getId(), url: created.getUrl() });\n    }\n\n    if (action === 'uploadFilesBatch') {\n      var batch = Array.isArray(req.files) ? req.files : [];\n      var results = [];\n      for (var bi = 0; bi < batch.length; bi++) {\n        var item = batch[bi];\n        try {\n          var bTargetDir = resolveProjectFolder(\n            root,\n            item.brandFolder || '',\n            item.modelFolder || '',\n            item.projectFolder || '',\n            item.subfolder || 'File',\n            true,\n            dirCache\n          );\n          var bBytes = Utilities.base64Decode(item.base64);\n          var bBlob = Utilities.newBlob(bBytes, item.mime || 'application/octet-stream', item.name);\n          var bOld = findFileByName(bTargetDir, item.name);\n          if (bOld) bOld.setTrashed(true);\n          var bCreated = bTargetDir.createFile(bBlob);\n          results.push({ id: item.id || '', ok: true, fileId: bCreated.getId(), url: bCreated.getUrl() });\n        } catch (bErr) {\n          results.push({ id: item.id || '', ok: false, error: String(bErr) });\n        }\n      }\n      return jsonOut({ ok: true, results: results });\n    }\n\n    if (action === 'downloadFile') {\n      var file = null;\n      if (req.fileId) {\n        try { file = DriveApp.getFileById(req.fileId); } catch (err) { file = null; }\n      }\n      if (!file && req.name) {\n        if (req.projectFolder) {\n          var pDir = resolveProjectFolder(root, req.brandFolder || '', req.modelFolder || '', req.projectFolder, '', false, dirCache);\n          file = findFileByName(pDir, req.name);\n        }\n        if (!file && req.brandFolder) {\n          var legBrandSub = resolveProjectFolder(root, req.brandFolder, '', '', req.subfolder || 'File', false, dirCache);\n          file = findFileByName(legBrandSub, req.name);\n        }\n        if (!file) {\n          var legRootSub = findSubfolder(root, req.subfolder || 'File', dirCache);\n          file = findFileByName(legRootSub, req.name);\n        }\n      }\n      if (!file) return jsonOut({ ok: false, error: 'File non trovato su Drive.' });\n      var b = file.getBlob();\n      return jsonOut({\n        ok: true,\n        fileId: file.getId(),\n        mime: b.getContentType(),\n        base64: Utilities.base64Encode(b.getBytes())\n      });\n    }\n\n    if (action === 'deleteFiles') {\n      var items = Array.isArray(req.files) ? req.files : [];\n      var trashedCount = 0;\n      var dirsToCheckEmpty = [];\n\n      for (var i = 0; i < items.length; i++) {\n        var it = items[i];\n        var trashed = false;\n        if (it.fileId) {\n          try {\n            var byId = DriveApp.getFileById(it.fileId);\n            if (byId && !byId.isTrashed()) {\n              var parents = byId.getParents();\n              while (parents.hasNext()) dirsToCheckEmpty.push(parents.next());\n              byId.setTrashed(true);\n              trashed = true;\n              trashedCount++;\n            }\n          } catch (errId) {\n            // fallback by name below\n          }\n        }\n        if (!trashed && it.name) {\n          var dirs = [];\n          if (it.projectFolder) {\n            var pj = resolveProjectFolder(root, it.brandFolder || '', it.modelFolder || '', it.projectFolder, '', false, dirCache);\n            if (pj) dirs.push(pj);\n          }\n          if (it.brandFolder) {\n            var lb = resolveProjectFolder(root, it.brandFolder, '', '', it.subfolder || 'File', false, dirCache);\n            if (lb) dirs.push(lb);\n          }\n          var lr = findSubfolder(root, it.subfolder || 'File', dirCache);\n          if (lr) dirs.push(lr);\n\n          for (var d = 0; d < dirs.length; d++) {\n            var fIt = dirs[d].getFilesByName(it.name);\n            while (fIt.hasNext()) {\n              var candidate = fIt.next();\n              if (!candidate.isTrashed()) {\n                candidate.setTrashed(true);\n                trashedCount++;\n                dirsToCheckEmpty.push(dirs[d]);\n              }\n            }\n          }\n        }\n      }\n\n      var partIds = Array.isArray(req.deletedPartIds) ? req.deletedPartIds : [];\n      if (partIds.length > 0) {\n        var matchesPartId = function(nameStr) {\n          for (var p = 0; p < partIds.length; p++) {\n            var pid = String(partIds[p]);\n            if (nameStr === pid || nameStr.indexOf(pid + '_') === 0) return true;\n          }\n          return false;\n        };\n\n        var sweepFilesInFolder = function(folderObj) {\n          if (!folderObj) return;\n          var allFiles = folderObj.getFiles();\n          while (allFiles.hasNext()) {\n            var cur = allFiles.next();\n            var curName = cur.getName();\n            if (curName === 'partvault_catalog.json' || curName === 'catalogo_partvault.csv') continue;\n            if (matchesPartId(curName) && !cur.isTrashed()) {\n              cur.setTrashed(true);\n              trashedCount++;\n            }\n          }\n        };\n\n        var subNames = ['Foto', 'File', 'Asset'];\n        for (var s = 0; s < subNames.length; s++) {\n          sweepFilesInFolder(findSubfolder(root, subNames[s], dirCache));\n        }\n\n        var brandFolders = root.getFolders();\n        while (brandFolders.hasNext()) {\n          var bf = brandFolders.next();\n          var bfName = bf.getName();\n          if (bfName === 'Foto' || bfName === 'File' || bfName === 'Asset') continue;\n\n          var level2 = bf.getFolders();\n          while (level2.hasNext()) {\n            var mf = level2.next();\n            var mfName = mf.getName();\n            if (mfName === 'Foto' || mfName === 'File' || mfName === 'Asset') {\n              sweepFilesInFolder(mf);\n              continue;\n            }\n            var projFolders = mf.getFolders();\n            while (projFolders.hasNext()) {\n              var pf = projFolders.next();\n              var pfName = pf.getName();\n              if (matchesPartId(pfName) && !pf.isTrashed()) {\n                pf.setTrashed(true);\n                trashedCount++;\n              } else {\n                sweepFilesInFolder(pf);\n                dirsToCheckEmpty.push(pf);\n              }\n            }\n          }\n        }\n      }\n\n      for (var c = 0; c < dirsToCheckEmpty.length; c++) {\n        trashFolderIfEmpty(dirsToCheckEmpty[c], rootId);\n      }\n\n      return jsonOut({ ok: true, trashedCount: trashedCount });\n    }\n\n    return jsonOut({ ok: false, error: 'Azione non riconosciuta: ' + action });\n  } catch (err) {\n    return jsonOut({ ok: false, error: String(err) });\n  }\n}\n";
+  const APPS_SCRIPT_TEMPLATE = "// =========================================================================\n// PartVault v4.3.4 \u2014 Google Apps Script Bridge (Progetti/Marca/Modello/Progetto)\n// =========================================================================\n// STRUTTURA SU GOOGLE DRIVE:\n//   [Cartella Root]/\n//     \u251c\u2500\u2500 Asset/                                       -> partvault_catalog.json, catalogo_partvault.csv\n//     \u2514\u2500\u2500 Progetti/\n//           \u251c\u2500\u2500 Panatta/\n//           \u2502     \u251c\u2500\u2500 Monolith/\n//           \u2502     \u2502     \u2514\u2500\u2500 PAN-MON-001_Boccola/       -> Foto, .3mf, .stl, .f3d, PDF del progetto\n//           \u2502     \u2514\u2500\u2500 Universale/\n//           \u2502           \u2514\u2500\u2500 PAN-UNI-001_Perno/         -> File dei ricambi senza modello\n//           \u2514\u2500\u2500 [Altra Marca]/\n//                 \u2514\u2500\u2500 [Modello]/\n//                       \u2514\u2500\u2500 [Codice_Nome]/\n//\n// COME ATTIVARLO / AGGIORNARLO IN 60 SECONDI:\n// 1. Vai su https://script.google.com (nuovo progetto o progetto esistente).\n// 2. Sostituisci il codice con tutto questo file.\n// 3. Imposta la tua chiave segreta personale qui sotto in SECRET_KEY.\n// 4. Clicca \"Esegui il deployment\" -> \"Gestisci deployment\" -> Modifica (matita)\n//    -> Versione: \"Nuova versione\" -> \"Esegui il deployment\"\n//    (oppure \"Nuovo deployment\": App web | Esegui come: Me | Accesso: Chiunque).\n// 5. Verifica URL Web App + SECRET_KEY in PartVault -> Impostazioni.\n// =========================================================================\n\nvar SECRET_KEY = 'CAMBIA_QUESTA_CHIAVE_SEGRETA';\n\nfunction cleanSeg(name, fallback) {\n  var c = String(name || '').replace(/[\\/\\\\:*?\"<>|]/g, '').replace(/\\s+/g, ' ').trim();\n  return c || (fallback || '');\n}\n\nfunction getOrCreateSubfolder(parentFolder, name, cache) {\n  var key = parentFolder.getId() + '::' + name;\n  if (cache && cache[key]) return cache[key];\n  var it = parentFolder.getFoldersByName(name);\n  var dir = it.hasNext() ? it.next() : parentFolder.createFolder(name);\n  if (cache) cache[key] = dir;\n  return dir;\n}\n\nfunction findSubfolder(parentFolder, name, cache) {\n  if (!parentFolder || !name) return null;\n  var key = parentFolder.getId() + '::' + name;\n  if (cache && cache.hasOwnProperty(key)) return cache[key];\n  var it = parentFolder.getFoldersByName(name);\n  var dir = it.hasNext() ? it.next() : null;\n  if (cache) cache[key] = dir;\n  return dir;\n}\n\nfunction resolveProjectFolder(root, brandFolder, modelFolder, projectFolder, legacySub, createIfMissing, cache, useLegacyRoot) {\n  var bClean = cleanSeg(brandFolder, 'Generale');\n  var mClean = cleanSeg(modelFolder, 'Universale');\n  var pClean = cleanSeg(projectFolder, '');\n\n  if (pClean) {\n    var baseParent = root;\n    if (!useLegacyRoot) {\n      baseParent = createIfMissing ? getOrCreateSubfolder(root, 'Progetti', cache) : findSubfolder(root, 'Progetti', cache);\n      if (!baseParent) return null;\n    }\n    var bDir = createIfMissing ? getOrCreateSubfolder(baseParent, bClean, cache) : findSubfolder(baseParent, bClean, cache);\n    if (!bDir) return null;\n    var mDir = createIfMissing ? getOrCreateSubfolder(bDir, mClean, cache) : findSubfolder(bDir, mClean, cache);\n    if (!mDir) return null;\n    return createIfMissing ? getOrCreateSubfolder(mDir, pClean, cache) : findSubfolder(mDir, pClean, cache);\n  }\n\n  var sName = cleanSeg(legacySub, 'File');\n  var parent = root;\n  var rawBrand = cleanSeg(brandFolder, '');\n  if (rawBrand) {\n    parent = createIfMissing ? getOrCreateSubfolder(root, rawBrand, cache) : findSubfolder(root, rawBrand, cache);\n    if (!parent) return null;\n  }\n  return createIfMissing ? getOrCreateSubfolder(parent, sName, cache) : findSubfolder(parent, sName, cache);\n}\n\nfunction findFileByName(folder, name) {\n  if (!folder || !name) return null;\n  var it = folder.getFilesByName(name);\n  return it.hasNext() ? it.next() : null;\n}\n\nfunction trashFolderIfEmpty(folder, rootId) {\n  if (!folder) return;\n  try {\n    if (folder.getId() === rootId || folder.isTrashed()) return;\n    var fName = folder.getName();\n    if (fName === 'Asset' || fName === 'Progetti') return;\n    if (!folder.getFiles().hasNext() && !folder.getFolders().hasNext()) {\n      folder.setTrashed(true);\n    }\n  } catch (err) {\n    // ignore permission/trash errors\n  }\n}\n\nfunction jsonOut(obj) {\n  return ContentService\n    .createTextOutput(JSON.stringify(obj))\n    .setMimeType(ContentService.MimeType.JSON);\n}\n\nfunction doPost(e) {\n  try {\n    var req = JSON.parse(e.postData.contents);\n    if (!req.secret || req.secret !== SECRET_KEY) {\n      return jsonOut({ ok: false, error: 'Chiave segreta non valida.' });\n    }\n    if (!req.folderId) {\n      return jsonOut({ ok: false, error: 'ID cartella Google Drive mancante.' });\n    }\n\n    var root = DriveApp.getFolderById(req.folderId);\n    var rootId = root.getId();\n    var action = req.action;\n    var dirCache = {};\n\n    if (action === 'ping') {\n      return jsonOut({ ok: true, folderName: root.getName(), version: '4.3.4' });\n    }\n\n    if (action === 'checkMeta') {\n      var assetDir0 = getOrCreateSubfolder(root, 'Asset', dirCache);\n      var f0 = findFileByName(assetDir0, 'partvault_catalog.json');\n      if (!f0) return jsonOut({ ok: true, exists: false, modifiedTime: '' });\n      return jsonOut({\n        ok: true,\n        exists: true,\n        modifiedTime: f0.getLastUpdated().toISOString()\n      });\n    }\n\n    if (action === 'readCatalog') {\n      var assetDir = getOrCreateSubfolder(root, 'Asset', dirCache);\n      var f = findFileByName(assetDir, 'partvault_catalog.json');\n      if (!f) return jsonOut({ ok: true, found: false, catalog: null, modifiedTime: '' });\n      return jsonOut({\n        ok: true,\n        found: true,\n        modifiedTime: f.getLastUpdated().toISOString(),\n        catalog: JSON.parse(f.getBlob().getDataAsString('UTF-8'))\n      });\n    }\n\n    if (action === 'writeCatalog') {\n      var assetDir2 = getOrCreateSubfolder(root, 'Asset', dirCache);\n      var existing = findFileByName(assetDir2, 'partvault_catalog.json');\n      var jsonStr = JSON.stringify(req.catalog);\n      var targetFile;\n      if (existing) {\n        existing.setContent(jsonStr);\n        targetFile = existing;\n      } else {\n        targetFile = assetDir2.createFile('partvault_catalog.json', jsonStr, MimeType.PLAIN_TEXT);\n      }\n\n      if (req.csvText) {\n        var csvExisting = findFileByName(assetDir2, 'catalogo_partvault.csv');\n        if (csvExisting) csvExisting.setContent(req.csvText);\n        else assetDir2.createFile('catalogo_partvault.csv', req.csvText, MimeType.CSV);\n      }\n      return jsonOut({\n        ok: true,\n        modifiedTime: targetFile.getLastUpdated().toISOString()\n      });\n    }\n\n    if (action === 'uploadFile') {\n      var targetDir = resolveProjectFolder(\n        root,\n        req.brandFolder || '',\n        req.modelFolder || '',\n        req.projectFolder || '',\n        req.subfolder || 'File',\n        true,\n        dirCache,\n        false\n      );\n      var bytes = Utilities.base64Decode(req.base64);\n      var blob = Utilities.newBlob(bytes, req.mime || 'application/octet-stream', req.name);\n      var old = findFileByName(targetDir, req.name);\n      if (old) old.setTrashed(true);\n      var created = targetDir.createFile(blob);\n      return jsonOut({ ok: true, fileId: created.getId(), url: created.getUrl() });\n    }\n\n    if (action === 'uploadFilesBatch') {\n      var batch = Array.isArray(req.files) ? req.files : [];\n      var results = [];\n      for (var bi = 0; bi < batch.length; bi++) {\n        var item = batch[bi];\n        try {\n          var bTargetDir = resolveProjectFolder(\n            root,\n            item.brandFolder || '',\n            item.modelFolder || '',\n            item.projectFolder || '',\n            item.subfolder || 'File',\n            true,\n            dirCache,\n            false\n          );\n          var bBytes = Utilities.base64Decode(item.base64);\n          var bBlob = Utilities.newBlob(bBytes, item.mime || 'application/octet-stream', item.name);\n          var bOld = findFileByName(bTargetDir, item.name);\n          if (bOld) bOld.setTrashed(true);\n          var bCreated = bTargetDir.createFile(bBlob);\n          results.push({ id: item.id || '', ok: true, fileId: bCreated.getId(), url: bCreated.getUrl() });\n        } catch (bErr) {\n          results.push({ id: item.id || '', ok: false, error: String(bErr) });\n        }\n      }\n      return jsonOut({ ok: true, results: results });\n    }\n\n    if (action === 'downloadFile') {\n      var file = null;\n      if (req.fileId) {\n        try { file = DriveApp.getFileById(req.fileId); } catch (err) { file = null; }\n      }\n      if (!file && req.name) {\n        if (req.projectFolder) {\n          var pDir = resolveProjectFolder(root, req.brandFolder || '', req.modelFolder || '', req.projectFolder, '', false, dirCache, false);\n          file = findFileByName(pDir, req.name);\n          if (!file) {\n            var legPDir = resolveProjectFolder(root, req.brandFolder || '', req.modelFolder || '', req.projectFolder, '', false, dirCache, true);\n            file = findFileByName(legPDir, req.name);\n          }\n        }\n        if (!file && req.brandFolder) {\n          var legBrandSub = resolveProjectFolder(root, req.brandFolder, '', '', req.subfolder || 'File', false, dirCache, true);\n          file = findFileByName(legBrandSub, req.name);\n        }\n        if (!file) {\n          var legRootSub = findSubfolder(root, req.subfolder || 'File', dirCache);\n          file = findFileByName(legRootSub, req.name);\n        }\n      }\n      if (!file) return jsonOut({ ok: false, error: 'File non trovato su Drive.' });\n      var b = file.getBlob();\n      return jsonOut({\n        ok: true,\n        fileId: file.getId(),\n        mime: b.getContentType(),\n        base64: Utilities.base64Encode(b.getBytes())\n      });\n    }\n\n    if (action === 'deleteFiles') {\n      var items = Array.isArray(req.files) ? req.files : [];\n      var trashedCount = 0;\n      var dirsToCheckEmpty = [];\n\n      for (var i = 0; i < items.length; i++) {\n        var it = items[i];\n        var trashed = false;\n        if (it.fileId) {\n          try {\n            var byId = DriveApp.getFileById(it.fileId);\n            if (byId && !byId.isTrashed()) {\n              var parents = byId.getParents();\n              while (parents.hasNext()) dirsToCheckEmpty.push(parents.next());\n              byId.setTrashed(true);\n              trashed = true;\n              trashedCount++;\n            }\n          } catch (errId) {\n            // fallback by name below\n          }\n        }\n        if (!trashed && it.name) {\n          var dirs = [];\n          if (it.projectFolder) {\n            var pj = resolveProjectFolder(root, it.brandFolder || '', it.modelFolder || '', it.projectFolder, '', false, dirCache, false);\n            if (pj) dirs.push(pj);\n            var pjLeg = resolveProjectFolder(root, it.brandFolder || '', it.modelFolder || '', it.projectFolder, '', false, dirCache, true);\n            if (pjLeg) dirs.push(pjLeg);\n          }\n          if (it.brandFolder) {\n            var lb = resolveProjectFolder(root, it.brandFolder, '', '', it.subfolder || 'File', false, dirCache, true);\n            if (lb) dirs.push(lb);\n          }\n          var lr = findSubfolder(root, it.subfolder || 'File', dirCache);\n          if (lr) dirs.push(lr);\n\n          for (var d = 0; d < dirs.length; d++) {\n            var fIt = dirs[d].getFilesByName(it.name);\n            while (fIt.hasNext()) {\n              var candidate = fIt.next();\n              if (!candidate.isTrashed()) {\n                candidate.setTrashed(true);\n                trashedCount++;\n                dirsToCheckEmpty.push(dirs[d]);\n              }\n            }\n          }\n        }\n      }\n\n      var partIds = Array.isArray(req.deletedPartIds) ? req.deletedPartIds : [];\n      if (partIds.length > 0) {\n        var matchesPartId = function(nameStr) {\n          for (var p = 0; p < partIds.length; p++) {\n            var pid = String(partIds[p]);\n            if (nameStr === pid || nameStr.indexOf(pid + '_') === 0) return true;\n          }\n          return false;\n        };\n\n        var sweepFilesInFolder = function(folderObj) {\n          if (!folderObj) return;\n          var allFiles = folderObj.getFiles();\n          while (allFiles.hasNext()) {\n            var cur = allFiles.next();\n            var curName = cur.getName();\n            if (curName === 'partvault_catalog.json' || curName === 'catalogo_partvault.csv') continue;\n            if (matchesPartId(curName) && !cur.isTrashed()) {\n              cur.setTrashed(true);\n              trashedCount++;\n            }\n          }\n        };\n\n        var sweepBrandContainer = function(containerFolder) {\n          if (!containerFolder) return;\n          var brandFolders = containerFolder.getFolders();\n          while (brandFolders.hasNext()) {\n            var bf = brandFolders.next();\n            var bfName = bf.getName();\n            if (bfName === 'Foto' || bfName === 'File' || bfName === 'Asset' || bfName === 'Progetti') continue;\n\n            var level2 = bf.getFolders();\n            while (level2.hasNext()) {\n              var mf = level2.next();\n              var mfName = mf.getName();\n              if (mfName === 'Foto' || mfName === 'File' || mfName === 'Asset') {\n                sweepFilesInFolder(mf);\n                continue;\n              }\n              var projFolders = mf.getFolders();\n              while (projFolders.hasNext()) {\n                var pf = projFolders.next();\n                var pfName = pf.getName();\n                if (matchesPartId(pfName) && !pf.isTrashed()) {\n                  pf.setTrashed(true);\n                  trashedCount++;\n                } else {\n                  sweepFilesInFolder(pf);\n                  dirsToCheckEmpty.push(pf);\n                }\n              }\n            }\n          }\n        };\n\n        var subNames = ['Foto', 'File', 'Asset'];\n        for (var s = 0; s < subNames.length; s++) {\n          sweepFilesInFolder(findSubfolder(root, subNames[s], dirCache));\n        }\n\n        // Sweep new /Progetti/[Marca]/[Modello]/[Progetto] + legacy /[Marca]/[Modello]/[Progetto]\n        sweepBrandContainer(findSubfolder(root, 'Progetti', dirCache));\n        sweepBrandContainer(root);\n      }\n\n      for (var c = 0; c < dirsToCheckEmpty.length; c++) {\n        trashFolderIfEmpty(dirsToCheckEmpty[c], rootId);\n      }\n\n      return jsonOut({ ok: true, trashedCount: trashedCount });\n    }\n\n    return jsonOut({ ok: false, error: 'Azione non riconosciuta: ' + action });\n  } catch (err) {\n    return jsonOut({ ok: false, error: String(err) });\n  }\n}\n";
 
   let tokenCache = null;
 
@@ -266,7 +267,7 @@ const DriveSync = (() => {
       defaultPin: ''
     };
     return (
-      '// PartVault v4.3 — Configurazione Zero-Setup del Team\n' +
+      '// PartVault v4.3.4 — Configurazione Zero-Setup del Team\n' +
       '// Sostituisci il file team_config.js nella cartella dell\'estensione prima di\n' +
       '// distribuirla ai PC del team: si colleghera e sincronizzera in automatico al primo avvio.\n\n' +
       'const TEAM_CONFIG = ' + JSON.stringify(cfg, null, 2) + ';\n'
@@ -339,7 +340,8 @@ const DriveSync = (() => {
       brandFolder,
       modelFolder,
       projectFolder,
-      displayPath: `/${brandFolder}/${modelFolder}/${projectFolder}/`
+      projectsFolder: SUB_PROGETTI,
+      displayPath: `/${SUB_PROGETTI}/${brandFolder}/${modelFolder}/${projectFolder}/`
     };
   }
 
@@ -483,6 +485,10 @@ const DriveSync = (() => {
     return res;
   }
 
+  function escapeDriveQuery(val) {
+    return String(val || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+  }
+
   async function findFileInFolder(folderId, name, mimeType = null) {
     let q = `'${folderId}' in parents and name = '${name.replace(/'/g, "\\'")}' and trashed = false`;
     if (mimeType) q += ` and mimeType = '${mimeType}'`;
@@ -596,12 +602,50 @@ const DriveSync = (() => {
     if (oauthContext && !oauthContext.inFlightFolders) oauthContext.inFlightFolders = new Map();
     const inFlight = oauthContext ? oauthContext.inFlightFolders : null;
 
-    const projKey = `${bName}::${mName}::${pName}`;
+    const projKey = `${SUB_PROGETTI}::${bName}::${mName}::${pName}`;
     if (cache && cache[projKey]) return cache[projKey];
 
-    const brandId = await ensureFolderCached(cache, inFlight, `__brand__${bName}`, rootId, bName);
+    const progettiId = await ensureFolderCached(cache, inFlight, '__progetti__', rootId, SUB_PROGETTI);
+    const brandId = await ensureFolderCached(cache, inFlight, `__brand__${bName}`, progettiId, bName);
     const modelId = await ensureFolderCached(cache, inFlight, `__model__${bName}::${mName}`, brandId, mName);
     return ensureFolderCached(cache, inFlight, projKey, modelId, pName);
+  }
+
+  async function migrateRootBrandFoldersToProgetti(rootId, knownBrandNames, oauthContext = null) {
+    if (!rootId || !knownBrandNames || knownBrandNames.size === 0) return 0;
+    try {
+      const rootSubs = await listSubfolders(rootId);
+      const reserved = new Set([SUB_ASSET.toLowerCase(), SUB_PROGETTI.toLowerCase(), SUB_FOTO.toLowerCase(), SUB_FILE.toLowerCase()]);
+      const candidates = rootSubs.filter((sf) => {
+        const low = String(sf.name || '').toLowerCase();
+        return !reserved.has(low) && knownBrandNames.has(low);
+      });
+      if (candidates.length === 0) return 0;
+
+      const cache = (oauthContext && oauthContext.brandDirs) ? oauthContext.brandDirs : null;
+      if (oauthContext && !oauthContext.inFlightFolders) oauthContext.inFlightFolders = new Map();
+      const progettiId = await ensureFolderCached(cache, oauthContext ? oauthContext.inFlightFolders : null, '__progetti__', rootId, SUB_PROGETTI);
+      const existingInProgetti = await listSubfolders(progettiId);
+      const existingNames = new Set(existingInProgetti.map((f) => String(f.name || '').toLowerCase()));
+
+      let moved = 0;
+      for (const cand of candidates) {
+        if (existingNames.has(String(cand.name || '').toLowerCase())) continue;
+        try {
+          await apiFetch(
+            `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(cand.id)}?addParents=${encodeURIComponent(progettiId)}&removeParents=${encodeURIComponent(rootId)}&supportsAllDrives=true&fields=id`,
+            { method: 'PATCH' }
+          );
+          if (cache) cache[`__brand__${sanitizeBrandFolderName(cand.name)}`] = cand.id;
+          moved++;
+        } catch {
+          // ignore move permission error
+        }
+      }
+      return moved;
+    } catch {
+      return 0;
+    }
   }
 
   async function listSubfolders(parentId) {
@@ -616,23 +660,61 @@ const DriveSync = (() => {
   }
 
   async function uploadMultipart({ fileId, folderId, name, mimeType, blob }) {
-    const boundary = '-------PartVaultBoundary' + Date.now();
-    const metadata = fileId ? { name, mimeType } : { name, mimeType, parents: [folderId] };
+    const safeMime = String(mimeType || (blob && blob.type) || 'application/octet-stream')
+      .replace(/[\r\n]+/g, ' ')
+      .trim() || 'application/octet-stream';
+    // Strictly lowercase ASCII boundary: prevents WHATWG Blob.type lowercasing mismatch (HTTP 400: 0 mime parts)
+    const boundary = 'pv_boundary_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 10);
+    const metadata = fileId ? { name, mimeType: safeMime } : { name, mimeType: safeMime, parents: [folderId] };
     const metaPart =
       `--${boundary}\r\n` +
       'Content-Type: application/json; charset=UTF-8\r\n\r\n' +
       JSON.stringify(metadata) +
       `\r\n--${boundary}\r\n` +
-      `Content-Type: ${mimeType}\r\n\r\n`;
-    const closePart = `\r\n--${boundary}--`;
-    const body = new Blob([metaPart, blob, closePart], {
+      `Content-Type: ${safeMime}\r\n\r\n`;
+    const closePart = `\r\n--${boundary}--\r\n`;
+    const payloadBlob = blob instanceof Blob ? blob : new Blob([blob || ''], { type: safeMime });
+    const body = new Blob([metaPart, payloadBlob, closePart], {
       type: `multipart/related; boundary=${boundary}`
     });
     const url = fileId
       ? `https://www.googleapis.com/upload/drive/v3/files/${encodeURIComponent(fileId)}?uploadType=multipart&supportsAllDrives=true&fields=id,modifiedTime`
       : 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true&fields=id,modifiedTime';
-    const res = await apiFetch(url, { method: fileId ? 'PATCH' : 'POST', body });
+    const res = await apiFetch(url, {
+      method: fileId ? 'PATCH' : 'POST',
+      headers: { 'Content-Type': `multipart/related; boundary=${boundary}` },
+      body
+    });
     return res.json();
+  }
+
+  async function resetLocalDriveFileLinks() {
+    const parts = await PartDB.getAllParts(true);
+    const touchedParts = [];
+    for (const p of parts) {
+      let dirty = false;
+      for (const arrKey of ['photos', 'attachments', 'assets']) {
+        for (const r of (p[arrKey] || [])) {
+          if (r && r.driveFileId) {
+            r.driveFileId = null;
+            dirty = true;
+          }
+        }
+      }
+      if (dirty) touchedParts.push(p);
+    }
+    if (touchedParts.length > 0) await PartDB.savePartsBatch(touchedParts);
+
+    const files = await PartDB.getAllFiles();
+    const touchedFiles = [];
+    for (const f of files) {
+      if (f && f.driveFileId) {
+        f.driveFileId = null;
+        touchedFiles.push(f);
+      }
+    }
+    if (touchedFiles.length > 0) await PartDB.saveFilesBatch(touchedFiles);
+    return { partsReset: touchedParts.length, filesReset: touchedFiles.length };
   }
 
   // ---------- Bridge Helper ----------
@@ -690,11 +772,17 @@ const DriveSync = (() => {
       const rootSubs = await listSubfolders(folderId);
       const subMap = {};
       for (const sf of rootSubs) subMap[sf.name] = sf.id;
+      const progettiDirObj = rootSubs.find((sf) => sf.name.toLowerCase() === SUB_PROGETTI.toLowerCase());
+      const progettiSubs = progettiDirObj ? await listSubfolders(progettiDirObj.id) : [];
 
       let trashedCount = 0;
       const seenIds = new Set();
       const dirsToCheckEmpty = new Set();
-      const protectedDirs = new Set([folderId, ...rootSubs.map((sf) => sf.id)]);
+      const protectedDirs = new Set([
+        folderId,
+        ...rootSubs.map((sf) => sf.id),
+        ...(progettiDirObj ? [progettiDirObj.id] : [])
+      ]);
 
       for (const item of filesToDelete) {
         let ok = false;
@@ -713,7 +801,19 @@ const DriveSync = (() => {
           const sName = item.subfolder || 'File';
           const candidateDirs = [];
           if (item.brandFolder) {
-            const bFolder = rootSubs.find((f) => f.name.toLowerCase() === sanitizeBrandFolderName(item.brandFolder).toLowerCase());
+            const cleanBrandLow = sanitizeBrandFolderName(item.brandFolder).toLowerCase();
+            // 1) New structure: /Progetti/[Marca]/[Modello]/[Progetto]
+            const bInProj = progettiSubs.find((f) => f.name.toLowerCase() === cleanBrandLow);
+            if (bInProj && item.projectFolder) {
+              const mName = sanitizeModelFolderName(item.modelFolder);
+              const mObj = await findFileInFolder(bInProj.id, mName, 'application/vnd.google-apps.folder');
+              if (mObj) {
+                const pObj = await findFileInFolder(mObj.id, item.projectFolder, 'application/vnd.google-apps.folder');
+                if (pObj) candidateDirs.push(pObj.id);
+              }
+            }
+            // 2) Legacy structure: /[Marca]/[Modello]/[Progetto] or /[Marca]/[Foto|File]
+            const bFolder = rootSubs.find((f) => f.name.toLowerCase() === cleanBrandLow);
             if (bFolder) {
               if (item.projectFolder) {
                 const mName = sanitizeModelFolderName(item.modelFolder);
@@ -753,8 +853,9 @@ const DriveSync = (() => {
         for (const sn of [SUB_FOTO, SUB_FILE, SUB_ASSET]) {
           if (subMap[sn]) sweepDirs.push(subMap[sn]);
         }
-        for (const bf of rootSubs) {
-          if ([SUB_FOTO, SUB_FILE, SUB_ASSET].includes(bf.name)) continue;
+        const brandRootsToSweep = [...progettiSubs, ...rootSubs];
+        for (const bf of brandRootsToSweep) {
+          if ([SUB_FOTO, SUB_FILE, SUB_ASSET, SUB_PROGETTI].includes(bf.name)) continue;
           try {
             const level2 = await listSubfolders(bf.id);
             for (const mf of level2) {
@@ -1074,6 +1175,17 @@ const DriveSync = (() => {
       finalModifiedTime = await writeCatalogOnly(settings, mergedParts, mergedTaxonomy, mergedFilaments, mergedPrinters, mergedQueue, eng, oauthContext, syncedAt);
     }
 
+    if (eng === 'oauth') {
+      const knownBrands = new Set();
+      for (const p of mergedParts) {
+        if (p && !p.deleted) knownBrands.add(sanitizeBrandFolderName(p.brand).toLowerCase());
+      }
+      for (const b of (mergedTaxonomy && mergedTaxonomy.brands) || []) {
+        if (b && b.name) knownBrands.add(sanitizeBrandFolderName(b.name).toLowerCase());
+      }
+      await migrateRootBrandFoldersToProgetti(folderId, knownBrands, oauthContext);
+    }
+
     const mediaTasks = settings.syncMedia !== false
       ? await collectMediaTasks(mergedParts)
       : { pendingUploads: [], pendingDownloads: [] };
@@ -1242,7 +1354,7 @@ const DriveSync = (() => {
             console.warn('Upload media OAuth fallito:', item.ref.name, err);
           } finally {
             done++;
-            onItemProgress(`Invio ${brandFolder}/${modelFolder}/${projectFolder}/${item.ref.name} (${done}/${total})`, Math.round((done / total) * 100));
+            onItemProgress(`Invio ${SUB_PROGETTI}/${brandFolder}/${modelFolder}/${projectFolder}/${item.ref.name} (${done}/${total})`, Math.round((done / total) * 100));
           }
         });
       } else {
@@ -1346,7 +1458,7 @@ const DriveSync = (() => {
               console.warn('Upload media Bridge fallito:', p.item.ref.name, err);
             } finally {
               done++;
-              onItemProgress(`Invio ${p.brandFolder}/${p.modelFolder}/${p.projectFolder}/${p.item.ref.name} (${done}/${total})`, Math.round((done / total) * 100));
+              onItemProgress(`Invio ${SUB_PROGETTI}/${p.brandFolder}/${p.modelFolder}/${p.projectFolder}/${p.item.ref.name} (${done}/${total})`, Math.round((done / total) * 100));
             }
           }
         });
@@ -1427,7 +1539,7 @@ const DriveSync = (() => {
           console.warn('Download media in coda fallito:', item.ref.name, err);
         } finally {
           done++;
-          onItemProgress(`Download ${brandFolder}/${modelFolder}/${projectFolder}/${item.ref.name} (${done}/${total})`, Math.round((done / total) * 100));
+          onItemProgress(`Download ${SUB_PROGETTI}/${brandFolder}/${modelFolder}/${projectFolder}/${item.ref.name} (${done}/${total})`, Math.round((done / total) * 100));
         }
       });
 
@@ -1467,6 +1579,7 @@ const DriveSync = (() => {
     SUB_FOTO,
     SUB_FILE,
     SUB_ASSET,
+    SUB_PROGETTI,
     APPS_SCRIPT_TEMPLATE,
     generateReadableCode,
     normalizeTaxonomy,
@@ -1496,6 +1609,7 @@ const DriveSync = (() => {
     testBridge,
     checkRemoteMeta,
     deleteRemoteFiles,
+    resetLocalDriveFileLinks,
     syncCatalogFast,
     processMediaQueue
   };

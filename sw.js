@@ -1,6 +1,6 @@
 // PartVault mobile — service worker: l'app si apre anche senza rete.
 // Per pubblicare un aggiornamento basta cambiare VERSION.
-const VERSION = 'pv-mobile-1.0.0';
+const VERSION = 'pv-mobile-1.0.1';
 const ASSETS = [
   './',
   './index.html',
@@ -51,7 +51,7 @@ self.addEventListener('fetch', (event) => {
     const cache = await caches.open(VERSION);
     const cached = await cache.match(isPage ? './index.html' : req, { ignoreSearch: isPage });
     const network = fetch(req).then((res) => {
-      if (res && res.ok && !isPage) cache.put(req, res.clone());
+      if (res && res.ok) cache.put(isPage ? './index.html' : req, res.clone());
       return res;
     }).catch(() => null);
     if (cached) {

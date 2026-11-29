@@ -23,7 +23,7 @@ body.pv-mobile { font-size: 14px; }
 }
 .pv-mobile .sp-tab { font-size: 13px; }
 .pv-mobile .sp-main { padding: 12px calc(12px + env(safe-area-inset-right)) 16px calc(12px + env(safe-area-inset-left)); }
-.pv-mobile .sp-toast { bottom: calc(72px + env(safe-area-inset-bottom)); font-size: 13px; }
+.pv-mobile .sp-toast { bottom: calc(72px + env(safe-area-inset-bottom)); font-size: 13px; z-index: 110; }
 
 /* iOS ingrandisce la pagina se il testo dei campi è sotto i 16px */
 .pv-mobile .sp-input,
