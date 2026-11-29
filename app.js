@@ -8673,11 +8673,11 @@
     const hasPrice = part.price !== '' && part.price !== null && part.price !== undefined && !isNaN(Number(part.price));
     $('psm-price').textContent = hasPrice ? formatMoney(part.price) : 'Su richiesta';
 
-    const totCost = computeTotalProductionCost(part);
-    if (totCost > 0 && hasPrice) {
+    const totCost = getPartTotalProductionCost(part);
+    if (totCost !== null && totCost > 0 && hasPrice) {
       const margin = Number(part.price) - totCost;
       $('psm-cost-margin').textContent = `${formatMoney(totCost)} · ${margin >= 0 ? '+' : ''}${formatMoney(margin)}`;
-    } else if (totCost > 0) {
+    } else if (totCost !== null && totCost > 0) {
       $('psm-cost-margin').textContent = formatMoney(totCost);
     } else {
       $('psm-cost-margin').textContent = '—';
@@ -8722,9 +8722,9 @@
     $('psm-notes-box').classList.toggle('hidden', !hasNotes);
     if (hasNotes) $('psm-notes-text').textContent = String(part.notes).trim();
 
-    const hasDesc = !!(part.description && String(part.description).trim());
-    $('psm-desc-box').classList.toggle('hidden', !hasDesc);
-    if (hasDesc) $('psm-desc-text').textContent = String(part.description).trim();
+    const descText = String(part.clientNotes || part.description || '').trim();
+    $('psm-desc-box').classList.toggle('hidden', !descText);
+    if (descText) $('psm-desc-text').textContent = descText;
 
     // 3D button
     const ref3D = getFirst3DFileRef(part);
@@ -8732,36 +8732,41 @@
     btn3d.classList.toggle('hidden', !ref3D);
     btn3d.onclick = ref3D ? () => open3DViewerForFileId(ref3D.id, ref3D.name, part.id) : null;
 
-    // Cover photo & thumbnails
+    // Cover photo & thumbnails using getPhotoUrl()
     const mainImg = $('psm-main-photo');
     const thumbsEl = $('psm-thumbs');
     thumbsEl.innerHTML = '';
-    const photos = Array.isArray(part.photos) ? part.photos : [];
-    const cover = photos.find((p) => p && p.isCover) || photos[0] || null;
-    if (cover) {
-      const url = await getFileObjectUrl(cover.id);
-      mainImg.src = url || makePlaceholderSvg(part.id);
-      mainImg.onclick = url ? () => openLightbox(url, `${part.name} (${part.id})`) : null;
-    } else {
-      mainImg.src = makePlaceholderSvg(part.id);
-      mainImg.onclick = null;
-    }
 
-    if (photos.length > 1) {
-      for (const ph of photos) {
-        const u = await getFileObjectUrl(ph.id);
-        if (!u) continue;
-        const img = document.createElement('img');
-        img.src = u;
-        img.alt = ph.name || part.name;
-        img.className = 'client-thumb' + (cover && ph.id === cover.id ? ' active' : '');
-        img.addEventListener('click', () => {
-          mainImg.src = u;
-          mainImg.onclick = () => openLightbox(u, `${part.name} (${part.id})`);
-          thumbsEl.querySelectorAll('.client-thumb').forEach((x) => x.classList.toggle('active', x === img));
+    const photoUrls = [];
+    for (const ph of part.photos || []) {
+      const url = await getPhotoUrl(ph.id);
+      if (url) photoUrls.push({ url, isCover: !!ph.isCover, name: ph.name || part.name });
+    }
+    photoUrls.sort((a, b) => (b.isCover ? 1 : 0) - (a.isCover ? 1 : 0));
+
+    if (photoUrls.length > 0) {
+      mainImg.classList.remove('hidden');
+      mainImg.src = photoUrls[0].url;
+      mainImg.onclick = () => openLightbox(mainImg.src);
+
+      if (photoUrls.length > 1) {
+        photoUrls.forEach((item, idx) => {
+          const img = document.createElement('img');
+          img.src = item.url;
+          img.alt = item.name;
+          img.className = 'client-thumb' + (idx === 0 ? ' active' : '');
+          img.addEventListener('click', () => {
+            mainImg.src = item.url;
+            mainImg.onclick = () => openLightbox(item.url);
+            thumbsEl.querySelectorAll('.client-thumb').forEach((x) => x.classList.toggle('active', x === img));
+          });
+          thumbsEl.appendChild(img);
         });
-        thumbsEl.appendChild(img);
       }
+    } else {
+      mainImg.classList.add('hidden');
+      mainImg.removeAttribute('src');
+      mainImg.onclick = null;
     }
 
     openModal('part-summary-modal');
@@ -9478,7 +9483,7 @@
       };
       const manifest = {
         app: 'PartVault',
-        version: '5.3.7',
+        version: '5.3.8',
         format: 'zip-v1',
         exportedAt: new Date().toISOString(),
         studioPrefs,
@@ -10968,7 +10973,7 @@
 
     $('btn-copy-apps-script').addEventListener('click', async () => {
       await navigator.clipboard.writeText(DriveSync.APPS_SCRIPT_TEMPLATE);
-      showToast('Script v5.3.7 copiato! Incollalo su script.google.com.', 'success');
+      showToast('Script v5.3.8 copiato! Incollalo su script.google.com.', 'success');
     });
 
     const onAutoSyncSettingChange = async () => {
