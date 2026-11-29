@@ -1,0 +1,361 @@
+/* ==========================================================================
+   PartVault Studio — adattamento telefono (PWA)
+   Caricato dopo styles.css. Sopra i 760px non cambia nulla: su tablet e PC
+   l'app è identica all'estensione.
+   ========================================================================== */
+
+/* Funzioni che esistono solo dentro Chrome come estensione */
+body.is-pwa #btn-open-sidepanel,
+body.is-pwa #btn-pick-tab-autodesk,
+body.is-pwa #btn-pick-tab-3mf,
+body.is-pwa #btn-pick-tab-fil-url,
+body.is-pwa #sync-engine-tabs [data-engine="oauth"],
+body.is-pwa #sync-panel-oauth { display: none !important; }
+
+/* Pulsante scanner nella barra comandi */
+.pwa-scan-btn { display: none; }
+body.is-pwa .pwa-scan-btn { display: inline-flex; }
+.pwa-scan-btn svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+
+/* Su schermi touch non esiste il passaggio del mouse: la casella di selezione resta visibile */
+@media (hover: none) {
+  .quote-check { opacity: 1 !important; }
+  .btn:hover, .seg-btn:hover, .nav-item:hover { filter: none; }
+}
+
+/* ---------- Scanner QR ---------- */
+.pwa-scan {
+  position: fixed;
+  inset: 0;
+  z-index: 400;
+  background: var(--frame);
+  color: var(--frame-text);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: calc(14px + env(safe-area-inset-top)) 0 calc(16px + env(safe-area-inset-bottom));
+}
+.pwa-scan.hidden { display: none; }
+.pwa-scan-top { display: flex; align-items: center; justify-content: space-between; padding: 0 16px; }
+.pwa-scan-top .btn { background: transparent; color: var(--frame-text); border-color: var(--frame-line); }
+.pwa-scan-stage { position: relative; flex: 1; min-height: 260px; background: #000; overflow: hidden; }
+.pwa-scan-stage video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.pwa-scan-frame {
+  position: absolute;
+  left: 50%; top: 50%;
+  width: min(64vw, 260px);
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%);
+  border-radius: 10px;
+  box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.45);
+  outline: 3px solid var(--tape);
+  outline-offset: -3px;
+}
+.pwa-scan-msg {
+  position: absolute;
+  left: 16px; right: 16px; bottom: 16px;
+  background: rgba(21, 25, 30, 0.92);
+  border-left: 3px solid var(--tape);
+  border-radius: 5px;
+  padding: 10px 12px;
+  line-height: 1.45;
+}
+.pwa-scan-form { padding: 0 16px; display: flex; flex-direction: column; gap: 6px; }
+.pwa-scan-form label { color: var(--frame-muted); font-size: 12px; font-weight: 500; }
+.pwa-scan-row { display: flex; gap: 8px; }
+.pwa-scan-row .form-control { flex: 1; background: var(--frame-2) !important; color: var(--frame-text); border-color: var(--frame-line); font-family: var(--mono); text-transform: uppercase; }
+
+/* ==========================================================================
+   TELEFONO (≤ 760px)
+   ========================================================================== */
+@media (max-width: 760px) {
+  :root { --pwa-nav-h: 62px; --pwa-top-h: 52px; }
+
+  html, body { overscroll-behavior-y: contain; -webkit-tap-highlight-color: transparent; }
+  body { font-size: 14px; }
+
+  /* iOS ingrandisce la pagina sui campi con testo sotto i 16px */
+  .form-control, .select-pill, .search-wrap input, .pin-input, textarea, select { font-size: 16px !important; }
+
+  /* ---- Testata: una riga sola ---- */
+  .sidebar,
+  body.sidebar-collapsed .sidebar {
+    position: sticky;
+    top: 0;
+    height: calc(var(--pwa-top-h) + env(safe-area-inset-top));
+    padding: env(safe-area-inset-top) 10px 0;
+    flex-wrap: nowrap;
+    gap: 6px;
+  }
+  .sidebar-brand { gap: 0; }
+  .sidebar .sidebar-brand-text,
+  .sidebar-collapse-btn { display: none !important; }
+  .sidebar-footer { gap: 5px; }
+  .sync-card, body.sidebar-collapsed .sync-card { padding: 0 2px 0 8px; height: 36px; }
+  .sync-status-line span:last-child { display: none; }
+  .showroom-trigger, .sidebar-util-row .btn { width: 36px; height: 36px; }
+  .btn-cta-new,
+  body.sidebar-collapsed .btn-cta-new { width: 38px; height: 36px; padding: 0; justify-content: center; margin-left: 2px; }
+  .btn-cta-new .cta-left { gap: 0; }
+  .btn-cta-new .cta-left span,
+  .btn-cta-new .cta-kbd { display: none !important; }
+  .btn-cta-new svg.ico { width: 20px; height: 20px; }
+
+  /* ---- Menu principale: barra in basso, a portata di pollice ---- */
+  .sidebar-nav {
+    position: fixed;
+    left: 0; right: 0; bottom: 0;
+    z-index: 75;
+    height: calc(var(--pwa-nav-h) + env(safe-area-inset-bottom));
+    margin: 0;
+    padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    background: var(--frame);
+    border-top: 1px solid #0C0F12;
+    overflow: visible;
+  }
+  .nav-item,
+  body.sidebar-collapsed .nav-item {
+    position: relative;
+    flex-direction: column;
+    justify-content: center;
+    gap: 3px;
+    height: 100%;
+    padding: 4px 0 0;
+    box-shadow: inset 0 3px 0 transparent;
+    background: transparent;
+  }
+  .nav-item.active { box-shadow: inset 0 3px 0 var(--frame-accent); background: rgba(52, 195, 180, 0.07); }
+  .nav-item-left { flex-direction: column; gap: 3px; }
+  .nav-item-left svg.ico { width: 21px; height: 21px; }
+  .nav-item-left span,
+  body.sidebar-collapsed .nav-item-left span { display: block !important; font-size: 10.5px; font-weight: 500; }
+  .nav-badge,
+  body.sidebar-collapsed .nav-badge {
+    position: absolute;
+    top: 6px;
+    left: calc(50% + 6px);
+    padding: 0 5px;
+    font-size: 9.5px;
+    line-height: 15px;
+  }
+
+  /* Spazio per non finire sotto la barra in basso */
+  .workspace { padding: 14px 12px calc(var(--pwa-nav-h) + 28px + env(safe-area-inset-bottom)); }
+
+  /* ---- Barra di ricerca ---- */
+  .command-bar {
+    top: calc(var(--pwa-top-h) + env(safe-area-inset-top));
+    padding: 8px 12px;
+    gap: 8px;
+  }
+  .search-wrap { max-width: none; }
+  .search-wrap .search-kbd-btn,
+  #btn-open-shortcuts { display: none !important; }
+  .search-wrap input { padding-right: 40px; }
+  .search-clear-btn { right: 10px; }
+  .command-bar-right { gap: 6px; }
+  #btn-density-toggle { display: none; }
+  #btn-reset-filters { white-space: nowrap; }
+  .pwa-scan-btn { width: 40px; height: 40px; padding: 0 !important; border-radius: 6px !important; }
+
+  .client-banner { padding: 10px 12px; font-size: 12px; flex-wrap: wrap; }
+  .maint-banner { padding: 10px 12px; flex-wrap: wrap; }
+
+  /* ---- Intestazioni di vista ---- */
+  .view-header { flex-direction: column; align-items: stretch; gap: 10px; padding-bottom: 12px; margin-bottom: 14px; }
+  .view-header h2 { font-size: 23px; }
+  .view-header p { font-size: 12.5px; }
+  .view-header > div:last-child { display: flex; gap: 6px; flex-wrap: wrap; }
+  .view-header > div:last-child .btn { flex: 1 1 auto; min-height: 38px; }
+
+  /* ---- Indicatori: striscia che scorre ---- */
+  .metrics-row,
+  body.density-compact .metrics-row { grid-auto-columns: minmax(124px, 1fr); margin-bottom: 14px; scroll-snap-type: x mandatory; }
+  .metric-card { min-height: 78px; padding: 12px 14px; scroll-snap-align: start; }
+  .metric-val, body.density-compact .metric-val { font-size: 27px; }
+
+  /* ---- Filtri: linguette scorrevoli, menu a tutta larghezza ---- */
+  .toolbar { flex-direction: column; align-items: stretch; gap: 10px; }
+  .toolbar > .segmented,
+  .toolbar .segmented#status-filters,
+  .toolbar .segmented#queue-status-filters,
+  .toolbar .segmented#fil-availability-filters,
+  .toolbar .segmented#asset-mode-tabs {
+    overflow-x: auto;
+    flex-wrap: nowrap;
+    max-width: 100%;
+    scrollbar-width: none;
+  }
+  .segmented::-webkit-scrollbar { display: none; }
+  .seg-btn { flex-shrink: 0; min-height: 38px; }
+  .toolbar-controls { gap: 6px; }
+  .toolbar-controls .select-pill { flex: 1 1 140px; max-width: none; min-height: 38px; }
+  .toolbar-controls .btn { min-height: 34px; }
+  .reliability-brand-grid { grid-template-columns: 1fr !important; }
+
+  /* ---- Cartellini articolo ---- */
+  .parts-grid, body.density-compact .parts-grid { grid-template-columns: 1fr; gap: 10px; }
+  .part-card, body.density-compact .part-card { grid-template-columns: 118px minmax(0, 1fr); min-height: 0; }
+  .card-overlay-top, body.density-compact .card-overlay-top { width: 100px; left: 9px; top: 9px; }
+  .card-bottom-pills, body.density-compact .card-bottom-pills { width: 100px; left: 9px; }
+  .card-overlay-top .id-pill { font-size: 10px; padding: 2px 6px; }
+  .card-overlay-top .id-pill::before { display: none; }
+  .card-overlay-top .quote-check { top: auto; bottom: -32px; right: auto; left: 0; width: 28px; height: 28px; }
+  .card-body, body.density-compact .card-body { padding: 12px 12px 11px; gap: 7px; }
+  .card-title, body.density-compact .card-title { font-size: 16px; }
+  .card-brand-row { font-size: 11.5px; }
+  .card-footer { flex-direction: column; align-items: stretch; gap: 9px; }
+  .card-actions { flex-wrap: wrap; gap: 6px; }
+  .card-actions .btn { flex: 1 1 auto; min-height: 36px; font-size: 12.5px; }
+  .stock-step-btn { width: 34px; height: 34px; font-size: 17px; }
+  .price-main { font-size: 21px; }
+
+  /* ---- Bobine ---- */
+  .filaments-grid, body.density-compact .filaments-grid { grid-template-columns: 1fr; gap: 10px; }
+  .filament-card-body, body.density-compact .filament-card-body { grid-template-columns: 62px minmax(0, 1fr); column-gap: 12px; padding: 12px; }
+  .filament-card-body .spool-swatch { width: 62px; height: 62px; border-width: 4px; }
+  .filament-card-footer { flex-direction: column; align-items: stretch; gap: 8px; }
+  .filament-card-footer > div:last-child { display: flex; flex-wrap: wrap; gap: 6px; }
+  .filament-card-footer .btn, .filament-card-footer .btn-restock-link { flex: 1 1 auto; min-height: 36px; justify-content: center; }
+
+  /* ---- Coda: una colonna, ordinata per stato ---- */
+  .queue-list,
+  .queue-list.queue-mode-board-3,
+  .queue-list.queue-mode-board-4,
+  .queue-list.queue-mode-single { grid-template-columns: 1fr !important; gap: 12px; }
+  .queue-card.st-queued, .queue-card.st-printing, .queue-card.st-ready, .queue-card.st-done { grid-column: auto !important; }
+  .queue-card { grid-template-columns: 42px minmax(0, 1fr); padding: 11px; }
+  .queue-actions .btn { flex: 1 1 auto; min-height: 36px; }
+
+  /* ---- Archivio ---- */
+  .bundles-grid { grid-template-columns: 1fr; gap: 24px 10px; }
+  .storage-bar-head { flex-direction: column; align-items: flex-start; }
+  .bundle-photos-grid { grid-template-columns: repeat(2, 1fr); }
+
+  /* ---- Tabelle: scorrono in orizzontale ---- */
+  .table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .data-table { min-width: 720px; }
+
+  /* ---- Impostazioni ---- */
+  .settings-grid { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .settings-grid > *, .studio-panel, .form-group, .input-row, .autosync-strip-left { min-width: 0; }
+  .select-pill, select.form-control { max-width: 100%; min-width: 0; text-overflow: ellipsis; }
+  .tree-box, .tree-box-title, .code-inline { overflow-wrap: anywhere; }
+  /* Protezione: nessun contenuto può allargare la pagina oltre lo schermo */
+  .main-stage { min-width: 0; overflow-x: clip; }
+  .drive-tree-preview, .team-setup-box { grid-template-columns: 1fr; }
+  .autosync-strip { flex-direction: column; align-items: stretch; }
+  .autosync-strip-left { flex-direction: column; align-items: stretch; gap: 6px; }
+  .autosync-strip-left .select-pill { max-width: 100%; width: 100%; }
+  .form-grid-costs-5 { grid-template-columns: 1fr 1fr !important; }
+  .printer-picker-row { grid-template-columns: 1fr !important; }
+  .studio-panel { padding: 12px; }
+  .panel-heading { font-size: 14px; flex-wrap: wrap; }
+  .panel-heading-sub { width: 100%; }
+
+  /* ---- Editor: foglio a tutto schermo ---- */
+  .drawer-sheet { width: 100vw; height: 100dvh; }
+  .drawer-header {
+    height: auto;
+    min-height: calc(var(--pwa-top-h) + env(safe-area-inset-top));
+    padding: calc(6px + env(safe-area-inset-top)) 12px 6px;
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+  .drawer-title-group h3 { font-size: 15px; }
+  .drawer-header > div:last-child { gap: 6px !important; flex-wrap: nowrap; }
+  .drawer-header > div:last-child > span[style],
+  .editor-live-econ-pill { display: none !important; }
+  .drawer-body { padding: 12px 12px 20px; }
+  .editor-split { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .drawer-body { overflow-x: hidden; }
+  .editor-split > *, #part-form .studio-panel, #part-form .status-footer-panel,
+  #part-form .form-group, #part-form .input-row, #part-form .combobox, .media-panel { min-width: 0; }
+  #part-form .form-grid, #part-form .form-grid-3, #part-form .form-grid-4, #part-form .form-grid-id { grid-template-columns: minmax(0, 1fr) !important; }
+  #part-form .time-pair { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  #part-form .form-grid-costs-5 { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) !important; }
+  #part-form .status-selector { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  #part-form .status-opt { padding: 6px 4px; font-size: 12px; }
+  .media-dock-tabs { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .drive-dest-pill, .photo-filename-strip { overflow-wrap: anywhere; white-space: normal; }
+  .photo-list { grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); }
+  .notes-tabs { max-width: 100%; }
+  .editor-side { position: static; order: 2; }
+  .form-grid, .form-grid-3, .form-grid-4, .form-grid-id { grid-template-columns: 1fr !important; }
+  .time-pair { grid-template-columns: 1fr 1fr; }
+  .input-row { flex-wrap: nowrap; }
+  .notes-tabs { overflow-x: auto; flex-wrap: nowrap; }
+  .notes-tab-btn { flex-shrink: 0; }
+  .status-footer-panel { flex-direction: column; align-items: stretch; }
+  .status-selector { grid-template-columns: 1fr 1fr 1fr; }
+  .status-opt { justify-content: center; min-height: 40px; }
+  .energy-strip { flex-direction: column; align-items: stretch !important; gap: 8px; }
+  .econ-bottom-row { flex-direction: column; align-items: flex-start; }
+  .drawer-footer {
+    padding: 8px 12px calc(8px + env(safe-area-inset-bottom));
+    gap: 8px;
+  }
+  .drawer-footer > div { width: 100%; }
+  .drawer-footer > div .btn { flex: 1 1 auto; min-height: 40px; }
+  .dropzone { min-height: 120px; }
+
+  /* ---- Finestre: fogli che salgono dal basso ---- */
+  .modal-backdrop { padding: 0; align-items: flex-end; }
+  .modal, .modal.modal-sm {
+    max-width: 100% !important;
+    width: 100%;
+    max-height: calc(100dvh - 24px - env(safe-area-inset-top));
+    border-radius: 12px 12px 0 0;
+  }
+  .modal-header { padding: 10px 14px; }
+  .modal-title { font-size: 15px; flex-wrap: wrap; }
+  .modal-body { padding: 14px; }
+  .modal-footer { padding: 10px 14px calc(10px + env(safe-area-inset-bottom)); }
+  .modal-footer .btn { min-height: 40px; }
+  .modal-footer > div { flex-wrap: wrap; }
+  .client-hero { grid-template-columns: 1fr; gap: 14px; }
+  .client-main-photo { height: 240px; }
+  .quote-builder-table { display: block; overflow-x: auto; }
+  .label-format-grid { grid-template-columns: 1fr 1fr !important; }
+  .viewer3d-stage { height: 52dvh; }
+  .viewer3d-controls { gap: 6px; }
+  .v3d-capture-bar { flex-direction: column; align-items: stretch !important; gap: 8px; }
+  .shortcuts-grid { grid-template-columns: 1fr; }
+
+  .cmd-backdrop { padding: calc(8px + env(safe-area-inset-top)) 8px 0 !important; align-items: flex-start !important; }
+  .cmd-dialog { width: 100% !important; max-height: 80dvh; }
+  .cmd-footer-keys { display: none !important; }
+
+  /* ---- Barra selezione multipla e notifiche: sopra il menu in basso ---- */
+  .quote-dock {
+    left: 8px; right: 8px;
+    transform: none;
+    bottom: calc(var(--pwa-nav-h) + 8px + env(safe-area-inset-bottom));
+    padding: 8px 10px;
+    gap: 6px;
+    justify-content: space-between;
+  }
+  .quote-dock .btn { flex: 1 1 auto; min-height: 36px; }
+  .toast-container {
+    left: 8px; right: 8px;
+    bottom: calc(var(--pwa-nav-h) + 10px + env(safe-area-inset-bottom));
+  }
+  .toast { max-width: none; }
+
+  /* ---- PIN ---- */
+  .lock-card { padding: 38px 22px 34px; }
+}
+
+/* In Vista Cliente la barra in basso non c'è */
+@media (max-width: 760px) {
+  body.client-mode .workspace { padding-bottom: 28px; }
+  body.client-mode .command-bar { top: 0; }
+  body.client-mode .toast-container,
+  body.client-mode .quote-dock { bottom: calc(12px + env(safe-area-inset-bottom)); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pwa-scan * { animation: none !important; }
+}

@@ -1,0 +1,9779 @@
+// PartVault v4.3 — Etichette Termiche, Chrome Side Panel, Affidabilità Filamenti A-F & Audit Fix & Full 3D Workshop Suite (MV3 CSP Compliant)
+// - Auto-import .3mf (peso, tempo stampa, materiale, dimensioni, anteprima)
+// - Viewer 3D interattivo offline (.stl & .3mf via WebGL nativo)
+// - Preventivatore Cliente con Quantità, Sconto % e Consegna (NO IVA)
+// - Costo Produzione Reale (Materiale + Macchina/Corrente + Ferramenta + Manodopera)
+// - Etichette Magazzino A4 con QR Code offline SVG
+// - Storico Revisioni (Rev. A, Rev. B...) + Stock Magazzino con stepper rapido +/-
+// - Auto-Sync Google Drive (Foto/File/Asset) + Auto-Delete Drive + Zero-Setup team_config.js
+
+(() => {
+  'use strict';
+
+  function createPanattaOnlyTaxonomy() {
+    return {
+      version: 4,
+      brands: [{ code: 'PAN', name: 'Panatta', models: [] }],
+      materials: []
+    };
+  }
+
+  const DEFAULT_SETTINGS = {
+    companyName: 'PartVault Studio',
+    operatorName: 'Operatore Officina',
+    idFormat: 'dec-seq',
+    defaultFilamentRate: 22,
+    defaultPrinterWear: 1.2,
+    defaultPrinterWatts: 150,
+    defaultEnergyRate: 0.30,
+    theme: 'dark',
+    qrLabelFormat: '50x30',
+    viewer3dBg: 'studio-dark',
+    density: 'comfortable',
+    sidebarCollapsed: false,
+    preferredCatalogView: 'grid',
+    preferredSortBy: 'updated-desc',
+    compressPhotos: true,
+    hideWipInClientMode: true,
+    lockOnStartup: true,
+    autoLockMinutes: 0,
+    pinHash: '',
+    syncEngine: 'bridge',
+    driveFolderUrl: '',
+    bridgeUrl: '',
+    bridgeSecret: '',
+    driveClientId: '',
+    syncMedia: Platform.isExtension ? 'all' : 'cover',
+    autoSyncEnabled: true,
+    pollIntervalSeconds: 60,
+    sheetsAutoSync: true,
+    sheetsSpreadsheetId: '',
+    sheetsLastSyncAt: null,
+    lastSyncAt: null,
+    lastRemoteModifiedTime: '',
+    hasPendingSync: false
+  };
+
+  const state = {
+    settings: Object.assign({}, DEFAULT_SETTINGS),
+    taxonomy: createPanattaOnlyTaxonomy(),
+    parts: [],
+    filaments: [],
+    printers: [],
+    printQueue: [],
+    allFiles: [],
+    filesMetaDirty: true,
+    photoUrlCache: new Map(),
+    photoUrlInFlight: new Map(),
+    selectedQuoteIds: new Set(),
+    quoteDraftItems: [], // { partId, qty, unitPrice }
+    activeView: 'catalog',
+    // Catalog filters
+    search: '',
+    statusFilter: 'all',
+    brandFilter: '',
+    modelFilter: '',
+    sortBy: 'updated-desc',
+    viewMode: 'grid',
+    // Filament Library filters & editor state
+    filTypeFilter: '',
+    filModelFilter: '',
+    filColorFilter: '',
+    filGradeFilter: '',
+    filLocationFilter: '',
+    editingFilGrade: '',
+    pendingLabelPrint: null,
+    editorFilColorFilter: '',
+    queueFilColorFilter: '',
+    smdbColorFilter: null,
+    filAvailabilityFilter: 'all',
+    filSortBy: 'code-asc',
+    filViewMode: 'grid',
+    editingFilamentId: null,
+    filCodeManuallyEdited: false,
+    quickAddFilamentFromEditor: false,
+    // Print Job Queue filters & editor state
+    queueStatusFilter: 'active',
+    queuePrinterFilter: '',
+    editingJobId: null,
+    // Revision attachment filter
+    showArchivedFiles: true,
+    // v3.6: 3D Viewer active part, Maintenance Banner & Command Palette
+    viewer3dPartId: null,
+    viewer3dFilename: '',
+    maintBannerDismissed: false,
+    cmdPaletteItems: [],
+    cmdPaletteIndex: 0,
+    tempLightboxUrl: null,
+    savingEditor: false,
+    weighContext: null,
+    // Asset DB filters
+    assetMode: 'bundles',
+    assetView: 'gallery',
+    assetTypeFilter: 'all',
+    assetBrandFilter: '',
+    assetSyncFilter: 'all',
+    // Security & client mode
+    clientMode: false,
+    lockPurpose: 'startup',
+    // Editor state
+    editingPartId: null,
+    editorDirty: false,
+    editorPhotos: [],
+    editorAttachments: [],
+    editorAssets: [],
+    editorRevision: 'Rev. A',
+    editorRevisionHistory: [],
+    deletedFileIds: [],
+    deletedFileMeta: [],
+    pendingDriveDeletions: [],
+    currentBundlePartId: null,
+    currentClientPart: null,
+    tabPickerTargetInputId: null,
+    importMode: 'merge',
+    lastActivity: Date.now(),
+    teamConfigApplied: false,
+    syncInFlight: false,
+    syncQueuedAfterFlight: false,
+    mediaQueueActive: false,
+    autoPushTimer: null,
+    pollTimerId: null,
+    lastVisibilityCheckAt: 0
+  };
+
+  let brandCombo = null;
+  let modelCombo = null;
+  let materialCombo = null;
+  let confirmResolver = null;
+
+  const $ = (id) => document.getElementById(id);
+  const pvBroadcast = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('partvault_sync_v1') : null;
+
+  function broadcastDataChanged(reason = 'update') {
+    try { if (pvBroadcast) pvBroadcast.postMessage({ type: 'pv-data-changed', reason, at: Date.now() }); } catch { /* ignore */ }
+  }
+
+  function setExtensionSessionUnlocked(flag) {
+    try {
+      if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.session) {
+        chrome.storage.session.set({ pv_unlocked: !!flag });
+      }
+    } catch { /* ignore */ }
+  }
+
+  function openChromeSidePanel() {
+    if (typeof chrome !== 'undefined' && chrome.sidePanel && chrome.sidePanel.open && chrome.windows) {
+      chrome.windows.getCurrent({}, (win) => {
+        if (win && win.id !== undefined) {
+          chrome.sidePanel.open({ windowId: win.id }).catch(() => {
+            showToast('Premi Alt+Shift+P o tasto destro sulla pagina -> Apri nel Pannello Laterale.', 'info');
+          });
+        }
+      });
+    } else {
+      showToast('Pannello Laterale disponibile come Estensione Chrome (Alt+Shift+P).', 'info');
+    }
+  }
+
+  // ---------- Utility Helpers ----------
+  function showToast(msg, type = 'info', action = null) {
+    const box = $('toast-container');
+    const el = document.createElement('div');
+    el.className = 'toast' + (type === 'error' ? ' error' : type === 'success' ? ' success' : '');
+
+    const txt = document.createElement('span');
+    txt.textContent = msg;
+    el.appendChild(txt);
+
+    if (action && action.label && typeof action.onClick === 'function') {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'toast-action-btn';
+      btn.textContent = action.label;
+      btn.addEventListener('click', () => {
+        el.remove();
+        action.onClick();
+      });
+      el.appendChild(btn);
+    }
+
+    box.appendChild(el);
+    setTimeout(() => { if (el.parentNode) el.remove(); }, action ? 6500 : 3800);
+  }
+
+  function showConfirm({ title = 'Conferma', message = 'Procedere?', okText = 'Conferma', danger = true, hideCancel = false }) {
+    return new Promise((resolve) => {
+      confirmResolver = resolve;
+      $('confirm-title').textContent = title;
+      $('confirm-message').textContent = message;
+      $('confirm-cancel-btn').classList.toggle('hidden', !!hideCancel);
+      const okBtn = $('confirm-ok-btn');
+      okBtn.textContent = okText;
+      okBtn.className = danger ? 'btn btn-danger btn-sm' : 'btn btn-primary btn-sm';
+      openModal('confirm-modal');
+      setTimeout(() => okBtn.focus(), 30);
+    });
+  }
+
+  function resolveConfirm(answer) {
+    closeModal('confirm-modal');
+    if (confirmResolver) {
+      const fn = confirmResolver;
+      confirmResolver = null;
+      fn(answer);
+    }
+  }
+
+  function formatMoney(val) {
+    if (val === '' || val === null || val === undefined || isNaN(Number(val))) return '—';
+    return new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR' }).format(Number(val));
+  }
+
+  function formatBytes(bytes) {
+    if (!bytes && bytes !== 0) return '0 B';
+    if (bytes < 1024) return bytes + ' B';
+    if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+    return (bytes / (1024 * 1024)).toFixed(2) + ' MB';
+  }
+
+  function formatPrintTime(totalMinutes) {
+    const mins = parseInt(totalMinutes, 10);
+    if (!mins || isNaN(mins) || mins <= 0) return '';
+    const h = Math.floor(mins / 60);
+    const m = mins % 60;
+    if (h > 0 && m > 0) return `${h}h ${m}m`;
+    if (h > 0) return `${h}h`;
+    return `${m}m`;
+  }
+
+  function parseEditorPrintMinutes() {
+    const h = Math.max(0, parseInt($('f-print-h').value || '0', 10) || 0);
+    const m = Math.max(0, parseInt($('f-print-m').value || '0', 10) || 0);
+    return h * 60 + m;
+  }
+
+  function normalizePrintTimeInputs() {
+    const total = parseEditorPrintMinutes();
+    if (total <= 0) return;
+    const h = Math.floor(total / 60);
+    const m = total % 60;
+    if (parseInt($('f-print-m').value || '0', 10) >= 60) {
+      $('f-print-h').value = String(h);
+      $('f-print-m').value = String(m);
+    }
+  }
+
+  function sanitizeExternalUrl(raw) {
+    const s = String(raw || '').trim();
+    if (!s) return '';
+    if (/^(javascript|data|vbscript|file):/i.test(s)) return '';
+    if (/^https?:\/\//i.test(s)) return s;
+    if (/^[a-z0-9.-]+\.[a-z]{2,}(\/.*)?$/i.test(s)) return 'https://' + s;
+    return '';
+  }
+
+  function getPartMaterial(part) {
+    return (part.recommendedMaterial || part.material || '').trim();
+  }
+
+  function getPartTotalProductionCost(part) {
+    const hasSplit = (part.powerCost !== '' && part.powerCost !== null && part.powerCost !== undefined) ||
+                     (part.wearCost !== '' && part.wearCost !== null && part.wearCost !== undefined);
+    const fields = hasSplit
+      ? [part.cost, part.powerCost, part.wearCost, part.hardwareCost, part.laborCost]
+      : [part.cost, part.machineCost, part.hardwareCost, part.laborCost];
+    const nums = fields.filter((v) => v !== '' && v !== null && v !== undefined && !isNaN(Number(v))).map(Number);
+    if (nums.length === 0) return null;
+    return Number(nums.reduce((a, b) => a + b, 0).toFixed(2));
+  }
+
+  function getActiveFilaments() {
+    return (state.filaments || []).filter((f) => f && !f.deleted);
+  }
+
+  function findFilamentById(filId) {
+    if (!filId) return null;
+    return getActiveFilaments().find((f) => f.id === filId) || null;
+  }
+
+  const FILAMENT_AVAILABILITY_STATES = ['Disponibile', 'In esaurimento', 'Esaurito', 'In ordine'];
+
+  function normalizeFilamentAvailability(val) {
+    return FILAMENT_AVAILABILITY_STATES.includes(val) ? val : 'Disponibile';
+  }
+
+  function nextFilamentAvailability(cur) {
+    const idx = FILAMENT_AVAILABILITY_STATES.indexOf(normalizeFilamentAvailability(cur));
+    return FILAMENT_AVAILABILITY_STATES[(idx + 1) % FILAMENT_AVAILABILITY_STATES.length];
+  }
+
+  function filamentAvailabilityBadgeClass(avail) {
+    const st = normalizeFilamentAvailability(avail);
+    if (st === 'In esaurimento') return 'fstatus-badge fstatus-esaurimento';
+    if (st === 'Esaurito') return 'fstatus-badge fstatus-esaurito';
+    if (st === 'In ordine') return 'fstatus-badge fstatus-ordine';
+    return 'fstatus-badge fstatus-disponibile';
+  }
+
+  function displayProjectStatus(status) {
+    if (status === 'Da sistemare') return 'In revisione';
+    return status || 'Definitivo';
+  }
+
+  function filamentToken(raw, maxLen = 3, fallback = 'GEN') {
+    const norm = String(raw || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toUpperCase()
+      .replace(/\+/g, 'P')
+      .replace(/[^A-Z0-9\s]/g, ' ')
+      .trim();
+    if (!norm) return fallback;
+    const compact = norm.replace(/\s+/g, '');
+    return compact.slice(0, maxLen) || fallback;
+  }
+
+  function generateFilamentCode(model, type, colorName, excludeId = null) {
+    const mTok = filamentToken(model, 3, 'MOD');
+    const tTok = filamentToken(type, 6, 'TIP');
+    const cTok = filamentToken(colorName, 3, 'COL');
+    const base = `${mTok}-${tTok}-${cTok}`;
+    const used = new Set(
+      getActiveFilaments()
+        .filter((f) => f.id !== excludeId)
+        .map((f) => String(f.code || '').toUpperCase())
+    );
+    if (!used.has(base)) return base;
+    for (let n = 2; n <= 99; n++) {
+      const cand = `${base}-${String(n).padStart(2, '0')}`;
+      if (!used.has(cand)) return cand;
+    }
+    return `${base}-${Math.floor(10 + Math.random() * 89)}`;
+  }
+
+  function renderFilamentAvailabilityAlert(el, filId) {
+    if (!el) return;
+    const f = findFilamentById(filId);
+    if (!f) {
+      el.classList.add('hidden');
+      el.innerHTML = '';
+      return;
+    }
+    const st = normalizeFilamentAvailability(f.availability);
+    if (st === 'Disponibile') {
+      el.classList.add('hidden');
+      el.innerHTML = '';
+      return;
+    }
+    const cls = st === 'Esaurito' ? 'err' : st === 'In esaurimento' ? 'warn' : 'info';
+    el.className = 'fil-avail-alert ' + cls;
+    el.innerHTML = '';
+
+    const msg = document.createElement('span');
+    msg.textContent = st === 'Esaurito'
+      ? `Attenzione: filamento ${f.code} attualmente ESAURITO.`
+      : st === 'In esaurimento'
+        ? `Scorta ridotta: filamento ${f.code} in esaurimento.`
+        : `Filamento ${f.code} attualmente in ordine (in arrivo).`;
+    el.appendChild(msg);
+
+    const safeUrl = sanitizeExternalUrl(f.purchaseUrl);
+    if (safeUrl) {
+      const a = document.createElement('a');
+      a.href = safeUrl;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      a.className = 'btn-restock-link urgent';
+      a.textContent = 'Riordina ↗';
+      el.appendChild(a);
+    }
+  }
+
+  function getFilamentSpoolMetrics(f) {
+    const initRaw = f && f.initialGrams !== undefined && f.initialGrams !== '' && f.initialGrams !== null
+      ? Number(f.initialGrams) : 1000;
+    const initial = (!isNaN(initRaw) && initRaw > 0) ? initRaw : 1000;
+    const threshRaw = f && f.lowThresholdGrams !== undefined && f.lowThresholdGrams !== '' && f.lowThresholdGrams !== null
+      ? Number(f.lowThresholdGrams) : 150;
+    const threshold = (!isNaN(threshRaw) && threshRaw >= 0) ? threshRaw : 150;
+
+    let remaining;
+    if (f && f.remainingGrams !== undefined && f.remainingGrams !== '' && f.remainingGrams !== null && !isNaN(Number(f.remainingGrams))) {
+      remaining = Math.max(0, Number(f.remainingGrams));
+    } else {
+      const st = normalizeFilamentAvailability(f && f.availability);
+      remaining = st === 'Esaurito' ? 0 : st === 'In esaurimento' ? Math.min(threshold, initial) : initial;
+    }
+
+    const tareRaw = f && f.tareGrams !== undefined && f.tareGrams !== '' && f.tareGrams !== null
+      ? Number(f.tareGrams) : null;
+    const tare = (tareRaw !== null && !isNaN(tareRaw) && tareRaw >= 0) ? Math.round(tareRaw) : null;
+    const pct = Math.max(0, Math.min(100, Math.round((remaining / initial) * 100)));
+    const level = remaining <= 0 ? 'err' : (remaining <= threshold ? 'warn' : 'ok');
+    return { initial, remaining: Math.round(remaining * 10) / 10, threshold, tare, pct, level };
+  }
+
+  async function loadFilaments() {
+    const saved = await Platform.getStorage('filaments_v1', []);
+    const list = Array.isArray(saved) ? saved : [];
+    for (const f of list) {
+      if (!f) continue;
+      if (f.initialGrams === undefined) f.initialGrams = 1000;
+      if (f.lowThresholdGrams === undefined) f.lowThresholdGrams = 150;
+      if (f.remainingGrams === undefined) {
+        const st = normalizeFilamentAvailability(f.availability);
+        f.remainingGrams = st === 'Esaurito' ? 0 : st === 'In esaurimento' ? 120 : 1000;
+      }
+    }
+    state.filaments = list;
+  }
+
+  async function saveFilamentsToStorage(triggerSync = true) {
+    await Platform.setStorage('filaments_v1', state.filaments);
+    updateNavCounts();
+    refreshFilamentPickerOptions();
+    if (triggerSync) await markPendingSync();
+  }
+
+  // ---------- Multi-Printer Profiles Storage & Helpers ----------
+  function createDefaultPrinters() {
+    const now = new Date().toISOString();
+    return [
+      { id: 'prn_bambu_x1c', name: 'Bambu Lab X1C', watts: 160, wearCost: 1.20, totalPrintMinutes: 0, maintenanceIntervalHours: 300, lastMaintenanceMinutes: 0, isDefault: true, deleted: false, updatedAt: now },
+      { id: 'prn_bambu_a1m', name: 'Bambu Lab A1 mini', watts: 110, wearCost: 0.90, totalPrintMinutes: 0, maintenanceIntervalHours: 250, lastMaintenanceMinutes: 0, isDefault: false, deleted: false, updatedAt: now },
+      { id: 'prn_prusa_mk4', name: 'Prusa MK4', watts: 130, wearCost: 1.10, totalPrintMinutes: 0, maintenanceIntervalHours: 300, lastMaintenanceMinutes: 0, isDefault: false, deleted: false, updatedAt: now }
+    ];
+  }
+
+  function getPrinterMaintenanceInfo(pr) {
+    const totalMins = Math.max(0, Number(pr && pr.totalPrintMinutes) || 0);
+    const lastMins = Math.max(0, Number(pr && pr.lastMaintenanceMinutes) || 0);
+    const intervalHours = Math.max(0, Number(pr && pr.maintenanceIntervalHours) || 0);
+    const sinceMins = Math.max(0, totalMins - lastMins);
+    const sinceHours = Math.round((sinceMins / 60) * 10) / 10;
+    const totalHours = Math.round((totalMins / 60) * 10) / 10;
+    const pct = intervalHours > 0 ? Math.min(100, Math.round((sinceHours / intervalHours) * 100)) : 0;
+    const due = intervalHours > 0 && sinceHours >= intervalHours;
+    const soon = intervalHours > 0 && !due && sinceHours >= intervalHours * 0.85;
+    return { totalMins, lastMins, intervalHours, sinceHours, totalHours, pct, due, soon };
+  }
+
+  function renderMaintenanceBanner() {
+    const banner = $('maint-reminder-banner');
+    if (!banner) return;
+    if (state.clientMode || state.maintBannerDismissed) {
+      banner.classList.add('hidden');
+      return;
+    }
+    const duePrinters = getActivePrinters()
+      .map((pr) => ({ pr, info: getPrinterMaintenanceInfo(pr) }))
+      .filter((x) => x.info.due);
+
+    if (duePrinters.length === 0) {
+      banner.classList.add('hidden');
+      return;
+    }
+    const summary = duePrinters
+      .map((x) => `${x.pr.name} (${x.info.sinceHours} / ${x.info.intervalHours} h)`)
+      .join(' · ');
+    $('maint-banner-text').textContent = `Promemoria manutenzione ugello / cinghie: ${summary}`;
+    banner.classList.remove('hidden');
+  }
+
+  function getActivePrinters() {
+    return (state.printers || []).filter((p) => p && !p.deleted);
+  }
+
+  function findPrinterById(prnId) {
+    if (!prnId) return null;
+    return getActivePrinters().find((p) => p.id === prnId) || null;
+  }
+
+  function getDefaultPrinter() {
+    const active = getActivePrinters();
+    return active.find((p) => p.isDefault) || active[0] || null;
+  }
+
+  async function loadPrinters() {
+    const saved = await Platform.getStorage('printers_v1', null);
+    if (Array.isArray(saved) && saved.length > 0) {
+      for (const pr of saved) {
+        if (!pr) continue;
+        if (pr.totalPrintMinutes === undefined) pr.totalPrintMinutes = 0;
+        if (pr.lastMaintenanceMinutes === undefined) pr.lastMaintenanceMinutes = 0;
+        if (pr.maintenanceIntervalHours === undefined) pr.maintenanceIntervalHours = 300;
+      }
+      state.printers = saved;
+    } else {
+      state.printers = createDefaultPrinters();
+      await Platform.setStorage('printers_v1', state.printers);
+    }
+  }
+
+  async function savePrintersToStorage(triggerSync = true) {
+    await Platform.setStorage('printers_v1', state.printers);
+    refreshPrinterPickerOptions();
+    renderMaintenanceBanner();
+    renderPrintersSettingsList();
+    renderMaintenanceBanner();
+    if (triggerSync) await markPendingSync();
+  }
+
+  function refreshPrinterPickerOptions(selectedEditorId = null) {
+    const active = getActivePrinters();
+
+    // 1. Part Editor Printer Select
+    const edSel = $('f-printer-id');
+    if (edSel) {
+      const prev = selectedEditorId !== null ? selectedEditorId : edSel.value;
+      edSel.innerHTML = '<option value="">— Profilo base Impostazioni —</option>';
+      for (const pr of active) {
+        const opt = document.createElement('option');
+        opt.value = pr.id;
+        opt.textContent = `${pr.name} (${pr.watts}W · Usura ${formatMoney(pr.wearCost)})${pr.isDefault ? ' [Predefinita]' : ''}`;
+        edSel.appendChild(opt);
+      }
+      edSel.value = active.some((p) => p.id === prev) ? prev : '';
+    }
+
+    // 2. Job Queue Modal Printer Select
+    const jqSel = $('jq-printer-id');
+    if (jqSel) {
+      const prevQ = jqSel.value;
+      jqSel.innerHTML = '<option value="">— Qualsiasi stampante —</option>';
+      for (const pr of active) {
+        const opt = document.createElement('option');
+        opt.value = pr.id;
+        opt.textContent = `${pr.name} (${pr.watts}W)`;
+        jqSel.appendChild(opt);
+      }
+      jqSel.value = active.some((p) => p.id === prevQ) ? prevQ : '';
+    }
+
+    // 3. Job Queue View Printer Filter
+    const qfSel = $('queue-printer-filter');
+    if (qfSel) {
+      const prevF = state.queuePrinterFilter;
+      qfSel.innerHTML = '<option value="">Tutte le stampanti</option>';
+      for (const pr of active) {
+        const opt = document.createElement('option');
+        opt.value = pr.id;
+        opt.textContent = pr.name;
+        qfSel.appendChild(opt);
+      }
+      qfSel.value = active.some((p) => p.id === prevF) ? prevF : '';
+      state.queuePrinterFilter = qfSel.value;
+    }
+  }
+
+  function renderPrintersSettingsList() {
+    const box = $('printers-settings-list');
+    if (!box) return;
+    const active = getActivePrinters();
+    box.innerHTML = '';
+
+    if (active.length === 0) {
+      box.innerHTML = '<div style="font-size:12px; color:var(--text-muted); padding:6px 0;">Nessuna stampante configurata. Aggiungi il tuo primo profilo qui sotto.</div>';
+      return;
+    }
+
+    for (const pr of active) {
+      const mInfo = getPrinterMaintenanceInfo(pr);
+      const row = document.createElement('div');
+      row.className = 'printer-item-row' + (pr.isDefault ? ' is-default' : '');
+
+      const col = document.createElement('div');
+      col.className = 'printer-item-col';
+
+      const info = document.createElement('div');
+      info.className = 'printer-item-info';
+
+      const nm = document.createElement('span');
+      nm.className = 'printer-item-name';
+      nm.textContent = pr.name;
+
+      const spW = document.createElement('span');
+      spW.className = 'micro-tag cad';
+      spW.textContent = `${pr.watts} W`;
+
+      const spWear = document.createElement('span');
+      spWear.className = 'micro-tag time';
+      spWear.textContent = `Usura ${formatMoney(pr.wearCost)}/stampa`;
+
+      info.append(nm, spW, spWear);
+      if (pr.isDefault) {
+        const defTag = document.createElement('span');
+        defTag.className = 'micro-tag sync-ok';
+        defTag.textContent = 'PREDEFINITA';
+        info.appendChild(defTag);
+      }
+
+      const mRow = document.createElement('div');
+      mRow.className = 'printer-maint-row';
+
+      const mPill = document.createElement('span');
+      mPill.className = 'maint-pill ' + (mInfo.due ? 'due' : mInfo.soon ? 'soon' : 'ok');
+      mPill.textContent = mInfo.intervalHours > 0
+        ? (mInfo.due
+          ? `Manutenzione ugello/cinghie richiesta (${mInfo.sinceHours} / ${mInfo.intervalHours} h)`
+          : `Manutenzione: ${mInfo.sinceHours} / ${mInfo.intervalHours} h`)
+        : `Promemoria disattivato (${mInfo.totalHours} h tot.)`;
+      mRow.appendChild(mPill);
+
+      if (mInfo.intervalHours > 0) {
+        const track = document.createElement('div');
+        track.className = 'printer-maint-track';
+        const fill = document.createElement('div');
+        fill.className = 'printer-maint-fill' + (mInfo.due ? ' due' : mInfo.soon ? ' soon' : '');
+        fill.style.width = `${mInfo.pct}%`;
+        track.appendChild(fill);
+        mRow.appendChild(track);
+      }
+
+      const editInt = document.createElement('label');
+      editInt.className = 'printer-inline-edit';
+      editInt.textContent = 'Ogni';
+      const inpInt = document.createElement('input');
+      inpInt.type = 'number';
+      inpInt.min = '0';
+      inpInt.step = '10';
+      inpInt.className = 'form-control';
+      inpInt.value = String(mInfo.intervalHours);
+      inpInt.title = 'Intervallo promemoria manutenzione in ore (0 = disattivato)';
+      inpInt.addEventListener('change', async () => {
+        const v = Math.max(0, parseInt(inpInt.value || '0', 10) || 0);
+        pr.maintenanceIntervalHours = v;
+        pr.updatedAt = new Date().toISOString();
+        state.maintBannerDismissed = false;
+        await savePrintersToStorage(true);
+        showToast(v > 0 ? `Promemoria ${pr.name} impostato ogni ${v} ore.` : `Promemoria ${pr.name} disattivato.`, 'info');
+      });
+      const hUnit1 = document.createElement('span');
+      hUnit1.textContent = 'h';
+      editInt.append(inpInt, hUnit1);
+
+      const editHrs = document.createElement('label');
+      editHrs.className = 'printer-inline-edit';
+      editHrs.textContent = 'Ore dal reset:';
+      const inpHrs = document.createElement('input');
+      inpHrs.type = 'number';
+      inpHrs.min = '0';
+      inpHrs.step = '1';
+      inpHrs.className = 'form-control';
+      inpHrs.value = String(Math.round(mInfo.sinceHours));
+      inpHrs.title = 'Ore di stampa accumulate dal reset manutenzione';
+      inpHrs.addEventListener('change', async () => {
+        const hVal = Math.max(0, parseFloat(inpHrs.value || '0') || 0);
+        pr.totalPrintMinutes = (Number(pr.lastMaintenanceMinutes) || 0) + Math.round(hVal * 60);
+        pr.updatedAt = new Date().toISOString();
+        state.maintBannerDismissed = false;
+        await savePrintersToStorage(true);
+      });
+      const hUnit2 = document.createElement('span');
+      hUnit2.textContent = 'h';
+      editHrs.append(inpHrs, hUnit2);
+
+      mRow.append(editInt, editHrs);
+      col.append(info, mRow);
+
+      const acts = document.createElement('div');
+      acts.style.display = 'flex';
+      acts.style.gap = '6px';
+      acts.style.flexWrap = 'wrap';
+
+      if (mInfo.intervalHours > 0) {
+        const bMaint = document.createElement('button');
+        bMaint.type = 'button';
+        bMaint.className = mInfo.due ? 'btn btn-xs btn-copper' : 'btn btn-xs';
+        bMaint.textContent = 'Manutenzione Eseguita';
+        bMaint.title = 'Azzera il contatore ore per il prossimo promemoria ugello/cinghie';
+        bMaint.addEventListener('click', async () => {
+          pr.lastMaintenanceMinutes = Number(pr.totalPrintMinutes) || 0;
+          pr.updatedAt = new Date().toISOString();
+          await savePrintersToStorage(true);
+          showToast(`Contatore manutenzione azzerato per "${pr.name}".`, 'success');
+        });
+        acts.appendChild(bMaint);
+      }
+
+      if (!pr.isDefault) {
+        const bDef = document.createElement('button');
+        bDef.type = 'button';
+        bDef.className = 'btn btn-xs';
+        bDef.textContent = 'Imposta Predefinita';
+        bDef.addEventListener('click', async () => {
+          const now = new Date().toISOString();
+          for (const p of state.printers) {
+            if (!p.deleted) {
+              p.isDefault = (p.id === pr.id);
+              p.updatedAt = now;
+            }
+          }
+          await savePrintersToStorage(true);
+          showToast(`"${pr.name}" impostata come stampante predefinita.`, 'success');
+        });
+        acts.appendChild(bDef);
+      }
+
+      const bDel = document.createElement('button');
+      bDel.type = 'button';
+      bDel.className = 'btn btn-xs btn-danger';
+      bDel.textContent = 'Elimina';
+      bDel.addEventListener('click', async () => {
+        const ok = await showConfirm({
+          title: `Elimina stampante "${pr.name}"`,
+          message: 'Rimuovere questo profilo stampante? Le schede già salvate mantengono i propri costi.',
+          okText: 'Elimina',
+          danger: true
+        });
+        if (!ok) return;
+        pr.deleted = true;
+        pr.isDefault = false;
+        pr.updatedAt = new Date().toISOString();
+        const rem = getActivePrinters();
+        if (rem.length > 0 && !rem.some((x) => x.isDefault)) rem[0].isDefault = true;
+        await savePrintersToStorage(true);
+        showToast(`Profilo "${pr.name}" eliminato.`, 'info');
+      });
+      acts.appendChild(bDel);
+
+      row.append(col, acts);
+      box.appendChild(row);
+    }
+  }
+
+  async function addPrinterFromSettings() {
+    const name = $('s-prn-name').value.trim();
+    const watts = parseFloat($('s-prn-watts').value);
+    const wear = parseFloat($('s-prn-wear').value);
+    const maintHours = Math.max(0, parseInt($('s-prn-maint-hours').value || '0', 10) || 0);
+    if (!name || isNaN(watts) || watts < 0 || isNaN(wear) || wear < 0) {
+      showToast('Compila Nome, Potenza (W) e Usura (€/stampa) della stampante.', 'error');
+      return;
+    }
+    const now = new Date().toISOString();
+    const isFirst = getActivePrinters().length === 0;
+    state.printers.push({
+      id: randomFileId('prn'),
+      name,
+      watts: Math.round(watts),
+      wearCost: Number(wear.toFixed(2)),
+      totalPrintMinutes: 0,
+      maintenanceIntervalHours: maintHours,
+      lastMaintenanceMinutes: 0,
+      isDefault: isFirst,
+      deleted: false,
+      updatedAt: now
+    });
+    $('s-prn-name').value = '';
+    $('s-prn-watts').value = '';
+    $('s-prn-wear').value = '';
+    $('s-prn-maint-hours').value = '300';
+    await savePrintersToStorage(true);
+    showToast(`Stampante "${name}" aggiunta (${Math.round(watts)}W · ${formatMoney(wear)}${maintHours > 0 ? ' · Manut. ogni ' + maintHours + 'h' : ''}).`, 'success');
+  }
+
+  // ---------- Print Job Queue Storage & Helpers ----------
+  function getActiveQueueJobs() {
+    return (state.printQueue || []).filter((j) => j && !j.deleted);
+  }
+
+  async function loadPrintQueue() {
+    const saved = await Platform.getStorage('printQueue_v1', []);
+    state.printQueue = Array.isArray(saved) ? saved : [];
+  }
+
+  async function savePrintQueueToStorage(triggerSync = true) {
+    await Platform.setStorage('printQueue_v1', state.printQueue);
+    updateNavCounts();
+    if (triggerSync) await markPendingSync();
+  }
+
+  function isPartLowStock(part) {
+    const hasStock = part.stock !== '' && part.stock !== null && part.stock !== undefined && !isNaN(Number(part.stock));
+    const hasMin = part.stockMin !== '' && part.stockMin !== null && part.stockMin !== undefined && !isNaN(Number(part.stockMin));
+    if (!hasStock || !hasMin) return false;
+    return Number(part.stock) <= Number(part.stockMin);
+  }
+
+  function hasStockTracking(part) {
+    const s = part.stock !== '' && part.stock !== null && part.stock !== undefined;
+    const m = part.stockMin !== '' && part.stockMin !== null && part.stockMin !== undefined;
+    return s || m || !!(part.stockLocation && part.stockLocation.trim());
+  }
+
+  function is3DPreviewable(filename) {
+    return /\.(stl|3mf|gcode)$/i.test(String(filename || ''));
+  }
+
+  function isF3DFile(filename) {
+    return /\.(f3d|f3z)$/i.test(String(filename || ''));
+  }
+
+  function getPartF3DRef(part) {
+    const atts = (part.attachments || []).filter((f) => isF3DFile(f.name));
+    const curRev = part.revision || 'Rev. A';
+    const activeExact = atts.find((f) => !f.archived && (f.revision || curRev) === curRev);
+    if (activeExact) return activeExact;
+    const anyActive = atts.find((f) => !f.archived);
+    if (anyActive) return anyActive;
+    if (atts.length > 0) return atts[0];
+    return (part.assets || []).find((f) => isF3DFile(f.name)) || null;
+  }
+
+  async function openF3DPreviewForBlob(blob, filename) {
+    try {
+      const meta = await Parser3MF.parseF3DMetadata(blob);
+      if (meta.thumbnailBlob) {
+        const url = URL.createObjectURL(meta.thumbnailBlob);
+        openLightbox(url, true);
+        const infoParts = [];
+        if (meta.designName) infoParts.push(meta.designName);
+        if (meta.brepCount > 0) infoParts.push(`${meta.brepCount} corpi B-Rep Fusion`);
+        showToast(
+          infoParts.length > 0
+            ? `Anteprima Fusion .f3d: ${infoParts.join(' · ')} (per ruotare in 3D esporta .3mf/.stl)`
+            : 'Anteprima statica estratta dal file Fusion .f3d (per 3D interattivo allega .3mf o .stl).',
+          'info'
+        );
+      } else {
+        const details = [];
+        if (meta.designName) details.push(`Progetto: ${meta.designName}`);
+        if (meta.appVersion) details.push(`Fusion v${meta.appVersion}`);
+        if (meta.brepCount > 0) details.push(`${meta.brepCount} corpi B-Rep (.smb/.smt)`);
+        details.push(`${meta.entryCount} elementi nell'archivio`);
+        const sampleList = (meta.entriesSample || []).slice(0, 6).join(', ');
+        await showConfirm({
+          title: `Archivio Fusion: ${filename || '.f3d'}`,
+          message:
+            `${details.join(' · ')}.
+
+` +
+            `Fusion ha esportato questo file .f3d senza alcuna immagine di anteprima integrata (contenuto rilevato: ${sampleList || 'nessun file'}).
+
+` +
+            `Per vedere il modello in 3D interattivo e generare la copertina automatica: in Fusion 360 usa File -> Esporta (.3mf o .stl) oppure Salva come mesh e trascinalo qui; in alternativa premi Ctrl+V nella scheda per incollare uno screenshot del modello.`,
+          okText: 'Ho capito',
+          danger: false,
+          hideCancel: true
+        });
+      }
+    } catch (err) {
+      showToast("Impossibile leggere l'archivio .f3d: " + err.message, 'error');
+    }
+  }
+
+  async function openF3DPreviewForFileId(fileId, fallbackName = '') {
+    const rec = await PartDB.getFile(fileId);
+    if (!rec || !rec.blob) {
+      showToast('File .f3d non ancora scaricato in locale. Esegui Sync Drive.', 'error');
+      return;
+    }
+    await openF3DPreviewForBlob(rec.blob, rec.name || fallbackName);
+  }
+
+  function getFirst3DFileRef(part) {
+    const atts = (part.attachments || []).filter((f) => is3DPreviewable(f.name));
+    const curRev = part.revision || 'Rev. A';
+    const activeExact = atts.find((f) => !f.archived && (f.revision || curRev) === curRev);
+    if (activeExact) return activeExact;
+    const anyActive = atts.find((f) => !f.archived);
+    if (anyActive) return anyActive;
+    if (atts.length > 0) return atts[0];
+    return (part.assets || []).find((f) => is3DPreviewable(f.name)) || null;
+  }
+
+  function nextRevisionLabel(curRev) {
+    const m = /^Rev\.\s*([A-Z])$/i.exec(String(curRev || '').trim());
+    if (m) {
+      const code = m[1].toUpperCase().charCodeAt(0);
+      if (code < 90) return 'Rev. ' + String.fromCharCode(code + 1);
+      return 'Rev. Z1';
+    }
+    const m2 = /^Rev\.\s*(\d+)$/i.exec(String(curRev || '').trim());
+    if (m2) return 'Rev. ' + (parseInt(m2[1], 10) + 1);
+    return 'Rev. B';
+  }
+
+  function getFileExt(name, mime = '') {
+    const m = /\.([a-z0-9]+)$/i.exec(String(name || ''));
+    if (m) return m[1].toLowerCase();
+    if (mime === 'image/webp') return 'webp';
+    if (mime === 'image/jpeg') return 'jpg';
+    if (mime === 'image/png') return 'png';
+    return 'bin';
+  }
+
+  function sanitizeSlug(text, maxLen = 40) {
+    const normalized = String(text || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-zA-Z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '');
+    return normalized.slice(0, maxLen);
+  }
+
+  function buildStandardFilename(partId, partName, kind, index1, origName, mime = '') {
+    const ext = getFileExt(origName, mime);
+    const idClean = String(partId || 'GEN-UNI-001').replace(/[^a-zA-Z0-9_-]/g, '');
+    const slug = sanitizeSlug(partName);
+    const base = slug ? `${idClean}_${slug}` : idClean;
+    const tag = kind === 'photo' ? 'foto' : kind === 'asset' ? 'asset' : 'file';
+    const num = String(index1).padStart(2, '0');
+    return `${base}_${tag}${num}.${ext}`;
+  }
+
+  function statusBadgeClass(status) {
+    if (status === 'Definitivo') return 'badge badge-definitivo';
+    if (status === 'Adattabile') return 'badge badge-adattabile';
+    return 'badge badge-da-sistemare';
+  }
+
+  function randomFileId(prefix = 'f') {
+    const arr = new Uint8Array(6);
+    crypto.getRandomValues(arr);
+    return prefix + '_' + Date.now().toString(36) + '_' + Array.from(arr, (b) => b.toString(16).padStart(2, '0')).join('');
+  }
+
+  function debounce(fn, delayMs) {
+    let timer = null;
+    return function (...args) {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        timer = null;
+        fn.apply(this, args);
+      }, delayMs);
+    };
+  }
+
+  async function getPhotoUrl(fileId) {
+    if (!fileId) return null;
+    if (state.photoUrlCache.has(fileId)) return state.photoUrlCache.get(fileId);
+    if (state.photoUrlInFlight.has(fileId)) return state.photoUrlInFlight.get(fileId);
+    const p = PartDB.getFile(fileId)
+      .then((rec) => {
+        state.photoUrlInFlight.delete(fileId);
+        if (!rec || !rec.blob) return null;
+        const url = URL.createObjectURL(rec.blob);
+        state.photoUrlCache.set(fileId, url);
+        return url;
+      })
+      .catch(() => {
+        state.photoUrlInFlight.delete(fileId);
+        return null;
+      });
+    state.photoUrlInFlight.set(fileId, p);
+    return p;
+  }
+
+  function getCoverPhotoRef(part) {
+    if (!part.photos || part.photos.length === 0) return null;
+    return part.photos.find((ph) => ph.isCover) || part.photos[0];
+  }
+
+  function openModal(id) { $(id).classList.remove('hidden'); }
+  function closeModal(id) { $(id).classList.add('hidden'); }
+
+  function setEditorDirty(flag) {
+    state.editorDirty = !!flag;
+    $('editor-dirty-badge').classList.toggle('hidden', !state.editorDirty);
+  }
+
+  async function markPendingSync() {
+    state.settings.hasPendingSync = true;
+    await Platform.setStorage('settings', state.settings);
+    updateSyncStatusUI();
+    scheduleAutoSyncPush(900);
+    broadcastDataChanged('sync-pending');
+  }
+
+  // ---------- Readable Taxonomy Engine ----------
+  function findBrandObj(brandName) {
+    const t = String(brandName || '').trim().toLowerCase();
+    if (!t) return null;
+    return state.taxonomy.brands.find((b) => b.name.toLowerCase() === t) || null;
+  }
+
+  function findModelObj(brandObj, modelName) {
+    if (!brandObj) return null;
+    const t = String(modelName || '').trim().toLowerCase();
+    if (!t) return null;
+    return (brandObj.models || []).find((m) => m.name.toLowerCase() === t) || null;
+  }
+
+  function previewBrandCode(brandName) {
+    const bObj = findBrandObj(brandName);
+    if (bObj) return bObj.code;
+    const used = new Set(state.taxonomy.brands.map((b) => b.code.toUpperCase()));
+    return DriveSync.generateReadableCode(brandName, used);
+  }
+
+  function previewModelCode(brandName, modelName) {
+    const mClean = String(modelName || '').trim();
+    if (!mClean) return 'UNI';
+    const bObj = findBrandObj(brandName);
+    const mObj = findModelObj(bObj, mClean);
+    if (mObj) return mObj.code;
+    const used = new Set((bObj ? bObj.models : []).map((m) => m.code.toUpperCase()));
+    return DriveSync.generateReadableCode(mClean, used);
+  }
+
+  function generateReadablePartId(brandName, modelName) {
+    const bClean = String(brandName || '').trim();
+    const bCode = bClean ? previewBrandCode(bClean) : 'GEN';
+    const mCode = previewModelCode(bClean, modelName);
+    const prefix = `${bCode}-${mCode}-`;
+    const existingIds = new Set(state.parts.map((p) => p.id.toUpperCase()));
+
+    if (state.settings.idFormat === 'alnum-rand') {
+      const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+      for (let attempt = 0; attempt < 200; attempt++) {
+        const rnd = new Uint8Array(4);
+        crypto.getRandomValues(rnd);
+        let code = '';
+        for (let i = 0; i < 4; i++) code += chars[rnd[i] % chars.length];
+        const candidate = prefix + code;
+        if (!existingIds.has(candidate)) return candidate;
+      }
+    }
+
+    let maxVal = 0;
+    const rx = new RegExp('^' + bCode + '-' + mCode + '-(\\d+)$', 'i');
+    for (const p of state.parts) {
+      const m = rx.exec(p.id);
+      if (m) {
+        const parsed = parseInt(m[1], 10);
+        if (!isNaN(parsed)) maxVal = Math.max(maxVal, parsed);
+      }
+    }
+    let next = maxVal + 1;
+    let candidate = prefix + String(next).padStart(3, '0');
+    while (existingIds.has(candidate)) {
+      next++;
+      candidate = prefix + String(next).padStart(3, '0');
+    }
+    return candidate;
+  }
+
+  async function loadTaxonomy() {
+    const saved = await Platform.getStorage('taxonomy_v4', null);
+    if (saved && saved.version === 4 && Array.isArray(saved.brands)) {
+      state.taxonomy = DriveSync.normalizeTaxonomy(saved);
+    } else {
+      state.taxonomy = createPanattaOnlyTaxonomy();
+      await Platform.setStorage('taxonomy_v4', state.taxonomy);
+    }
+  }
+
+  async function saveTaxonomy(triggerSyncFlag = true) {
+    await Platform.setStorage('taxonomy_v4', state.taxonomy);
+    if (triggerSyncFlag) await markPendingSync();
+    refreshBrandAndModelControls();
+  }
+
+  async function ensureBrandModelMaterialInTaxonomy(brandName, modelName = '', materialName = '') {
+    const b = String(brandName || '').trim();
+    const m = String(modelName || '').trim();
+    const mat = String(materialName || '').trim();
+    let changed = false;
+
+    let bObj = findBrandObj(b);
+    if (b && !bObj) {
+      bObj = { code: previewBrandCode(b), name: b, models: [] };
+      state.taxonomy.brands.push(bObj);
+      changed = true;
+    }
+
+    if (bObj && m) {
+      let mObj = findModelObj(bObj, m);
+      if (!mObj) {
+        mObj = { code: previewModelCode(bObj.name, m), name: m };
+        bObj.models.push(mObj);
+        bObj.models.sort((a, b2) => a.name.localeCompare(b2.name, 'it', { sensitivity: 'base' }));
+        changed = true;
+      }
+    }
+
+    if (mat) {
+      const exists = (state.taxonomy.materials || []).some((x) => x.toLowerCase() === mat.toLowerCase());
+      if (!exists) {
+        state.taxonomy.materials.push(mat);
+        state.taxonomy.materials.sort((a, b2) => a.localeCompare(b2, 'it', { sensitivity: 'base' }));
+        changed = true;
+      }
+    }
+
+    if (changed) await saveTaxonomy(true);
+    return { brandObj: bObj, modelObj: findModelObj(bObj, m) };
+  }
+
+  function getBrandComboItems() {
+    const map = new Map();
+    for (const b of state.taxonomy.brands) {
+      const cnt = state.parts.filter((p) => (p.brand || '').trim().toLowerCase() === b.name.toLowerCase()).length;
+      map.set(b.name.toLowerCase(), { label: b.name, code: b.code, count: cnt, removable: true });
+    }
+    for (const p of state.parts) {
+      const bn = (p.brand || '').trim();
+      if (bn && !map.has(bn.toLowerCase())) {
+        map.set(bn.toLowerCase(), { label: bn, code: '', count: 1, removable: false });
+      }
+    }
+    return Array.from(map.values());
+  }
+
+  function getModelComboItems(brandName) {
+    const bObj = findBrandObj(brandName);
+    const map = new Map();
+    if (bObj) {
+      for (const m of bObj.models || []) {
+        const cnt = state.parts.filter(
+          (p) => (p.brand || '').trim().toLowerCase() === bObj.name.toLowerCase() && (p.model || '').trim().toLowerCase() === m.name.toLowerCase()
+        ).length;
+        map.set(m.name.toLowerCase(), { label: m.name, code: m.code, count: cnt, removable: true });
+      }
+    }
+    for (const p of state.parts) {
+      if ((p.brand || '').trim().toLowerCase() === String(brandName || '').trim().toLowerCase() && p.model && p.model.trim()) {
+        const mn = p.model.trim();
+        if (!map.has(mn.toLowerCase())) {
+          map.set(mn.toLowerCase(), { label: mn, code: '', count: 1, removable: false });
+        }
+      }
+    }
+    return Array.from(map.values());
+  }
+
+  function getMaterialComboItems() {
+    const list = new Set(state.taxonomy.materials || []);
+    for (const p of state.parts) {
+      const mat = getPartMaterial(p);
+      if (mat) list.add(mat);
+    }
+    return Array.from(list).map((mat) => ({
+      label: mat,
+      code: '',
+      count: state.parts.filter((p) => getPartMaterial(p).toLowerCase() === mat.toLowerCase()).length,
+      removable: (state.taxonomy.materials || []).some((x) => x.toLowerCase() === mat.toLowerCase())
+    }));
+  }
+
+  function refreshBrandAndModelControls() {
+    const brandItems = getBrandComboItems().sort((a, b) => a.label.localeCompare(b.label, 'it', { sensitivity: 'base' }));
+    if (brandCombo) brandCombo.setOptions(brandItems);
+
+    if (modelCombo && brandCombo) {
+      const curBrand = brandCombo.getValue();
+      modelCombo.setOptions(getModelComboItems(curBrand));
+      modelCombo.setAddPrefix(curBrand ? `Aggiungi modello per ${curBrand}:` : 'Aggiungi modello:');
+    }
+
+    if (materialCombo) materialCombo.setOptions(getMaterialComboItems());
+
+    const brandSel = $('brand-filter');
+    const prevBrand = brandSel.value;
+    brandSel.innerHTML = '<option value="">Tutte le marche</option>';
+    for (const b of brandItems) {
+      const opt = document.createElement('option');
+      opt.value = b.label;
+      opt.textContent = b.code ? `[${b.code}] ${b.label}` : b.label;
+      brandSel.appendChild(opt);
+    }
+    brandSel.value = brandItems.some((b) => b.label === prevBrand) ? prevBrand : '';
+    state.brandFilter = brandSel.value;
+    refreshCatalogModelFilter();
+
+    const aBrandSel = $('asset-brand-filter');
+    const prevABrand = aBrandSel.value;
+    aBrandSel.innerHTML = '<option value="">Tutte le marche</option>';
+    for (const b of brandItems) {
+      const opt = document.createElement('option');
+      opt.value = b.label;
+      opt.textContent = b.code ? `[${b.code}] ${b.label}` : b.label;
+      aBrandSel.appendChild(opt);
+    }
+    aBrandSel.value = brandItems.some((b) => b.label === prevABrand) ? prevABrand : '';
+    state.assetBrandFilter = aBrandSel.value;
+  }
+
+  function refreshCatalogModelFilter() {
+    const modelSel = $('model-filter');
+    if (!state.brandFilter) {
+      modelSel.classList.add('hidden');
+      modelSel.innerHTML = '<option value="">Tutti i modelli</option>';
+      state.modelFilter = '';
+      return;
+    }
+    const items = getModelComboItems(state.brandFilter).sort((a, b) => a.label.localeCompare(b.label, 'it', { sensitivity: 'base' }));
+    const prev = state.modelFilter;
+    modelSel.innerHTML = '<option value="">Tutti i modelli</option>';
+    for (const m of items) {
+      const opt = document.createElement('option');
+      opt.value = m.label;
+      opt.textContent = m.code ? `[${m.code}] ${m.label}` : m.label;
+      modelSel.appendChild(opt);
+    }
+    modelSel.value = items.some((m) => m.label === prev) ? prev : '';
+    state.modelFilter = modelSel.value;
+    modelSel.classList.toggle('hidden', items.length === 0);
+  }
+
+  // ---------- View Navigation ----------
+  function switchView(viewName) {
+    if (state.clientMode && viewName !== 'catalog') return;
+    state.activeView = viewName;
+
+    document.querySelectorAll('#main-nav-tabs .nav-item').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.view === viewName);
+    });
+
+    ['catalog', 'queue', 'filaments', 'assets', 'settings'].forEach((v) => {
+      $('view-' + v).classList.toggle('hidden', v !== viewName);
+    });
+
+    const labels = { catalog: 'Catalogo Articoli', queue: 'Ordini & Stampa', filaments: 'Libreria Filamenti', assets: 'Archivio Media', settings: 'Impostazioni' };
+    $('topbar-view-label').textContent = labels[viewName] || 'Studio';
+
+    updateSearchPlaceholder();
+    updateResetFiltersVisibility();
+
+    if (viewName === 'catalog') renderCatalog();
+    else if (viewName === 'queue') renderQueueView();
+    else if (viewName === 'filaments') renderFilamentsView();
+    else if (viewName === 'assets') renderAssetsView();
+    else if (viewName === 'settings') populateSettingsForm();
+  }
+
+  function updateSearchPlaceholder() {
+    const inp = $('search-input');
+    if (state.clientMode) {
+      inp.placeholder = 'Cerca per codice, denominazione, marca, modello o materiale...';
+    } else if (state.activeView === 'queue') {
+      inp.placeholder = 'Cerca ordine per cliente, codice articolo, filamento o stampante...';
+    } else if (state.activeView === 'filaments') {
+      inp.placeholder = 'Cerca filamento per codice, modello, tipo, colore, stato o ubicazione...';
+    } else if (state.activeView === 'assets') {
+      inp.placeholder = 'Cerca articolo, codice (PAN-...), allegato o marca...';
+    } else {
+      inp.placeholder = 'Cerca per codice, denominazione, marca, modello, materiale, ubicazione o QR...';
+    }
+    $('btn-search-clear').classList.toggle('hidden', !state.search.trim());
+  }
+
+  function updateResetFiltersVisibility() {
+    const hasFilter =
+      !!state.search.trim() ||
+      (state.activeView === 'catalog' && (state.statusFilter !== 'all' || !!state.brandFilter || !!state.modelFilter)) ||
+      (state.activeView === 'queue' && (state.queueStatusFilter !== 'active' || !!state.queuePrinterFilter)) ||
+      (state.activeView === 'filaments' && (state.filAvailabilityFilter !== 'all' || !!state.filTypeFilter || !!state.filModelFilter || !!state.filColorFilter || !!state.filGradeFilter || !!state.filLocationFilter)) ||
+      (state.activeView === 'assets' && (state.assetTypeFilter !== 'all' || !!state.assetBrandFilter || state.assetSyncFilter !== 'all'));
+    $('btn-reset-filters').classList.toggle('hidden', !hasFilter);
+  }
+
+  function renderActiveFilterChips() {
+    const bar = $('active-filters-bar');
+    bar.innerHTML = '';
+    const chips = [];
+
+    if (state.statusFilter !== 'all') {
+      chips.push({
+        label: state.statusFilter === 'low-stock'
+          ? 'Filtro: Sotto Scorta'
+          : state.statusFilter === 'alerts'
+            ? 'Filtro: Criticità / In revisione'
+            : `Stato: ${displayProjectStatus(state.statusFilter)}`,
+        clear: () => {
+          state.statusFilter = 'all';
+          $('status-filters').querySelectorAll('.seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.status === 'all'));
+          renderCatalog();
+        }
+      });
+    }
+    if (state.brandFilter) {
+      chips.push({
+        label: `Marca: ${state.brandFilter}`,
+        clear: () => {
+          state.brandFilter = '';
+          state.modelFilter = '';
+          $('brand-filter').value = '';
+          refreshCatalogModelFilter();
+          renderCatalog();
+        }
+      });
+    }
+    if (state.modelFilter) {
+      chips.push({
+        label: `Modello: ${state.modelFilter}`,
+        clear: () => {
+          state.modelFilter = '';
+          $('model-filter').value = '';
+          renderCatalog();
+        }
+      });
+    }
+    if (state.search.trim()) {
+      chips.push({
+        label: `Ricerca: "${state.search.trim()}"`,
+        clear: () => {
+          state.search = '';
+          $('search-input').value = '';
+          renderCatalog();
+        }
+      });
+    }
+
+    bar.classList.toggle('hidden', chips.length === 0);
+    for (const c of chips) {
+      const el = document.createElement('span');
+      el.className = 'filter-chip';
+      const txt = document.createElement('span');
+      txt.textContent = c.label;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.textContent = '×';
+      btn.addEventListener('click', c.clear);
+      el.append(txt, btn);
+      bar.appendChild(el);
+    }
+  }
+
+  function resetActiveFilters() {
+    state.search = '';
+    $('search-input').value = '';
+    $('btn-search-clear').classList.add('hidden');
+    if (state.activeView === 'catalog') {
+      state.statusFilter = 'all';
+      state.brandFilter = '';
+      state.modelFilter = '';
+      $('brand-filter').value = '';
+      refreshCatalogModelFilter();
+      $('status-filters').querySelectorAll('.seg-btn').forEach((b) => {
+        b.classList.toggle('active', b.dataset.status === 'all');
+      });
+      renderCatalog();
+    } else if (state.activeView === 'queue') {
+      state.queueStatusFilter = 'active';
+      state.queuePrinterFilter = '';
+      $('queue-printer-filter').value = '';
+      $('queue-status-filters').querySelectorAll('.seg-btn').forEach((b) => {
+        b.classList.toggle('active', b.dataset.qstatus === 'active');
+      });
+      renderQueueView();
+    } else if (state.activeView === 'filaments') {
+      state.filAvailabilityFilter = 'all';
+      state.filTypeFilter = '';
+      state.filModelFilter = '';
+      state.filColorFilter = '';
+      state.filGradeFilter = '';
+      state.filLocationFilter = '';
+      $('fil-type-filter').value = '';
+      $('fil-model-filter').value = '';
+      if ($('fil-color-filter')) $('fil-color-filter').value = '';
+      if ($('fil-grade-filter')) $('fil-grade-filter').value = '';
+      $('fil-location-filter').value = '';
+      $('fil-availability-filters').querySelectorAll('.seg-btn').forEach((b) => {
+        b.classList.toggle('active', b.dataset.favail === 'all');
+      });
+      renderFilamentsView();
+    } else if (state.activeView === 'assets') {
+      state.assetTypeFilter = 'all';
+      state.assetBrandFilter = '';
+      state.assetSyncFilter = 'all';
+      $('asset-type-filter').value = 'all';
+      $('asset-brand-filter').value = '';
+      $('asset-sync-filter').value = 'all';
+      renderAssetsView();
+    }
+    updateResetFiltersVisibility();
+  }
+
+  function updateNavCounts() {
+    $('nav-count-parts').textContent = state.parts.length;
+    const openJobs = getActiveQueueJobs().filter((j) => j.status !== 'Completato').length;
+    $('nav-count-queue').textContent = openJobs;
+    $('nav-count-filaments').textContent = getActiveFilaments().length;
+    $('nav-count-assets').textContent = state.parts.length;
+  }
+
+  // ---------- Security & PIN Lock ----------
+  function showLockScreen(purpose = 'startup') {
+    state.lockPurpose = purpose;
+    $('lock-pin-input').value = '';
+    $('lock-error').textContent = '';
+    if (purpose === 'exit-client') {
+      $('lock-title').textContent = 'Esci da Modalità Cliente';
+      $('lock-subtitle').textContent = 'Inserisci il PIN per tornare allo studio operativo completo.';
+      $('lock-cancel-btn').classList.remove('hidden');
+    } else {
+      $('lock-title').textContent = 'Accesso Protetto';
+      $('lock-subtitle').textContent = 'Inserisci il PIN per accedere all\'archivio PartVault.';
+      $('lock-cancel-btn').classList.add('hidden');
+    }
+    $('lock-screen').classList.remove('hidden');
+    setExtensionSessionUnlocked(false);
+    setTimeout(() => $('lock-pin-input').focus(), 40);
+  }
+
+  function hideLockScreen() {
+    $('lock-screen').classList.add('hidden');
+    setExtensionSessionUnlocked(true);
+    $('lock-pin-input').value = '';
+    $('lock-error').textContent = '';
+  }
+
+  async function handlePinSubmit(e) {
+    e.preventDefault();
+    const entered = $('lock-pin-input').value.trim();
+    const enteredHash = await Platform.sha256(entered);
+    if (enteredHash === state.settings.pinHash) {
+      hideLockScreen();
+      if (state.lockPurpose === 'exit-client') {
+        setClientMode(false);
+        showToast('Modalità Operativa ripristinata.', 'success');
+      } else {
+        showToast('Accesso sbloccato.', 'success');
+        if (state.settings.autoSyncEnabled !== false && DriveSync.isConfigured(state.settings)) {
+          runDriveSyncFlow({ silent: true, checkMetaFirst: false });
+        }
+      }
+      state.lastActivity = Date.now();
+    } else {
+      $('lock-error').textContent = 'PIN errato. Riprova.';
+      $('lock-pin-input').select();
+    }
+  }
+
+  function setClientMode(enabled) {
+    state.clientMode = enabled;
+    document.body.classList.toggle('client-mode', enabled);
+    $('client-banner').classList.toggle('hidden', !enabled);
+
+    const stockOpt = $('opt-sort-stock');
+    if (stockOpt) {
+      stockOpt.disabled = enabled;
+      stockOpt.hidden = enabled;
+    }
+    if (enabled) {
+      closeModal('editor-modal');
+      if (state.sortBy === 'stock-asc') {
+        state.sortBy = 'updated-desc';
+        $('sort-select').value = 'updated-desc';
+      }
+      if ((state.statusFilter === 'Da sistemare' && state.settings.hideWipInClientMode !== false) || state.statusFilter === 'low-stock') {
+        state.statusFilter = 'all';
+        $('status-filters').querySelectorAll('.seg-btn').forEach((p) => {
+          p.classList.toggle('active', p.dataset.status === 'all');
+        });
+      }
+      switchView('catalog');
+    }
+    renderMaintenanceBanner();
+    updateSearchPlaceholder();
+    renderCatalog();
+  }
+
+  function setupAutoLockMonitor() {
+    const bump = () => { state.lastActivity = Date.now(); };
+    ['mousemove', 'keydown', 'click', 'touchstart'].forEach((ev) => {
+      window.addEventListener(ev, bump, { passive: true });
+    });
+    setInterval(() => {
+      const mins = Number(state.settings.autoLockMinutes || 0);
+      if (mins <= 0 || state.clientMode) return;
+      if (!$('lock-screen').classList.contains('hidden')) return;
+      if (Date.now() - state.lastActivity > mins * 60 * 1000) {
+        showLockScreen('startup');
+      }
+    }, 15000);
+  }
+
+  // ---------- Settings, Folder Link Validation & Sync Status ----------
+  function validateFolderUrlField() {
+    const raw = $('s-drive-folder-url').value.trim();
+    const el = $('folder-url-validation');
+    if (!raw) {
+      el.textContent = '';
+      el.className = 'link-status-badge';
+      return '';
+    }
+    const fid = DriveSync.parseFolderId(raw);
+    if (fid) {
+      el.textContent = `✓ Link cartella valido · ID: ${fid}`;
+      el.className = 'link-status-badge ok';
+      return fid;
+    }
+    el.textContent = '✗ Link non riconosciuto. Copia l\'URL dalla barra di Google Drive (es. .../folders/1AbC...)';
+    el.className = 'link-status-badge err';
+    return '';
+  }
+
+  function switchSyncEngineUI(engine) {
+    const isBridge = engine !== 'oauth';
+    $('sync-engine-tabs').querySelectorAll('.seg-btn').forEach((b) => {
+      b.classList.toggle('active', b.dataset.engine === (isBridge ? 'bridge' : 'oauth'));
+    });
+    $('sync-panel-bridge').classList.toggle('hidden', !isBridge);
+    $('sync-panel-oauth').classList.toggle('hidden', isBridge);
+  }
+
+  function applyThemeAndBrand() {
+    const isDark = state.settings.theme !== 'light';
+    document.documentElement.setAttribute('data-theme', isDark ? 'dark' : 'light');
+    $('theme-toggle-label').textContent = isDark ? 'Chiaro' : 'Scuro';
+
+    const isCompact = state.settings.density === 'compact';
+    document.body.classList.toggle('density-compact', isCompact);
+    $('btn-density-toggle').textContent = isCompact ? 'Comoda' : 'Compatta';
+    $('btn-density-toggle').title = isCompact ? 'Passa a densità Comoda' : 'Passa a densità Compatta (più elementi su schermo)';
+
+    const isCollapsed = !!state.settings.sidebarCollapsed && !state.clientMode;
+    document.body.classList.toggle('sidebar-collapsed', isCollapsed);
+
+    const company = state.settings.companyName || 'PartVault Studio';
+    $('brand-name-display').textContent = company;
+    $('client-brand-display').textContent = company;
+    $('sidebar-operator-label').textContent = state.settings.operatorName || 'Operatore';
+    updateSyncStatusUI();
+  }
+
+  function updateSyncStatusUI() {
+    const hasFolder = !!DriveSync.parseFolderId(state.settings.driveFolderUrl);
+    const ready = DriveSync.isConfigured(state.settings);
+    const pending = !!state.settings.hasPendingSync;
+    const activeSync = state.syncInFlight || state.mediaQueueActive;
+    const autoOn = state.settings.autoSyncEnabled !== false && ready;
+
+    const dot = $('sync-dot');
+    dot.classList.toggle('syncing', activeSync);
+    dot.classList.toggle('connected', !activeSync && ready && !pending);
+    dot.classList.toggle('pending', !activeSync && pending && hasFolder);
+
+    $('sync-auto-badge').classList.toggle('hidden', !autoOn);
+    $('team-config-active-badge').classList.toggle('hidden', !state.teamConfigApplied);
+
+    if (state.syncInFlight) {
+      $('sync-status-text').textContent = 'Sincronizzazione...';
+      $('btn-sync-label').textContent = 'Sync in corso...';
+    } else if (state.mediaQueueActive) {
+      $('sync-status-text').textContent = 'Invio media in coda...';
+      $('btn-sync-label').textContent = 'Sync Google Drive';
+    } else if (ready) {
+      const last = state.settings.lastSyncAt
+        ? 'Sync ' + new Date(state.settings.lastSyncAt).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })
+        : 'Drive pronto';
+      $('sync-status-text').textContent = pending ? `${last} · Invio...` : last;
+      $('btn-sync-label').textContent = autoOn ? 'Sync Ora' : 'Sync Google Drive';
+    } else if (hasFolder) {
+      $('sync-status-text').textContent = state.settings.syncEngine === 'oauth' ? 'Drive: accedi Google' : 'Drive: completa Bridge';
+      $('btn-sync-label').textContent = 'Configura Drive';
+    } else {
+      $('sync-status-text').textContent = 'Archivio Locale';
+      $('btn-sync-label').textContent = 'Sync Google Drive';
+    }
+
+    $('btn-oauth-disconnect').classList.toggle('hidden', !DriveSync.isOAuthConnected());
+    updateSheetsStatusUI();
+  }
+
+  async function loadSettings() {
+    const saved = await Platform.getStorage('settings', null);
+    const hasLocalSaved = !!(saved && typeof saved === 'object' && Object.keys(saved).length > 0);
+    state.settings = Object.assign({}, DEFAULT_SETTINGS, saved || {});
+
+    if (!['dec-seq', 'alnum-rand'].includes(state.settings.idFormat)) {
+      state.settings.idFormat = 'dec-seq';
+    }
+    state.settings.syncMedia = DriveSync.normalizeSyncMediaMode(state.settings.syncMedia);
+    if (!state.settings.driveFolderUrl && state.settings.driveFolderId) {
+      state.settings.driveFolderUrl = state.settings.driveFolderId;
+    }
+
+    if (typeof TEAM_CONFIG !== 'undefined' && TEAM_CONFIG && TEAM_CONFIG.enabled === true) {
+      state.teamConfigApplied = true;
+      const localUnconfigured = !DriveSync.parseFolderId(state.settings.driveFolderUrl);
+      if (localUnconfigured && TEAM_CONFIG.driveFolderUrl) {
+        if (TEAM_CONFIG.companyName) state.settings.companyName = TEAM_CONFIG.companyName;
+        state.settings.driveFolderUrl = TEAM_CONFIG.driveFolderUrl;
+        state.settings.syncEngine = TEAM_CONFIG.syncEngine === 'oauth' ? 'oauth' : 'bridge';
+        if (TEAM_CONFIG.bridgeUrl) state.settings.bridgeUrl = TEAM_CONFIG.bridgeUrl;
+        if (TEAM_CONFIG.bridgeSecret) state.settings.bridgeSecret = TEAM_CONFIG.bridgeSecret;
+        if (TEAM_CONFIG.driveClientId) state.settings.driveClientId = TEAM_CONFIG.driveClientId;
+        state.settings.autoSyncEnabled = TEAM_CONFIG.autoSyncEnabled !== false;
+        if (typeof TEAM_CONFIG.pollIntervalSeconds === 'number') {
+          state.settings.pollIntervalSeconds = TEAM_CONFIG.pollIntervalSeconds;
+        }
+        state.settings.syncMedia = Platform.isExtension ? DriveSync.normalizeSyncMediaMode(TEAM_CONFIG.syncMedia) : 'cover';
+        await Platform.setStorage('settings', state.settings);
+      }
+      if (!hasLocalSaved && !state.settings.pinHash && TEAM_CONFIG.defaultPin && String(TEAM_CONFIG.defaultPin).trim().length >= 4) {
+        state.settings.pinHash = await Platform.sha256(String(TEAM_CONFIG.defaultPin).trim());
+        await Platform.setStorage('settings', state.settings);
+      }
+    }
+
+    if (!state.settings.pinHash) {
+      state.settings.pinHash = await Platform.sha256('1234');
+      await Platform.setStorage('settings', state.settings);
+    }
+    const savedDels = await Platform.getStorage('pendingDriveDeletions', []);
+    state.pendingDriveDeletions = Array.isArray(savedDels) ? savedDels : [];
+    if (state.settings.preferredCatalogView === 'table' || state.settings.preferredCatalogView === 'grid') {
+      state.viewMode = state.settings.preferredCatalogView;
+    }
+    if (state.settings.preferredSortBy) {
+      state.sortBy = state.settings.preferredSortBy;
+    }
+    await DriveSync.loadCachedToken();
+    applyThemeAndBrand();
+  }
+
+  async function queueDriveFileDeletions(items) {
+    if (!Array.isArray(items) || items.length === 0) return;
+    for (const it of items) {
+      if (!it || (!it.driveFileId && !it.name)) continue;
+      state.pendingDriveDeletions.push({
+        driveFileId: it.driveFileId || '',
+        brandFolder: it.brandFolder || '',
+        modelFolder: it.modelFolder || '',
+        projectFolder: it.projectFolder || '',
+        subfolder: it.subfolder || DriveSync.getSubfolderForKind(it.kind),
+        name: it.name || '',
+        partId: it.partId || ''
+      });
+    }
+    await Platform.setStorage('pendingDriveDeletions', state.pendingDriveDeletions);
+  }
+
+  async function saveSettings() {
+    await Platform.setStorage('settings', state.settings);
+    applyThemeAndBrand();
+  }
+
+  function populateSettingsForm() {
+    $('s-autosync-enabled').value = String(state.settings.autoSyncEnabled !== false);
+    $('s-poll-interval').value = String(state.settings.pollIntervalSeconds ?? 60);
+    $('s-drive-folder-url').value = state.settings.driveFolderUrl || '';
+    validateFolderUrlField();
+    $('s-drive-sync-media').value = DriveSync.normalizeSyncMediaMode(state.settings.syncMedia);
+    $('s-bridge-url').value = state.settings.bridgeUrl || '';
+    $('s-bridge-secret').value = state.settings.bridgeSecret || '';
+    $('s-drive-client-id').value = state.settings.driveClientId || '';
+    if ($('s-sheets-autosync')) $('s-sheets-autosync').value = String(state.settings.sheetsAutoSync !== false);
+    updateSheetsStatusUI();
+    $('drive-redirect-uri').textContent = Platform.getRedirectUri();
+    switchSyncEngineUI(state.settings.syncEngine || 'bridge');
+
+    $('s-company').value = state.settings.companyName || '';
+    $('s-operator').value = state.settings.operatorName || '';
+    $('s-id-format').value = state.settings.idFormat || 'dec-seq';
+    $('s-default-rate').value = state.settings.defaultFilamentRate ?? 22;
+    $('s-printer-wear').value = (state.settings.defaultPrinterWear ?? 1.2).toFixed(2);
+    $('s-printer-watts').value = state.settings.defaultPrinterWatts ?? 150;
+    $('s-energy-rate').value = (state.settings.defaultEnergyRate ?? 0.30).toFixed(2);
+    $('s-theme').value = state.settings.theme === 'light' ? 'light' : 'dark';
+    if ($('s-qr-label-format')) $('s-qr-label-format').value = state.settings.qrLabelFormat || '50x30';
+    $('s-compress-photos').value = String(state.settings.compressPhotos !== false);
+    $('s-hide-wip-client').value = String(state.settings.hideWipInClientMode !== false);
+
+    $('s-lock-startup').value = String(state.settings.lockOnStartup !== false);
+    $('s-autolock').value = String(state.settings.autoLockMinutes || 0);
+    $('s-new-pin').value = '';
+    $('s-new-pin-confirm').value = '';
+
+    renderPrintersSettingsList();
+    $('drive-progress').textContent = state.settings.lastSyncAt
+      ? 'Ultimo sync: ' + new Date(state.settings.lastSyncAt).toLocaleString('it-IT')
+      : '';
+    updateSyncStatusUI();
+  }
+
+  // ---------- Data Reload ----------
+  async function ensureFilesMetaLoaded(force = false) {
+    if (!force && !state.filesMetaDirty) return state.allFiles;
+    state.allFiles = await PartDB.getAllFilesMeta();
+    state.filesMetaDirty = false;
+    return state.allFiles;
+  }
+
+  async function reloadData({ skipPartsQuery = false } = {}) {
+    if (!skipPartsQuery) {
+      state.parts = await PartDB.getAllParts(false);
+    }
+    state.filesMetaDirty = true;
+    const validIds = new Set(state.parts.map((p) => p.id));
+    for (const qid of Array.from(state.selectedQuoteIds)) {
+      if (!validIds.has(qid)) state.selectedQuoteIds.delete(qid);
+    }
+    updateQuoteDockUI();
+    refreshBrandAndModelControls();
+    updateNavCounts();
+    renderStats();
+    refreshFilamentPickerOptions();
+    refreshPrinterPickerOptions();
+    renderMaintenanceBanner();
+    if (state.activeView === 'catalog') await renderCatalog();
+    else if (state.activeView === 'queue') renderQueueView();
+    else if (state.activeView === 'filaments') renderFilamentsView();
+    else if (state.activeView === 'assets') await renderAssetsView();
+  }
+
+  // ---------- Quick Stock Stepper (+/- directly on Catalog Card!) ----------
+  async function adjustPartStock(partId, delta) {
+    const idx = state.parts.findIndex((p) => p.id === partId);
+    const part = idx >= 0 ? state.parts[idx] : await PartDB.getPart(partId);
+    if (!part) return;
+    const cur = parseInt(part.stock || 0, 10) || 0;
+    const next = Math.max(0, cur + delta);
+    if (next === cur) return;
+    part.stock = next;
+    part.updatedAt = new Date().toISOString();
+    part.updatedBy = state.settings.operatorName || 'Operatore';
+    if (idx >= 0) state.parts[idx] = part;
+
+    renderStats();
+    const cardEl = $('catalog-grid').querySelector(`article.part-card[data-part-id="${CSS.escape(partId)}"]`);
+    if (cardEl && state.viewMode === 'grid' && state.statusFilter !== 'low-stock' && state.statusFilter !== 'alerts' && state.sortBy !== 'stock-asc') {
+      const qtyEl = cardEl.querySelector('.stock-qty-val');
+      if (qtyEl) qtyEl.textContent = String(next);
+      const sRow = cardEl.querySelector('.card-stock-row');
+      if (sRow) {
+        const low = isPartLowStock(part);
+        sRow.classList.toggle('is-low', low);
+        const lbl = sRow.querySelector('span');
+        if (lbl) {
+          lbl.style.color = low ? 'var(--danger)' : 'var(--text-muted)';
+          const loc = part.stockLocation ? ` · ${part.stockLocation}` : '';
+          lbl.textContent = (low ? 'Sotto scorta' : 'Giacenza') + loc;
+        }
+      }
+    } else if (state.activeView === 'catalog') {
+      renderCatalog();
+    }
+
+    await PartDB.savePart(part);
+    await markPendingSync();
+  }
+
+  // ---------- 3D Interactive Studio Viewer + Live Background + Snapshot Render ----------
+  function applyViewer3DBackground(mode, persist = false) {
+    const valid = ['studio-dark', 'studio-light', 'transparent'].includes(mode) ? mode : 'studio-dark';
+    const stage = $('viewer3d-stage');
+    if (stage) stage.dataset.bg = valid;
+    const sel = $('v3d-shot-bg');
+    if (sel && sel.value !== valid) sel.value = valid;
+    Viewer3D.setBackgroundMode(valid);
+    if (persist) {
+      state.settings.viewer3dBg = valid;
+      Platform.setStorage('settings', state.settings);
+    }
+  }
+
+  function setViewer3DActivePresetButton(preset) {
+    const wrap = $('v3d-view-presets');
+    if (!wrap) return;
+    wrap.querySelectorAll('button[data-v3d-view]').forEach((b) => {
+      b.classList.toggle('active', b.dataset.v3dView === preset);
+    });
+  }
+
+  async function open3DViewerForBlob(blob, filename, partId = null) {
+    state.viewer3dPartId = partId || null;
+    state.viewer3dFilename = filename || 'modello_3d';
+    $('v3d-filename').textContent = filename || 'Modello 3D';
+    $('v3d-dims-badge').textContent = 'Analisi geometria 3D...';
+    $('v3d-tris-badge').classList.add('hidden');
+    $('btn-v3d-rotate').textContent = 'Pausa';
+    $('btn-v3d-wire').textContent = 'Wireframe';
+    $('btn-v3d-wire').classList.remove('active');
+    $('btn-v3d-grid').classList.add('active');
+    setViewer3DActivePresetButton('iso');
+
+    const editorIsOpen = !$('editor-modal').classList.contains('hidden');
+    $('btn-v3d-apply-dims').classList.toggle('hidden', !editorIsOpen || state.clientMode);
+    $('btn-v3d-snapshot').classList.toggle('hidden', state.clientMode || (!editorIsOpen && !partId));
+
+    applyViewer3DBackground(state.settings.viewer3dBg || 'studio-dark', false);
+    Viewer3D.setGridVisible(true);
+    Viewer3D.setOnAutoRotateChange((running) => {
+      $('btn-v3d-rotate').textContent = running ? 'Pausa' : 'Riprendi';
+    });
+
+    openModal('viewer3d-modal');
+
+    try {
+      const info = await Viewer3D.loadBlob($('viewer3d-canvas'), blob, filename);
+      $('v3d-dims-badge').textContent = `Ingombro: ${info.dimensionsText}`;
+      $('v3d-tris-badge').textContent = info.mode === 'gcode'
+        ? `G-code 3D · ${(info.segments || 0).toLocaleString('it-IT')} tratti`
+        : `${(info.triangles || 0).toLocaleString('it-IT')} triangoli`;
+      $('v3d-tris-badge').classList.remove('hidden');
+    } catch (err) {
+      $('v3d-dims-badge').textContent = 'Errore lettura 3D: ' + err.message;
+      showToast(err.message, 'error');
+    }
+  }
+
+  async function open3DViewerForFileId(fileId, fallbackName = '', partId = null) {
+    const rec = await PartDB.getFile(fileId);
+    if (!rec || !rec.blob) {
+      showToast('File 3D non ancora scaricato in locale. Esegui Sync Drive.', 'error');
+      return;
+    }
+    await open3DViewerForBlob(rec.blob, rec.name || fallbackName, partId || rec.partId || null);
+  }
+
+  async function download3DViewerSnapshotPng() {
+    const bgMode = ($('v3d-shot-bg') && $('v3d-shot-bg').value) || 'studio-dark';
+    try {
+      const pngBlob = await Viewer3D.captureSnapshot({ background: bgMode, includeGrid: false });
+      const base = (state.viewer3dFilename || 'render_3d').replace(/\.[^.]+$/, '');
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(pngBlob);
+      a.download = `${base}_render_${bgMode}.png`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 2500);
+      showToast('Immagine PNG render scaricata.', 'success');
+    } catch (err) {
+      showToast('Errore export PNG 3D: ' + err.message, 'error');
+    }
+  }
+
+  async function capture3DViewerSnapshotAsCover() {
+    const bgMode = ($('v3d-shot-bg') && $('v3d-shot-bg').value) || 'studio-dark';
+    const editorIsOpen = !$('editor-modal').classList.contains('hidden');
+    try {
+      const pngBlob = await Viewer3D.captureSnapshot({ background: bgMode, includeGrid: false });
+      const now = new Date().toISOString();
+
+      if (editorIsOpen) {
+        const partId = $('f-id').value.trim();
+        const partName = $('f-name').value.trim();
+        const id = randomFileId('ph');
+        const url = URL.createObjectURL(pngBlob);
+        state.editorPhotos.forEach((p) => { p.isCover = false; });
+        state.editorPhotos.unshift({
+          id,
+          name: buildStandardFilename(partId, partName, 'photo', 1, 'render_3d.png', 'image/png'),
+          origName: 'render_3d.png',
+          mime: 'image/png',
+          size: pngBlob.size,
+          blob: pngBlob,
+          url,
+          isCover: true,
+          isNew: true,
+          driveFileId: null,
+          createdAt: now
+        });
+        setEditorDirty(true);
+        recomputeEditorFilenames();
+        renderEditorPhotos();
+        switchMediaDockTab('photo');
+        close3DViewer();
+        showToast('Scatto Render 3D impostato come Foto Copertina (salva la scheda per inviarlo su Drive).', 'success');
+        return;
+      }
+
+      const targetPartId = state.viewer3dPartId;
+      if (!targetPartId) {
+        showToast('Nessuna scheda associata a questo modello 3D.', 'error');
+        return;
+      }
+      const part = await PartDB.getPart(targetPartId);
+      if (!part) {
+        showToast('Scheda articolo non trovata.', 'error');
+        return;
+      }
+
+      const pSegs = DriveSync.getProjectPathSegments(part);
+      const prevPhotos = Array.isArray(part.photos) ? part.photos : [];
+      const existingNames = new Set(prevPhotos.map((ph) => String(ph.name || '').toLowerCase()));
+      let idxCand = prevPhotos.length + 1;
+      let photoName = buildStandardFilename(part.id, part.name, 'photo', idxCand, 'render_3d.png', 'image/png');
+      while (existingNames.has(photoName.toLowerCase())) {
+        idxCand++;
+        photoName = buildStandardFilename(part.id, part.name, 'photo', idxCand, 'render_3d.png', 'image/png');
+      }
+      const fileId = randomFileId('ph');
+
+      await PartDB.saveFile({
+        id: fileId,
+        partId: part.id,
+        kind: 'photo',
+        name: photoName,
+        mime: 'image/png',
+        size: pngBlob.size,
+        blob: pngBlob,
+        driveFileId: null,
+        driveBrandFolder: pSegs.brandFolder,
+        driveModelFolder: pSegs.modelFolder,
+        driveProjectFolder: pSegs.projectFolder,
+        createdAt: now
+      });
+      state.photoUrlCache.set(fileId, URL.createObjectURL(pngBlob));
+
+      for (const ph of prevPhotos) ph.isCover = false;
+      prevPhotos.unshift({
+        id: fileId,
+        name: photoName,
+        mime: 'image/png',
+        size: pngBlob.size,
+        isCover: true,
+        driveFileId: null,
+        driveBrandFolder: pSegs.brandFolder,
+        driveModelFolder: pSegs.modelFolder,
+        driveProjectFolder: pSegs.projectFolder,
+        createdAt: now
+      });
+      part.photos = prevPhotos;
+      part.updatedAt = now;
+      part.updatedBy = state.settings.operatorName || 'Operatore';
+      await PartDB.savePart(part);
+
+      close3DViewer();
+      await markPendingSync();
+      await reloadData();
+      if (!$('bundle-modal').classList.contains('hidden') && state.currentBundlePartId === part.id) {
+        await openBundleModal(part.id, 'photo');
+      }
+      showToast(`Render 3D salvato in ${pSegs.displayPath} come copertina di ${part.id}.`, 'success');
+    } catch (err) {
+      showToast('Errore scatto render 3D: ' + err.message, 'error');
+    }
+  }
+
+  function close3DViewer() {
+    Viewer3D.stop();
+    state.viewer3dPartId = null;
+    closeModal('viewer3d-modal');
+  }
+
+  // ---------- Thermal (50x30 / 62x29 / 57x32mm) & A4 QR Label Printing Engine (v4.3) ----------
+  const THERMAL_FORMATS = {
+    '50x30': { w: 50, h: 30, name: 'Termica 50 × 30 mm', cls: 'thermal-50x30', prevCls: 'fmt-50x30', qrPx: 92 },
+    '62x29': { w: 62, h: 29, name: 'Termica 62 × 29 mm (Brother QL)', cls: 'thermal-62x29', prevCls: 'fmt-62x29', qrPx: 92 },
+    '57x32': { w: 57, h: 32, name: 'Termica 57 × 32 mm (Dymo)', cls: 'thermal-57x32', prevCls: 'fmt-57x32', qrPx: 96 },
+    'a4':    { w: 210, h: 297, name: 'Foglio A4 (Griglia)', cls: '', prevCls: 'fmt-a4', qrPx: 88 }
+  };
+
+  function cleanupDynamicPrintPageStyle() {
+    const old = document.getElementById('pv-dynamic-page-style');
+    if (old) old.remove();
+    const sheet = $('print-sheet');
+    if (sheet) sheet.className = '';
+  }
+
+  function mapPartToLabelItem(p, company) {
+    const metaBits = [
+      p.model ? `${p.brand} — ${p.model}` : p.brand,
+      [getPartMaterial(p), p.dimensions].filter(Boolean).join(' · '),
+      p.stockLocation ? `Pos: ${p.stockLocation}` : ''
+    ].filter(Boolean);
+    return {
+      qrValue: p.id,
+      topLine: `${company} · ${p.revision || 'Rev. A'}`,
+      codeLine: p.id,
+      nameLine: p.name,
+      metaLine: metaBits.join(' | ')
+    };
+  }
+
+  function mapFilamentToLabelItem(f, company) {
+    const gradeTag = f.reliabilityGrade ? ` · Target ${f.reliabilityGrade}` : '';
+    const sp = getFilamentSpoolMetrics(f);
+    const metaBits = [
+      f.location ? `Pos: ${f.location}` : '',
+      sp.tare !== null ? `Tara ${sp.tare}g` : '',
+      f.pricePerKg !== '' && f.pricePerKg !== null && !isNaN(Number(f.pricePerKg)) ? `${formatMoney(f.pricePerKg)}/kg` : ''
+    ].filter(Boolean);
+    return {
+      qrValue: f.code,
+      topLine: `${company} · ${normalizeFilamentAvailability(f.availability).toUpperCase()}${gradeTag}`,
+      codeLine: f.code,
+      nameLine: [f.model, f.type, f.colorName].filter(Boolean).join(' · '),
+      metaLine: metaBits.join(' | ')
+    };
+  }
+
+  function updateLabelPrintModalPreview() {
+    const req = state.pendingLabelPrint;
+    if (!req || !req.items || req.items.length === 0) return;
+    const fmtKey = req.format || '50x30';
+    const spec = THERMAL_FORMATS[fmtKey] || THERMAL_FORMATS['50x30'];
+    const sample = req.items[0];
+
+    $('lp-format-grid').querySelectorAll('button[data-fmt]').forEach((b) => {
+      b.classList.toggle('active', b.dataset.fmt === fmtKey);
+    });
+
+    const card = $('lp-preview-card');
+    card.className = 'label-preview-card ' + spec.prevCls;
+    const qrWrap = $('lp-preview-qr');
+    qrWrap.innerHTML = '';
+    qrWrap.appendChild(QRCodeGen.createSvgElement(sample.qrValue, spec.qrPx));
+
+    $('lp-preview-top').textContent = sample.topLine;
+    $('lp-preview-code').textContent = sample.codeLine;
+    $('lp-preview-name').textContent = sample.nameLine;
+    $('lp-preview-meta').textContent = sample.metaLine;
+
+    $('lp-hint').textContent = fmtKey === 'a4'
+      ? 'Formato A4 standard: griglia a 2 colonne con tratteggio di ritaglio.'
+      : `Formato ${spec.name}: seleziona la stampante termica, imposta Carta ${spec.w}×${spec.h} mm, Margini: Nessuno, Scala: 100%.`;
+  }
+
+  function openLabelPrintModal(kind, items) {
+    if (!items || items.length === 0) {
+      showToast(kind === 'filament' ? 'Nessun filamento da stampare.' : 'Nessuna scheda selezionata per le etichette QR.', 'info');
+      return;
+    }
+    const defFmt = THERMAL_FORMATS[state.settings.qrLabelFormat] ? state.settings.qrLabelFormat : '50x30';
+    state.pendingLabelPrint = { kind, items, format: defFmt };
+    $('lp-count-chip').textContent = items.length === 1 ? '1 etichetta' : `${items.length} etichette`;
+    $('lp-save-default').checked = true;
+    updateLabelPrintModalPreview();
+    openModal('label-print-modal');
+  }
+
+  async function executePendingLabelPrint() {
+    const req = state.pendingLabelPrint;
+    if (!req || !req.items || req.items.length === 0) return;
+    const fmtKey = req.format || '50x30';
+    const spec = THERMAL_FORMATS[fmtKey] || THERMAL_FORMATS['50x30'];
+
+    if ($('lp-save-default').checked && state.settings.qrLabelFormat !== fmtKey) {
+      state.settings.qrLabelFormat = fmtKey;
+      if ($('s-qr-label-format')) $('s-qr-label-format').value = fmtKey;
+      await saveSettings();
+    }
+
+    cleanupDynamicPrintPageStyle();
+    const sheet = $('print-sheet');
+    sheet.innerHTML = '';
+    const company = state.settings.companyName || 'PartVault Studio';
+    const today = new Date().toLocaleDateString('it-IT');
+
+    if (fmtKey === 'a4') {
+      const header = document.createElement('div');
+      header.className = 'print-header';
+      const titleLbl = req.kind === 'filament' ? 'Etichette Libreria Filamenti QR' : 'Etichette Magazzino QR';
+      header.innerHTML = `<div class="print-company"></div><div class="print-meta">${titleLbl} · ${today}<br>${req.items.length} etichette</div>`;
+      header.querySelector('.print-company').textContent = company;
+      sheet.appendChild(header);
+
+      const grid = document.createElement('div');
+      grid.className = 'qr-labels-grid';
+      for (const it of req.items) {
+        const card = document.createElement('div');
+        card.className = 'qr-label-card';
+        const qrBox = document.createElement('div');
+        qrBox.className = 'qr-label-svg';
+        qrBox.appendChild(QRCodeGen.createSvgElement(it.qrValue, 90));
+        const info = document.createElement('div');
+        info.className = 'qr-label-info';
+        const comp = document.createElement('div');
+        comp.className = 'qr-label-company';
+        comp.textContent = it.topLine;
+        const code = document.createElement('div');
+        code.className = 'qr-label-code';
+        code.textContent = it.codeLine;
+        const name = document.createElement('div');
+        name.className = 'qr-label-name';
+        name.textContent = it.nameLine;
+        const meta = document.createElement('div');
+        meta.className = 'qr-label-meta';
+        meta.textContent = it.metaLine;
+        info.append(comp, code, name, meta);
+        card.append(qrBox, info);
+        grid.appendChild(card);
+      }
+      sheet.appendChild(grid);
+    } else {
+      const dynStyle = document.createElement('style');
+      dynStyle.id = 'pv-dynamic-page-style';
+      dynStyle.textContent = `@media print { @page { size: ${spec.w}mm ${spec.h}mm; margin: 0; } }`;
+      document.head.appendChild(dynStyle);
+      sheet.className = `thermal-mode ${spec.cls}`;
+
+      for (const it of req.items) {
+        const page = document.createElement('div');
+        page.className = 'thermal-label-page';
+        const qrBox = document.createElement('div');
+        qrBox.className = 'thermal-qr';
+        qrBox.appendChild(QRCodeGen.createSvgElement(it.qrValue, 120));
+        const info = document.createElement('div');
+        info.className = 'thermal-info';
+        const top = document.createElement('div');
+        top.className = 'thermal-top';
+        top.textContent = it.topLine;
+        const code = document.createElement('div');
+        code.className = 'thermal-code';
+        code.textContent = it.codeLine;
+        const name = document.createElement('div');
+        name.className = 'thermal-name';
+        name.textContent = it.nameLine;
+        const meta = document.createElement('div');
+        meta.className = 'thermal-meta';
+        meta.textContent = it.metaLine;
+        info.append(top, code, name, meta);
+        page.append(qrBox, info);
+        sheet.appendChild(page);
+      }
+    }
+
+    closeModal('label-print-modal');
+    const onAfterPrint = () => {
+      cleanupDynamicPrintPageStyle();
+      window.removeEventListener('afterprint', onAfterPrint);
+    };
+    window.addEventListener('afterprint', onAfterPrint);
+    setTimeout(() => window.print(), 130);
+  }
+
+  function printWarehouseQrLabels(partList) {
+    if (!partList || partList.length === 0) {
+      showToast('Nessuna scheda selezionata per le etichette QR.', 'info');
+      return;
+    }
+    const company = state.settings.companyName || 'PartVault Studio';
+    openLabelPrintModal('part', partList.map((p) => mapPartToLabelItem(p, company)));
+  }
+
+  // ---------- Client Quote Builder (Quantity + Discount % — STRICTLY NO IVA) ----------
+  function updateQuoteDockUI() {
+    const cnt = state.selectedQuoteIds.size;
+    $('quote-dock').classList.toggle('hidden', cnt === 0);
+    document.body.classList.toggle('selecting-quote', cnt > 0);
+    $('quote-dock-label').textContent = cnt === 1 ? '1 selezionato' : `${cnt} selezionati`;
+  }
+
+  function toggleQuoteSelect(partId) {
+    const selected = !state.selectedQuoteIds.has(partId);
+    if (selected) state.selectedQuoteIds.add(partId);
+    else state.selectedQuoteIds.delete(partId);
+    updateQuoteDockUI();
+
+    const cardEl = $('catalog-grid').querySelector(`article.part-card[data-part-id="${CSS.escape(partId)}"]`);
+    if (cardEl) {
+      cardEl.classList.toggle('selected-quote', selected);
+      const chk = cardEl.querySelector('.quote-check');
+      if (chk) chk.textContent = selected ? '✓' : '';
+      const visible = getFilteredParts();
+      const allSel = visible.length > 0 && visible.every((p) => state.selectedQuoteIds.has(p.id));
+      $('btn-select-all-visible').textContent = allSel ? 'Deseleziona visibili' : 'Seleziona tutti';
+    } else {
+      renderCatalog();
+    }
+  }
+
+  function openQuoteBuilderModal() {
+    const selectedParts = state.parts.filter((p) => state.selectedQuoteIds.has(p.id));
+    if (selectedParts.length === 0) return;
+
+    state.quoteDraftItems = selectedParts.map((p) => ({
+      partId: p.id,
+      qty: 1,
+      unitPrice: p.price !== '' && p.price !== null && !isNaN(Number(p.price)) ? Number(p.price) : ''
+    }));
+
+    renderQuoteBuilderRows();
+    openModal('quote-modal');
+  }
+
+  function computeQuoteTotals() {
+    let subtotal = 0;
+    let hasMissingPrice = false;
+    for (const item of state.quoteDraftItems) {
+      const qty = Math.max(1, parseInt(item.qty, 10) || 1);
+      if (item.unitPrice === '' || isNaN(Number(item.unitPrice))) {
+        hasMissingPrice = true;
+      } else {
+        subtotal += qty * Number(item.unitPrice);
+      }
+    }
+    const discPct = Math.max(0, Math.min(100, parseFloat($('q-discount').value) || 0));
+    const discountAmount = subtotal * (discPct / 100);
+    const finalTotal = Math.max(0, subtotal - discountAmount);
+    return { subtotal, discPct, discountAmount, finalTotal, hasMissingPrice };
+  }
+
+  function updateQuoteBuilderSummaryUI() {
+    const { subtotal, discPct, discountAmount, finalTotal, hasMissingPrice } = computeQuoteTotals();
+    $('qm-count-chip').textContent = `${state.quoteDraftItems.length} articoli`;
+    const partsTxt = [`Subtotale: ${formatMoney(subtotal)}`];
+    if (discPct > 0) partsTxt.push(`Sconto ${discPct}%: -${formatMoney(discountAmount)}`);
+    if (hasMissingPrice) partsTxt.push('(alcuni articoli su richiesta)');
+    $('q-subtotal-breakdown').textContent = partsTxt.join(' · ');
+    $('q-final-total').textContent = formatMoney(finalTotal);
+  }
+
+  function renderQuoteBuilderRows() {
+    const tbody = $('quote-builder-tbody');
+    tbody.innerHTML = '';
+
+    state.quoteDraftItems.forEach((item, idx) => {
+      const p = state.parts.find((x) => x.id === item.partId);
+      if (!p) return;
+
+      const tr = document.createElement('tr');
+
+      const tdCode = document.createElement('td');
+      const sp = document.createElement('span');
+      sp.className = 'id-chip';
+      sp.textContent = p.id;
+      tdCode.appendChild(sp);
+
+      const tdName = document.createElement('td');
+      const nm = document.createElement('div');
+      nm.style.fontWeight = '700';
+      nm.textContent = p.name;
+      const sub = document.createElement('div');
+      sub.style.fontSize = '11px';
+      sub.style.color = 'var(--text-muted)';
+      sub.textContent = [p.model ? `${p.brand} · ${p.model}` : p.brand, getPartMaterial(p)].filter(Boolean).join(' · ');
+      tdName.append(nm, sub);
+
+      const tdQty = document.createElement('td');
+      tdQty.style.textAlign = 'center';
+      const inpQty = document.createElement('input');
+      inpQty.type = 'number';
+      inpQty.min = '1';
+      inpQty.step = '1';
+      inpQty.value = String(item.qty);
+      inpQty.className = 'form-control quote-qty-input';
+      inpQty.addEventListener('input', () => {
+        item.qty = Math.max(1, parseInt(inpQty.value, 10) || 1);
+        tdSub.textContent = item.unitPrice !== '' && !isNaN(Number(item.unitPrice))
+          ? formatMoney(item.qty * Number(item.unitPrice))
+          : 'Su richiesta';
+        updateQuoteBuilderSummaryUI();
+      });
+      tdQty.appendChild(inpQty);
+
+      const tdUnit = document.createElement('td');
+      tdUnit.style.textAlign = 'right';
+      const inpPrice = document.createElement('input');
+      inpPrice.type = 'number';
+      inpPrice.min = '0';
+      inpPrice.step = '0.01';
+      inpPrice.placeholder = 'Su rich.';
+      inpPrice.value = item.unitPrice !== '' ? String(item.unitPrice) : '';
+      inpPrice.className = 'form-control';
+      inpPrice.style.width = '92px';
+      inpPrice.style.textAlign = 'right';
+      inpPrice.style.marginLeft = 'auto';
+      inpPrice.addEventListener('input', () => {
+        item.unitPrice = inpPrice.value !== '' ? parseFloat(inpPrice.value) : '';
+        tdSub.textContent = item.unitPrice !== '' && !isNaN(Number(item.unitPrice))
+          ? formatMoney(item.qty * Number(item.unitPrice))
+          : 'Su richiesta';
+        updateQuoteBuilderSummaryUI();
+      });
+      tdUnit.appendChild(inpPrice);
+
+      const tdSub = document.createElement('td');
+      tdSub.style.textAlign = 'right';
+      tdSub.style.fontWeight = '800';
+      tdSub.textContent = item.unitPrice !== '' && !isNaN(Number(item.unitPrice))
+        ? formatMoney(item.qty * Number(item.unitPrice))
+        : 'Su richiesta';
+
+      const tdRem = document.createElement('td');
+      const bRem = document.createElement('button');
+      bRem.type = 'button';
+      bRem.className = 'btn btn-xs btn-danger';
+      bRem.textContent = '×';
+      bRem.addEventListener('click', () => {
+        state.quoteDraftItems.splice(idx, 1);
+        state.selectedQuoteIds.delete(p.id);
+        updateQuoteDockUI();
+        renderCatalog();
+        if (state.quoteDraftItems.length === 0) closeModal('quote-modal');
+        else renderQuoteBuilderRows();
+      });
+      tdRem.appendChild(bRem);
+
+      tr.append(tdCode, tdName, tdQty, tdUnit, tdSub, tdRem);
+      tbody.appendChild(tr);
+    });
+
+    updateQuoteBuilderSummaryUI();
+  }
+
+  async function copyQuoteBuilderWhatsApp() {
+    if (state.quoteDraftItems.length === 0) return;
+    const company = state.settings.companyName || 'PartVault Studio';
+    const clientName = $('q-client-name').value.trim();
+    const delivery = $('q-delivery').value.trim();
+    const notes = $('q-notes').value.trim();
+    const { subtotal, discPct, discountAmount, finalTotal, hasMissingPrice } = computeQuoteTotals();
+
+    const lines = [`*Preventivo Ricambi — ${company}*`];
+    if (clientName) lines.push(`Cliente: ${clientName}`);
+    lines.push('');
+
+    state.quoteDraftItems.forEach((item, idx) => {
+      const p = state.parts.find((x) => x.id === item.partId);
+      if (!p) return;
+      const bm = p.model ? `${p.brand} ${p.model}` : p.brand;
+      const mat = getPartMaterial(p);
+      const qty = Math.max(1, parseInt(item.qty, 10) || 1);
+      const lineSub = item.unitPrice !== '' && !isNaN(Number(item.unitPrice))
+        ? `${qty} × ${formatMoney(item.unitPrice)} = *${formatMoney(qty * Number(item.unitPrice))}*`
+        : `${qty} pz — Su richiesta`;
+      lines.push(`${idx + 1}. *${p.name}* (${p.id})`);
+      const meta = [bm, mat, p.dimensions].filter(Boolean).join(' · ');
+      if (meta) lines.push(`   ${meta}`);
+      lines.push(`   ${lineSub}`);
+    });
+
+    lines.push('');
+    if (discPct > 0) {
+      lines.push(`Subtotale: ${formatMoney(subtotal)}`);
+      lines.push(`Sconto (${discPct}%): -${formatMoney(discountAmount)}`);
+    }
+    lines.push(`*Totale Preventivo: ${formatMoney(finalTotal)}*${hasMissingPrice ? ' (esclusi articoli su richiesta)' : ''}`);
+    if (delivery) lines.push(`Tempi / Validità: ${delivery}`);
+    if (notes) lines.push('', notes);
+
+    try {
+      await navigator.clipboard.writeText(lines.join('\n'));
+      showToast('Preventivo WhatsApp copiato negli appunti!', 'success');
+    } catch {
+      showToast('Impossibile copiare negli appunti.', 'error');
+    }
+  }
+
+  async function printQuoteBuilderPdf() {
+    if (state.quoteDraftItems.length === 0) return;
+
+    const sheet = $('print-sheet');
+    sheet.innerHTML = '';
+    const company = state.settings.companyName || 'PartVault Studio';
+    const clientName = $('q-client-name').value.trim();
+    const delivery = $('q-delivery').value.trim();
+    const notes = $('q-notes').value.trim();
+    const today = new Date().toLocaleDateString('it-IT');
+    const { subtotal, discPct, discountAmount, finalTotal } = computeQuoteTotals();
+
+    const header = document.createElement('div');
+    header.className = 'print-header';
+    header.innerHTML = `<div class="print-company"></div><div class="print-meta">Preventivo Cliente · ${today}${clientName ? '<br>Spett.le <strong></strong>' : ''}</div>`;
+    header.querySelector('.print-company').textContent = company;
+    if (clientName) header.querySelector('.print-meta strong').textContent = clientName;
+    sheet.appendChild(header);
+
+    const tbl = document.createElement('table');
+    tbl.className = 'print-specs';
+    tbl.innerHTML = '<thead><tr><th>Foto</th><th>Codice</th><th>Articolo &amp; Specifiche</th><th style="text-align:center;">Qty</th><th style="text-align:right;">Unitario</th><th style="text-align:right;">Totale</th></tr></thead><tbody></tbody>';
+    const tbody = tbl.querySelector('tbody');
+
+    for (const item of state.quoteDraftItems) {
+      const p = state.parts.find((x) => x.id === item.partId);
+      if (!p) continue;
+      const qty = Math.max(1, parseInt(item.qty, 10) || 1);
+
+      const tr = document.createElement('tr');
+      const tdImg = document.createElement('td');
+      const cover = getCoverPhotoRef(p);
+      if (cover) {
+        const url = await getPhotoUrl(cover.id);
+        if (url) {
+          const im = document.createElement('img');
+          im.src = url;
+          im.className = 'print-quote-thumb';
+          tdImg.appendChild(im);
+        }
+      } else {
+        tdImg.textContent = '—';
+      }
+
+      const tdId = document.createElement('td');
+      tdId.style.fontFamily = 'monospace';
+      tdId.style.fontWeight = '700';
+      tdId.textContent = p.id;
+
+      const tdName = document.createElement('td');
+      const strong = document.createElement('div');
+      strong.style.fontWeight = '700';
+      strong.textContent = p.name;
+      const sub = document.createElement('div');
+      sub.style.fontSize = '11.5px';
+      sub.style.color = '#475569';
+      sub.textContent = [p.model ? `${p.brand} — ${p.model}` : p.brand, getPartMaterial(p), p.dimensions].filter(Boolean).join(' · ');
+      tdName.append(strong, sub);
+
+      const tdQty = document.createElement('td');
+      tdQty.style.textAlign = 'center';
+      tdQty.style.fontWeight = '700';
+      tdQty.textContent = String(qty);
+
+      const hasPr = item.unitPrice !== '' && !isNaN(Number(item.unitPrice));
+      const tdUnit = document.createElement('td');
+      tdUnit.style.textAlign = 'right';
+      tdUnit.textContent = hasPr ? formatMoney(item.unitPrice) : 'Su richiesta';
+
+      const tdSub = document.createElement('td');
+      tdSub.style.textAlign = 'right';
+      tdSub.style.fontWeight = '800';
+      tdSub.textContent = hasPr ? formatMoney(qty * Number(item.unitPrice)) : 'Su richiesta';
+
+      tr.append(tdImg, tdId, tdName, tdQty, tdUnit, tdSub);
+      tbody.appendChild(tr);
+    }
+    sheet.appendChild(tbl);
+
+    const totBox = document.createElement('div');
+    totBox.className = 'print-price-card';
+    let subLine = discPct > 0 ? `Subtotale ${formatMoney(subtotal)} · Sconto ${discPct}% (-${formatMoney(discountAmount)})` : 'Totale Complessivo Preventivo';
+    totBox.innerHTML = `<div class="lbl">${subLine}</div><div class="val">${formatMoney(finalTotal)}</div>`;
+    sheet.appendChild(totBox);
+
+    if (delivery || notes) {
+      const desc = document.createElement('div');
+      desc.className = 'print-desc';
+      desc.textContent = [delivery ? `Consegna / Validità: ${delivery}` : '', notes].filter(Boolean).join('\n\n');
+      sheet.appendChild(desc);
+    }
+
+    const foot = document.createElement('div');
+    foot.className = 'print-footer';
+    foot.innerHTML = `<span></span><span>Preventivo cliente — ${today}</span>`;
+    foot.firstChild.textContent = company;
+    sheet.appendChild(foot);
+
+    setTimeout(() => window.print(), 140);
+  }
+
+  // ---------- VIEW 1: Catalogo Pezzi ----------
+  function renderStats() {
+    const total = state.parts.length;
+    const def = state.parts.filter((p) => p.status === 'Definitivo').length;
+    const ada = state.parts.filter((p) => p.status === 'Adattabile').length;
+    const alerts = state.parts.filter((p) => p.status === 'Da sistemare' || isPartLowStock(p)).length;
+
+    $('stat-total').textContent = total;
+    $('stat-definitivo').textContent = def;
+    $('stat-adattabile').textContent = ada;
+    $('stat-alerts').textContent = alerts;
+
+    const margins = state.parts
+      .map((p) => {
+        const totCost = getPartTotalProductionCost(p);
+        if (p.price === '' || p.price === null || isNaN(Number(p.price)) || totCost === null) return null;
+        return Number(p.price) - totCost;
+      })
+      .filter((v) => v !== null);
+
+    if (margins.length > 0) {
+      $('stat-margin').textContent = formatMoney(margins.reduce((a, b) => a + b, 0) / margins.length);
+    } else {
+      $('stat-margin').textContent = '—';
+    }
+  }
+
+  function getFilteredParts() {
+    const q = state.search.trim().toLowerCase();
+    let list = state.parts.filter((p) => {
+      if (state.clientMode && state.settings.hideWipInClientMode !== false && p.status === 'Da sistemare') {
+        return false;
+      }
+      if (state.statusFilter === 'low-stock') {
+        if (!isPartLowStock(p)) return false;
+      } else if (state.statusFilter === 'alerts') {
+        if (p.status !== 'Da sistemare' && !isPartLowStock(p)) return false;
+      } else if (state.statusFilter !== 'all' && p.status !== state.statusFilter) {
+        return false;
+      }
+      if (state.brandFilter && (p.brand || '').trim().toLowerCase() !== state.brandFilter.toLowerCase()) return false;
+      if (state.modelFilter && (p.model || '').trim().toLowerCase() !== state.modelFilter.toLowerCase()) return false;
+      if (q) {
+        const hay = [
+          p.id, p.revision, p.name, p.brand, p.model, getPartMaterial(p), p.dimensions, p.clientNotes,
+          state.clientMode ? '' : p.printTime,
+          state.clientMode ? '' : p.stockLocation,
+          state.clientMode ? '' : p.notes
+        ].filter(Boolean).join(' ').toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    list.sort((a, b) => {
+      switch (state.sortBy) {
+        case 'name-asc': return (a.name || '').localeCompare(b.name || '', 'it');
+        case 'id-asc': return (a.id || '').localeCompare(b.id || '', 'it');
+        case 'price-desc': return (Number(b.price) || 0) - (Number(a.price) || 0);
+        case 'price-asc': return (Number(a.price) || 0) - (Number(b.price) || 0);
+        case 'stock-asc': return (Number(a.stock ?? 99999)) - (Number(b.stock ?? 99999));
+        case 'updated-desc':
+        default:
+          return (Date.parse(b.updatedAt || 0) || 0) - (Date.parse(a.updatedAt || 0) || 0);
+      }
+    });
+    return list;
+  }
+
+  function syncCatalogKpiActiveUI() {
+    const kpiRow = $('catalog-kpi-row');
+    if (!kpiRow) return;
+    kpiRow.querySelectorAll('[data-kpi-filter]').forEach((btn) => {
+      const f = btn.dataset.kpiFilter;
+      const isAct = (f === state.statusFilter) || (f === 'alerts' && (state.statusFilter === 'alerts' || state.statusFilter === 'Da sistemare' || state.statusFilter === 'low-stock'));
+      btn.classList.toggle('kpi-active', isAct);
+      btn.setAttribute('aria-pressed', isAct ? 'true' : 'false');
+    });
+  }
+
+  async function renderCatalog() {
+    updateResetFiltersVisibility();
+    renderActiveFilterChips();
+    syncCatalogKpiActiveUI();
+    const list = getFilteredParts();
+    const totalVisiblePool = state.clientMode && state.settings.hideWipInClientMode !== false
+      ? state.parts.filter((p) => p.status !== 'Da sistemare').length
+      : state.parts.length;
+    $('catalog-results-count').textContent = list.length === totalVisiblePool
+      ? `${list.length} ${list.length === 1 ? 'pezzo' : 'pezzi'}`
+      : `${list.length} / ${totalVisiblePool} pezzi`;
+    const allSel = list.length > 0 && list.every((p) => state.selectedQuoteIds.has(p.id));
+    $('btn-select-all-visible').textContent = allSel ? 'Deseleziona visibili' : 'Seleziona tutti';
+    $('btn-select-all-visible').classList.toggle('hidden', list.length === 0);
+    const gridEl = $('catalog-grid');
+    const tableWrap = $('catalog-table-wrap');
+    const tbody = $('catalog-table-body');
+    const emptyEl = $('empty-state');
+
+    if (list.length === 0) {
+      gridEl.innerHTML = '';
+      tbody.innerHTML = '';
+      gridEl.classList.add('hidden');
+      tableWrap.classList.add('hidden');
+      emptyEl.classList.remove('hidden');
+      const isFilteredEmpty = state.parts.length > 0;
+      $('btn-empty-reset-filters').classList.toggle('hidden', !isFilteredEmpty);
+      $('btn-empty-new').classList.toggle('hidden', isFilteredEmpty);
+      $('btn-load-demo').classList.toggle('hidden', isFilteredEmpty);
+      $('empty-state-msg').textContent =
+        !isFilteredEmpty
+          ? 'Crea la prima scheda pezzo: trascina un file .3mf per autocompilare peso, tempo di stampa, materiale e anteprima, oppure carica l\'esempio Panatta.'
+          : 'Nessuna scheda corrisponde ai filtri o alla ricerca corrente.';
+      return;
+    }
+
+    emptyEl.classList.add('hidden');
+
+    if (state.viewMode === 'grid') {
+      gridEl.classList.remove('hidden');
+      tableWrap.classList.add('hidden');
+      const frag = document.createDocumentFragment();
+
+      for (const part of list) {
+        const isSel = state.selectedQuoteIds.has(part.id);
+        const mat = getPartMaterial(part);
+        const ptStr = part.printTime || formatPrintTime(part.printTimeMinutes);
+        const totCost = getPartTotalProductionCost(part);
+        const ref3D = getFirst3DFileRef(part);
+
+        const card = document.createElement('article');
+        card.className = 'part-card' + (isSel ? ' selected-quote' : '');
+        card.dataset.partId = part.id;
+
+        const media = document.createElement('div');
+        media.className = 'card-media';
+
+        const coverRef = getCoverPhotoRef(part);
+        if (coverRef) {
+          const img = document.createElement('img');
+          img.alt = part.name;
+          img.loading = 'lazy';
+          img.decoding = 'async';
+          media.appendChild(img);
+          getPhotoUrl(coverRef.id).then((url) => { if (url) img.src = url; });
+        } else {
+          media.classList.add('no-photo');
+          const ph = document.createElement('div');
+          ph.className = 'card-placeholder';
+          ph.innerHTML = '<svg class="ico" style="width:30px; height:30px;" viewBox="0 0 24 24"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg><span>Nessuna foto</span>';
+          media.appendChild(ph);
+        }
+
+        const topOverlay = document.createElement('div');
+        topOverlay.className = 'card-overlay-top';
+
+        const leftOv = document.createElement('div');
+        leftOv.className = 'card-overlay-left';
+
+        const chk = document.createElement('button');
+        chk.type = 'button';
+        chk.className = 'quote-check';
+        chk.title = 'Seleziona per Preventivo Cliente o Etichette QR';
+        chk.textContent = isSel ? '✓' : '';
+        chk.dataset.action = 'toggle-quote';
+        chk.dataset.partId = part.id;
+        leftOv.appendChild(chk);
+
+        const idPill = document.createElement('span');
+        idPill.className = 'id-pill';
+        idPill.textContent = part.id;
+        idPill.title = 'Clicca per copiare il codice';
+        idPill.dataset.action = 'copy-code';
+        idPill.dataset.partId = part.id;
+        leftOv.appendChild(idPill);
+
+        topOverlay.appendChild(leftOv);
+
+        if (!state.clientMode || part.status !== 'Da sistemare') {
+          const statusBadge = document.createElement('span');
+          statusBadge.className = statusBadgeClass(part.status);
+          statusBadge.textContent = displayProjectStatus(part.status);
+          topOverlay.appendChild(statusBadge);
+        }
+        media.appendChild(topOverlay);
+
+        if (ref3D || (part.photos && part.photos.length > 1)) {
+          const botPills = document.createElement('div');
+          botPills.className = 'card-bottom-pills';
+          if (ref3D) {
+            const b3d = document.createElement('button');
+            b3d.type = 'button';
+            b3d.className = 'card-3d-pill';
+            b3d.textContent = '3D ↻';
+            b3d.title = 'Apri Anteprima 3D Interattiva';
+            b3d.dataset.action = 'view-3d';
+            b3d.dataset.partId = part.id;
+            botPills.appendChild(b3d);
+          } else {
+            botPills.appendChild(document.createElement('span'));
+          }
+          if (part.photos && part.photos.length > 1) {
+            const cnt = document.createElement('span');
+            cnt.className = 'card-photo-pill';
+            cnt.textContent = `${part.photos.length} foto`;
+            botPills.appendChild(cnt);
+          }
+          media.appendChild(botPills);
+        }
+
+        const body = document.createElement('div');
+        body.className = 'card-body';
+
+        const brandRow = document.createElement('div');
+        brandRow.className = 'card-brand-row';
+        const bmSpan = document.createElement('span');
+        bmSpan.textContent = part.model ? `${part.brand} · ${part.model}` : part.brand;
+        brandRow.appendChild(bmSpan);
+        if (!state.clientMode && part.revision) {
+          const rv = document.createElement('span');
+          rv.className = 'rev-pill staff-only';
+          rv.textContent = part.revision;
+          brandRow.appendChild(rv);
+        }
+
+        const title = document.createElement('h3');
+        title.className = 'card-title';
+        title.textContent = part.name;
+
+        const specs = document.createElement('div');
+        specs.className = 'card-specs';
+        if (mat) {
+          const sp = document.createElement('span');
+          sp.className = 'micro-tag mat';
+          sp.textContent = mat;
+          specs.appendChild(sp);
+        }
+        if (!state.clientMode && ptStr) {
+          const sp = document.createElement('span');
+          sp.className = 'micro-tag time staff-only';
+          sp.textContent = 'Tempo ' + ptStr;
+          specs.appendChild(sp);
+        }
+        if (part.weight !== '' && part.weight !== null && part.weight !== undefined) {
+          const sp = document.createElement('span');
+          sp.className = 'spec-chip';
+          sp.textContent = part.weight + ' g';
+          specs.appendChild(sp);
+        }
+        if (part.dimensions) {
+          const sp = document.createElement('span');
+          sp.className = 'spec-chip';
+          sp.textContent = part.dimensions;
+          specs.appendChild(sp);
+        }
+        if (!state.clientMode) {
+          const safeCad = sanitizeExternalUrl(part.autodeskUrl);
+          if (safeCad) {
+            const a = document.createElement('a');
+            a.href = safeCad;
+            a.target = '_blank';
+            a.rel = 'noopener noreferrer';
+            a.className = 'micro-tag cad staff-only';
+            a.textContent = 'CAD ↗';
+            a.addEventListener('click', (e) => e.stopPropagation());
+            specs.appendChild(a);
+          }
+          const safe3mf = sanitizeExternalUrl(part.link3mf);
+          if (safe3mf) {
+            const a = document.createElement('a');
+            a.href = safe3mf;
+            a.target = '_blank';
+            a.rel = 'noopener noreferrer';
+            a.className = 'micro-tag m3f staff-only';
+            a.textContent = '3MF ↗';
+            a.addEventListener('click', (e) => e.stopPropagation());
+            specs.appendChild(a);
+          }
+          const refF3d = getPartF3DRef(part);
+          if (refF3d) {
+            const bF3d = document.createElement('button');
+            bF3d.type = 'button';
+            bF3d.className = 'micro-tag cad staff-only';
+            bF3d.style.cursor = 'pointer';
+            bF3d.textContent = 'F3D';
+            bF3d.title = `Sorgente Fusion 360 allegato (${refF3d.name}) — clicca per anteprima`;
+            bF3d.dataset.action = 'view-f3d';
+            bF3d.dataset.partId = part.id;
+            specs.appendChild(bF3d);
+          }
+          const linkedFil = findFilamentById(part.filamentId);
+          if (linkedFil) {
+            const fc = document.createElement('button');
+            fc.type = 'button';
+            fc.className = 'filament-chip clickable-fil staff-only';
+            fc.title = `Apri filamento: ${linkedFil.code} · ${linkedFil.model} (${linkedFil.colorName}) · ${linkedFil.location}`;
+            fc.dataset.action = 'open-filament';
+            fc.dataset.filId = linkedFil.id;
+            const sw = document.createElement('span');
+            sw.className = 'spool-swatch-sm';
+            sw.style.background = linkedFil.colorHex || '#6b7280';
+            const ft = document.createElement('span');
+            ft.textContent = `${linkedFil.code} · ${linkedFil.location}`;
+            fc.append(sw, ft);
+            specs.appendChild(fc);
+          }
+        }
+
+        body.append(brandRow, title, specs);
+
+        // Optional Stock Stepper Row (Staff-only)
+        if (!state.clientMode && hasStockTracking(part)) {
+          const low = isPartLowStock(part);
+          const sRow = document.createElement('div');
+          sRow.className = 'card-stock-row staff-only' + (low ? ' is-low' : '');
+
+          const leftInfo = document.createElement('span');
+          leftInfo.style.color = low ? 'var(--danger)' : 'var(--text-muted)';
+          leftInfo.style.fontWeight = '700';
+          const loc = part.stockLocation ? ` · ${part.stockLocation}` : '';
+          leftInfo.textContent = (low ? 'Sotto scorta' : 'Giacenza') + loc;
+
+          const stepper = document.createElement('div');
+          stepper.className = 'stock-stepper';
+
+          const bMinus = document.createElement('button');
+          bMinus.type = 'button';
+          bMinus.className = 'stock-step-btn';
+          bMinus.textContent = '−';
+          bMinus.dataset.action = 'stock-dec';
+          bMinus.dataset.partId = part.id;
+
+          const qtyVal = document.createElement('span');
+          qtyVal.className = 'stock-qty-val';
+          qtyVal.textContent = String(part.stock ?? 0);
+
+          const bPlus = document.createElement('button');
+          bPlus.type = 'button';
+          bPlus.className = 'stock-step-btn';
+          bPlus.textContent = '+';
+          bPlus.dataset.action = 'stock-inc';
+          bPlus.dataset.partId = part.id;
+
+          stepper.append(bMinus, qtyVal, bPlus);
+          sRow.append(leftInfo, stepper);
+          body.appendChild(sRow);
+        }
+
+        const footer = document.createElement('div');
+        footer.className = 'card-footer';
+
+        const priceStack = document.createElement('div');
+        priceStack.className = 'price-stack';
+
+        const priceMain = document.createElement('span');
+        priceMain.className = 'price-main';
+        priceMain.textContent = part.price !== '' && part.price !== null ? formatMoney(part.price) : 'Su richiesta';
+        priceStack.appendChild(priceMain);
+
+        if (!state.clientMode && totCost !== null) {
+          const priceSub = document.createElement('span');
+          priceSub.className = 'price-sub staff-only';
+          priceSub.textContent = 'Prod: ' + formatMoney(totCost);
+          priceStack.appendChild(priceSub);
+        }
+
+        const actions = document.createElement('div');
+        actions.className = 'card-actions';
+
+        if (!state.clientMode) {
+          const btnQueue = document.createElement('button');
+          btnQueue.type = 'button';
+          btnQueue.className = 'btn btn-xs btn-copper';
+          btnQueue.textContent = 'Coda';
+          btnQueue.title = 'Accoda questo pezzo nella Coda di Stampa';
+          btnQueue.dataset.action = 'add-queue';
+          btnQueue.dataset.partId = part.id;
+          actions.appendChild(btnQueue);
+
+          const btnQr = document.createElement('button');
+          btnQr.type = 'button';
+          btnQr.className = 'btn btn-xs';
+          btnQr.textContent = 'QR';
+          btnQr.title = 'Stampa etichetta QR';
+          btnQr.dataset.action = 'print-qr';
+          btnQr.dataset.partId = part.id;
+          actions.appendChild(btnQr);
+
+          const btnClient = document.createElement('button');
+          btnClient.type = 'button';
+          btnClient.className = 'btn btn-xs';
+          btnClient.textContent = 'Cliente';
+          btnClient.dataset.action = 'client-view';
+          btnClient.dataset.partId = part.id;
+          actions.appendChild(btnClient);
+
+          const btnEdit = document.createElement('button');
+          btnEdit.type = 'button';
+          btnEdit.className = 'btn btn-xs btn-primary';
+          btnEdit.textContent = 'Apri';
+          btnEdit.dataset.action = 'edit';
+          btnEdit.dataset.partId = part.id;
+          actions.appendChild(btnEdit);
+        } else {
+          const btnView = document.createElement('button');
+          btnView.type = 'button';
+          btnView.className = 'btn btn-sm btn-primary';
+          btnView.textContent = 'Dettagli';
+          btnView.dataset.action = 'client-view';
+          btnView.dataset.partId = part.id;
+          actions.appendChild(btnView);
+        }
+
+        footer.append(priceStack, actions);
+        body.appendChild(footer);
+        card.append(media, body);
+        frag.appendChild(card);
+      }
+      gridEl.replaceChildren(frag);
+    } else {
+      gridEl.classList.add('hidden');
+      tableWrap.classList.remove('hidden');
+      const fragT = document.createDocumentFragment();
+
+      for (const part of list) {
+        const tr = document.createElement('tr');
+        tr.className = 'clickable';
+        tr.dataset.partId = part.id;
+
+        const tdThumb = document.createElement('td');
+        const coverRef = getCoverPhotoRef(part);
+        if (coverRef) {
+          const img = document.createElement('img');
+          img.className = 'table-thumb';
+          img.alt = '';
+          tdThumb.appendChild(img);
+          getPhotoUrl(coverRef.id).then((url) => { if (url) img.src = url; });
+        } else {
+          tdThumb.textContent = '—';
+        }
+
+        const tdId = document.createElement('td');
+        const chip = document.createElement('span');
+        chip.className = 'id-chip';
+        chip.textContent = part.id;
+        tdId.appendChild(chip);
+        if (!state.clientMode && part.revision) {
+          const rv = document.createElement('span');
+          rv.className = 'rev-pill staff-only';
+          rv.style.marginLeft = '4px';
+          rv.textContent = part.revision;
+          tdId.appendChild(rv);
+        }
+
+        const tdName = document.createElement('td');
+        tdName.style.fontWeight = '700';
+        tdName.textContent = part.name;
+
+        const tdBrand = document.createElement('td');
+        tdBrand.textContent = part.model ? `${part.brand} — ${part.model}` : part.brand;
+
+        const tdStatus = document.createElement('td');
+        const badge = document.createElement('span');
+        badge.className = statusBadgeClass(part.status);
+        badge.textContent = displayProjectStatus(part.status);
+        tdStatus.appendChild(badge);
+
+        const ptStr = !state.clientMode ? (part.printTime || formatPrintTime(part.printTimeMinutes)) : '';
+        const tdSpecs = document.createElement('td');
+        tdSpecs.textContent = [
+          getPartMaterial(part),
+          ptStr ? ptStr : '',
+          part.weight !== '' && part.weight !== null ? part.weight + ' g' : ''
+        ].filter(Boolean).join(' · ') || '—';
+
+        const tdStock = document.createElement('td');
+        tdStock.className = 'staff-only';
+        if (hasStockTracking(part)) {
+          const sp = document.createElement('span');
+          sp.className = isPartLowStock(part) ? 'micro-tag low-stock' : 'micro-tag att';
+          sp.textContent = `${part.stock ?? 0} pz` + (part.stockLocation ? ` · ${part.stockLocation}` : '');
+          tdStock.appendChild(sp);
+        } else {
+          tdStock.textContent = '—';
+        }
+
+        const totCost = getPartTotalProductionCost(part);
+        const tdCost = document.createElement('td');
+        tdCost.className = 'staff-only';
+        tdCost.textContent = totCost !== null ? formatMoney(totCost) : '—';
+
+        const tdPrice = document.createElement('td');
+        tdPrice.style.fontWeight = '800';
+        tdPrice.textContent = formatMoney(part.price);
+
+        const tdAct = document.createElement('td');
+        const wrapAct = document.createElement('div');
+        wrapAct.style.display = 'flex';
+        wrapAct.style.gap = '4px';
+        const btnC = document.createElement('button');
+        btnC.type = 'button';
+        btnC.className = 'btn btn-xs';
+        btnC.textContent = state.clientMode ? 'Scheda' : 'Cliente';
+        btnC.dataset.action = 'client-view';
+        btnC.dataset.partId = part.id;
+        wrapAct.appendChild(btnC);
+
+        const ref3D = getFirst3DFileRef(part);
+        if (ref3D) {
+          const btn3 = document.createElement('button');
+          btn3.type = 'button';
+          btn3.className = 'btn btn-xs btn-copper';
+          btn3.textContent = '3D';
+          btn3.dataset.action = 'view-3d';
+          btn3.dataset.partId = part.id;
+          wrapAct.appendChild(btn3);
+        }
+        if (!state.clientMode) {
+          const btnQ = document.createElement('button');
+          btnQ.type = 'button';
+          btnQ.className = 'btn btn-xs';
+          btnQ.textContent = 'QR';
+          btnQ.dataset.action = 'print-qr';
+          btnQ.dataset.partId = part.id;
+          wrapAct.appendChild(btnQ);
+
+          const btnDup = document.createElement('button');
+          btnDup.type = 'button';
+          btnDup.className = 'btn btn-xs';
+          btnDup.textContent = 'Duplica';
+          btnDup.dataset.action = 'duplicate';
+          btnDup.dataset.partId = part.id;
+          wrapAct.appendChild(btnDup);
+        }
+        tdAct.appendChild(wrapAct);
+
+        tr.append(tdThumb, tdId, tdName, tdBrand, tdStatus, tdSpecs, tdStock, tdCost, tdPrice, tdAct);
+        fragT.appendChild(tr);
+      }
+      tbody.replaceChildren(fragT);
+    }
+  }
+
+  // ---------- VIEW 1A: REGISTRO ORDINI & CODA DI STAMPA (JOB QUEUE) ----------
+  function jobStatusBadgeClass(status) {
+    if (status === 'In stampa') return 'qbadge qbadge-printing';
+    if (status === 'Pronto') return 'qbadge qbadge-ready';
+    if (status === 'Completato') return 'qbadge qbadge-done';
+    return 'qbadge qbadge-queued';
+  }
+
+  function jobCardStatusClass(status) {
+    if (status === 'In stampa') return 'st-printing';
+    if (status === 'Pronto') return 'st-ready';
+    if (status === 'Completato') return 'st-done';
+    return 'st-queued';
+  }
+
+  function getJobEstimatedMinutes(job) {
+    const part = state.parts.find((p) => p.id === job.partId);
+    const unitMins = part ? (parseInt(part.printTimeMinutes || 0, 10) || 0) : (parseInt(job.unitMinutes || 0, 10) || 0);
+    const qty = Math.max(1, parseInt(job.qty || 1, 10) || 1);
+    return unitMins * qty;
+  }
+
+  function renderQueueFilterChips() {
+    const bar = $('queue-active-filters-bar');
+    if (!bar) return;
+    bar.innerHTML = '';
+    const chips = [];
+    if (state.queueStatusFilter !== 'active') {
+      chips.push({
+        label: `Stato: ${state.queueStatusFilter === 'all' ? 'Tutti' : state.queueStatusFilter}`,
+        clear: () => {
+          state.queueStatusFilter = 'active';
+          $('queue-status-filters').querySelectorAll('.seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.qstatus === 'active'));
+          renderQueueView();
+        }
+      });
+    }
+    if (state.queuePrinterFilter) {
+      const prn = findPrinterById(state.queuePrinterFilter);
+      chips.push({
+        label: `Stampante: ${prn ? prn.name : state.queuePrinterFilter}`,
+        clear: () => { state.queuePrinterFilter = ''; $('queue-printer-filter').value = ''; renderQueueView(); }
+      });
+    }
+    if (state.search.trim()) {
+      chips.push({
+        label: `Ricerca: "${state.search.trim()}"`,
+        clear: () => { state.search = ''; $('search-input').value = ''; $('btn-search-clear').classList.add('hidden'); renderQueueView(); }
+      });
+    }
+    bar.classList.toggle('hidden', chips.length === 0);
+    for (const c of chips) {
+      const el = document.createElement('span');
+      el.className = 'filter-chip';
+      const txt = document.createElement('span');
+      txt.textContent = c.label;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.textContent = '×';
+      btn.addEventListener('click', c.clear);
+      el.append(txt, btn);
+      bar.appendChild(el);
+    }
+  }
+
+  function syncQueueKpiActiveUI() {
+    const row = $('queue-kpi-row');
+    if (!row) return;
+    row.querySelectorAll('[data-q-kpi]').forEach((btn) => {
+      const isAct = btn.dataset.qKpi === state.queueStatusFilter;
+      btn.classList.toggle('kpi-active', isAct);
+      btn.setAttribute('aria-pressed', isAct ? 'true' : 'false');
+    });
+  }
+
+  function renderQueueView() {
+    updateResetFiltersVisibility();
+    refreshPrinterPickerOptions();
+    renderQueueFilterChips();
+    syncQueueKpiActiveUI();
+    const allJobs = getActiveQueueJobs();
+    const q = state.search.trim().toLowerCase();
+
+    const cntQueued = allJobs.filter((j) => j.status === 'In coda').length;
+    const cntPrinting = allJobs.filter((j) => j.status === 'In stampa').length;
+    const cntReady = allJobs.filter((j) => j.status === 'Pronto').length;
+    const cntDone = allJobs.filter((j) => j.status === 'Completato').length;
+    const activeEstMins = allJobs
+      .filter((j) => j.status === 'In coda' || j.status === 'In stampa')
+      .reduce((acc, j) => acc + getJobEstimatedMinutes(j), 0);
+
+    $('q-stat-queued').textContent = cntQueued;
+    $('q-stat-printing').textContent = cntPrinting;
+    $('q-stat-ready').textContent = cntReady;
+    $('q-stat-time').textContent = activeEstMins > 0 ? formatPrintTime(activeEstMins) : '0m';
+    $('q-stat-done').textContent = cntDone;
+
+    const filtered = allJobs.filter((j) => {
+      if (state.queueStatusFilter === 'active' && j.status === 'Completato') return false;
+      else if (!['active', 'all'].includes(state.queueStatusFilter) && j.status !== state.queueStatusFilter) return false;
+      if (state.queuePrinterFilter && j.printerId !== state.queuePrinterFilter) return false;
+      if (q) {
+        const part = state.parts.find((p) => p.id === j.partId);
+        const fil = findFilamentById(j.filamentId);
+        const prn = findPrinterById(j.printerId);
+        const hay = [
+          j.client, j.partId, j.partName, j.notes, j.status,
+          part ? part.brand : '', part ? part.model : '',
+          fil ? `${fil.code} ${fil.model} ${fil.colorName} ${fil.location}` : '',
+          prn ? prn.name : ''
+        ].filter(Boolean).join(' ').toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    const rank = { 'In stampa': 0, 'In coda': 1, 'Pronto': 2, 'Completato': 3 };
+    filtered.sort((a, b) => {
+      const ra = rank[a.status] ?? 9;
+      const rb = rank[b.status] ?? 9;
+      if (ra !== rb) return ra - rb;
+      return (Date.parse(b.updatedAt || 0) || 0) - (Date.parse(a.updatedAt || 0) || 0);
+    });
+
+    $('queue-results-count').textContent = `${filtered.length} ${filtered.length === 1 ? 'ordine' : 'ordini'}`;
+
+    const listEl = $('queue-list');
+    const emptyEl = $('queue-empty');
+    listEl.innerHTML = '';
+
+    if (filtered.length === 0) {
+      listEl.classList.add('hidden');
+      emptyEl.classList.remove('hidden');
+      const hasFilteredEmpty = allJobs.length > 0;
+      $('btn-queue-empty-reset').classList.toggle('hidden', !hasFilteredEmpty);
+      $('queue-empty-msg').textContent = !hasFilteredEmpty
+        ? 'Crea un ordine di produzione qui oppure accoda un articolo direttamente dal Catalogo o dal Preventivatore.'
+        : 'Nessun ordine corrisponde ai filtri o alla ricerca corrente.';
+      return;
+    }
+
+    listEl.classList.remove('hidden');
+    emptyEl.classList.add('hidden');
+
+    const buildQueueCard = (job) => {
+      const part = state.parts.find((p) => p.id === job.partId);
+      const fil = findFilamentById(job.filamentId || (part && part.filamentId) || '');
+      const prn = findPrinterById(job.printerId || (part && part.printerId) || '');
+      const totalMins = getJobEstimatedMinutes(job);
+      const qty = Math.max(1, parseInt(job.qty || 1, 10) || 1);
+
+      const card = document.createElement('article');
+      card.className = 'queue-card ' + jobCardStatusClass(job.status);
+
+      const thumbWrap = document.createElement('div');
+      const cover = part ? getCoverPhotoRef(part) : null;
+      if (cover) {
+        const img = document.createElement('img');
+        img.className = 'queue-thumb';
+        img.alt = job.partName || '';
+        thumbWrap.appendChild(img);
+        getPhotoUrl(cover.id).then((u) => { if (u) img.src = u; });
+      } else {
+        const ph = document.createElement('div');
+        ph.className = 'queue-thumb';
+        ph.textContent = (job.partId || '3D').slice(0, 7);
+        thumbWrap.appendChild(ph);
+      }
+
+      const main = document.createElement('div');
+      main.className = 'queue-main';
+
+      const titleRow = document.createElement('div');
+      titleRow.className = 'queue-title-row';
+
+      const stBadge = document.createElement('span');
+      stBadge.className = jobStatusBadgeClass(job.status);
+      stBadge.textContent = job.status;
+
+      const idChip = document.createElement('span');
+      idChip.className = 'id-chip';
+      idChip.textContent = job.partId || '—';
+
+      const qtyChip = document.createElement('span');
+      qtyChip.className = 'rev-pill';
+      qtyChip.textContent = `× ${qty} pz`;
+
+      const title = document.createElement('h3');
+      title.className = 'queue-title';
+      title.textContent = (part && part.name) || job.partName || 'Pezzo';
+
+      titleRow.append(stBadge, idChip, qtyChip, title);
+
+      const metaRow = document.createElement('div');
+      metaRow.className = 'queue-meta-row';
+
+      if (job.client) {
+        const cl = document.createElement('span');
+        cl.className = 'micro-tag cad';
+        cl.textContent = `Cliente: ${job.client}`;
+        metaRow.appendChild(cl);
+      }
+      if (totalMins > 0) {
+        const tm = document.createElement('span');
+        tm.className = 'micro-tag time';
+        tm.textContent = `Stampa ${formatPrintTime(totalMins)}` + (qty > 1 ? ` (${qty}×)` : '');
+        metaRow.appendChild(tm);
+      }
+      if (prn) {
+        const pt = document.createElement('span');
+        pt.className = 'spec-chip';
+        pt.textContent = `Stampante: ${prn.name}`;
+        metaRow.appendChild(pt);
+      }
+      if (fil) {
+        const fc = document.createElement('span');
+        fc.className = 'filament-chip';
+        const sw = document.createElement('span');
+        sw.className = 'spool-swatch-sm';
+        sw.style.background = fil.colorHex || '#6b7280';
+        const fAvail = normalizeFilamentAvailability(fil.availability);
+        const tx = document.createElement('span');
+        tx.textContent = `${fil.code} · ${fil.colorName} (${fil.location})`;
+        fc.append(sw, tx);
+        metaRow.appendChild(fc);
+        if (fAvail !== 'Disponibile') {
+          const avB = document.createElement('span');
+          avB.className = filamentAvailabilityBadgeClass(fAvail);
+          avB.textContent = fAvail;
+          metaRow.appendChild(avB);
+        }
+      } else if (part && getPartMaterial(part)) {
+        const mp = document.createElement('span');
+        mp.className = 'micro-tag mat';
+        mp.textContent = getPartMaterial(part);
+        metaRow.appendChild(mp);
+      }
+      if (job.status === 'Completato' && job.closedResolution) {
+        const resTag = document.createElement('span');
+        resTag.className = 'micro-tag sync-ok';
+        resTag.textContent = job.closedResolution;
+        metaRow.appendChild(resTag);
+      }
+
+      main.append(titleRow, metaRow);
+      if (job.notes) {
+        const nt = document.createElement('div');
+        nt.style.fontSize = '11.5px';
+        nt.style.color = 'var(--text-muted)';
+        nt.textContent = job.notes;
+        main.appendChild(nt);
+      }
+
+      const acts = document.createElement('div');
+      acts.className = 'queue-actions';
+
+      if (job.status === 'In coda') {
+        const bStart = document.createElement('button');
+        bStart.type = 'button';
+        bStart.className = 'btn btn-xs btn-primary';
+        bStart.textContent = '▶ Avvia Stampa';
+        bStart.addEventListener('click', () => updateJobStatus(job.id, 'In stampa'));
+        acts.appendChild(bStart);
+      } else if (job.status === 'In stampa') {
+        const bReady = document.createElement('button');
+        bReady.type = 'button';
+        bReady.className = 'btn btn-xs btn-primary';
+        bReady.textContent = '✓ Segna Pronto';
+        bReady.addEventListener('click', () => updateJobStatus(job.id, 'Pronto'));
+        acts.appendChild(bReady);
+      }
+
+      if (job.status === 'Pronto' || job.status === 'In stampa') {
+        const bStock = document.createElement('button');
+        bStock.type = 'button';
+        bStock.className = 'btn btn-xs btn-copper';
+        bStock.textContent = `+${qty} Stock & Chiudi`;
+        bStock.title = 'Incrementa la giacenza a scaffale del pezzo e chiudi l\'ordine';
+        bStock.addEventListener('click', () => completeJobOrder(job.id, true));
+        acts.appendChild(bStock);
+
+        const bClose = document.createElement('button');
+        bClose.type = 'button';
+        bClose.className = 'btn btn-xs';
+        bClose.textContent = 'Consegnato';
+        bClose.title = 'Chiudi ordine come consegnato al cliente (senza aggiungere allo stock)';
+        bClose.addEventListener('click', () => completeJobOrder(job.id, false));
+        acts.appendChild(bClose);
+      }
+
+      if (part) {
+        const bOpenPart = document.createElement('button');
+        bOpenPart.type = 'button';
+        bOpenPart.className = 'btn btn-xs';
+        bOpenPart.textContent = 'Scheda';
+        bOpenPart.addEventListener('click', () => openEditor(part.id));
+        acts.appendChild(bOpenPart);
+      }
+
+      const bEdit = document.createElement('button');
+      bEdit.type = 'button';
+      bEdit.className = 'btn btn-xs';
+      bEdit.textContent = 'Modifica';
+      bEdit.addEventListener('click', () => openQueueModal(job.id));
+      acts.appendChild(bEdit);
+
+      card.append(thumbWrap, main, acts);
+      return card;
+    };
+
+    const isKanban = state.queueStatusFilter === 'active' || state.queueStatusFilter === 'all';
+    listEl.classList.remove('queue-mode-board-3', 'queue-mode-board-4', 'queue-mode-single');
+
+    if (isKanban) {
+      const cols = state.queueStatusFilter === 'active'
+        ? [
+            { status: 'In coda', label: 'In coda', cls: 'col-queued' },
+            { status: 'In stampa', label: 'In stampa', cls: 'col-printing' },
+            { status: 'Pronto', label: 'Pronto', cls: 'col-ready' }
+          ]
+        : [
+            { status: 'In coda', label: 'In coda', cls: 'col-queued' },
+            { status: 'In stampa', label: 'In stampa', cls: 'col-printing' },
+            { status: 'Pronto', label: 'Pronto', cls: 'col-ready' },
+            { status: 'Completato', label: 'Completato', cls: 'col-done' }
+          ];
+
+      listEl.classList.add(cols.length === 3 ? 'queue-mode-board-3' : 'queue-mode-board-4');
+      const boardFrag = document.createDocumentFragment();
+
+      for (const colDef of cols) {
+        const colJobs = filtered.filter((j) => j.status === colDef.status);
+        const colEl = document.createElement('div');
+        colEl.className = 'queue-col ' + colDef.cls;
+
+        const colHead = document.createElement('div');
+        colHead.className = 'queue-col-head';
+        const colLbl = document.createElement('span');
+        colLbl.textContent = colDef.label;
+        const colCnt = document.createElement('span');
+        colCnt.className = 'queue-col-count';
+        colCnt.textContent = String(colJobs.length);
+        colHead.append(colLbl, colCnt);
+
+        const colBody = document.createElement('div');
+        colBody.className = 'queue-col-body';
+
+        if (colJobs.length === 0) {
+          const emptyCol = document.createElement('div');
+          emptyCol.className = 'queue-col-empty';
+          emptyCol.textContent = 'Nessun ordine';
+          colBody.appendChild(emptyCol);
+        } else {
+          for (const job of colJobs) {
+            colBody.appendChild(buildQueueCard(job));
+          }
+        }
+
+        colEl.append(colHead, colBody);
+        boardFrag.appendChild(colEl);
+      }
+
+      listEl.replaceChildren(boardFrag);
+    } else {
+      listEl.classList.add('queue-mode-single');
+      const qFrag = document.createDocumentFragment();
+      for (const job of filtered) {
+        qFrag.appendChild(buildQueueCard(job));
+      }
+      listEl.replaceChildren(qFrag);
+    }
+  }
+
+  async function updateJobStatus(jobId, newStatus) {
+    const job = state.printQueue.find((j) => j.id === jobId);
+    if (!job) return;
+    job.status = newStatus;
+    job.updatedAt = new Date().toISOString();
+    await savePrintQueueToStorage(true);
+    renderQueueView();
+    showToast(`Ordine ${job.partId} → ${newStatus}.`, 'success');
+  }
+
+  async function completeJobOrder(jobId, incrementStock) {
+    const job = state.printQueue.find((j) => j.id === jobId);
+    if (!job) return;
+    const qty = Math.max(1, parseInt(job.qty || 1, 10) || 1);
+    const now = new Date().toISOString();
+    const part = job.partId ? await PartDB.getPart(job.partId) : null;
+
+    if (incrementStock && part) {
+      const curStock = parseInt(part.stock || 0, 10) || 0;
+      part.stock = curStock + qty;
+      part.updatedAt = now;
+      part.updatedBy = state.settings.operatorName || 'Operatore';
+      await PartDB.savePart(part);
+      job.closedResolution = `+${qty} in Stock`;
+    } else {
+      job.closedResolution = 'Consegnato al cliente';
+    }
+
+    const notesExtra = [];
+
+    // 1) Auto-deduct real filament consumption (qty x part weight) from assigned spool
+    const targetFilId = job.filamentId || (part && part.filamentId) || '';
+    const unitWeight = part && part.weight !== '' && part.weight !== null && !isNaN(Number(part.weight)) ? Number(part.weight) : 0;
+    const consumedGrams = Math.round(qty * unitWeight * 10) / 10;
+    if (targetFilId && consumedGrams > 0 && !job.filamentDeductedGrams) {
+      const fil = findFilamentById(targetFilId);
+      if (fil) {
+        const sp = getFilamentSpoolMetrics(fil);
+        const nextRem = Math.max(0, Math.round((sp.remaining - consumedGrams) * 10) / 10);
+        fil.initialGrams = sp.initial;
+        fil.lowThresholdGrams = sp.threshold;
+        fil.remainingGrams = nextRem;
+        let stateNote = '';
+        if (nextRem <= 0) {
+          fil.availability = 'Esaurito';
+          stateNote = ' -> ESAURITO';
+        } else if (nextRem <= sp.threshold && normalizeFilamentAvailability(fil.availability) === 'Disponibile') {
+          fil.availability = 'In esaurimento';
+          stateNote = ' -> In esaurimento';
+        }
+        fil.updatedAt = now;
+        fil.updatedBy = state.settings.operatorName || 'Operatore';
+        job.filamentDeductedGrams = consumedGrams;
+        await saveFilamentsToStorage(false);
+        notesExtra.push(`Bobina ${fil.code}: -${consumedGrams} g (residui ${nextRem} g${stateNote})`);
+      }
+    }
+
+    // 2) Auto-add print duration to assigned printer for Maintenance Reminder (nozzle/belts)
+    const targetPrnId = job.printerId || (part && part.printerId) || '';
+    const totalJobMins = getJobEstimatedMinutes(job);
+    if (targetPrnId && totalJobMins > 0 && !job.printerMinutesLogged) {
+      const prn = findPrinterById(targetPrnId);
+      if (prn) {
+        prn.totalPrintMinutes = (Number(prn.totalPrintMinutes) || 0) + totalJobMins;
+        prn.updatedAt = now;
+        job.printerMinutesLogged = totalJobMins;
+        const mInfo = getPrinterMaintenanceInfo(prn);
+        if (mInfo.due) {
+          state.maintBannerDismissed = false;
+          notesExtra.push(`Promemoria manutenzione ${prn.name} (${mInfo.sinceHours}/${mInfo.intervalHours}h)`);
+        }
+        await savePrintersToStorage(false);
+      }
+    }
+
+    job.status = 'Completato';
+    job.completedAt = now;
+    job.updatedAt = now;
+    await savePrintQueueToStorage(true);
+    await reloadData();
+
+    const baseMsg = incrementStock
+      ? `Ordine completato: +${qty} pz aggiunti allo stock di ${job.partId}.`
+      : `Ordine ${job.partId} chiuso come consegnato.`;
+    showToast(notesExtra.length > 0 ? `${baseMsg} ${notesExtra.join(' · ')}` : baseMsg, 'success');
+  }
+
+  function updateQueueModalEstimate() {
+    const pid = $('jq-part-id').value;
+    const qty = Math.max(1, parseInt($('jq-qty').value || '1', 10) || 1);
+    const part = state.parts.find((p) => p.id === pid);
+    const unitMins = part ? (parseInt(part.printTimeMinutes || 0, 10) || 0) : 0;
+    $('jq-est-time').textContent = unitMins > 0
+      ? `${formatPrintTime(unitMins * qty)} (${formatPrintTime(unitMins)} × ${qty})`
+      : 'Tempo non impostato sulla scheda';
+  }
+
+  function refreshQueueFilamentPickerOptions(selectedFilId = null, { autoSelectSingle = false } = {}) {
+    const fSel = $('jq-filament-id');
+    if (!fSel) return;
+    const prev = selectedFilId !== null ? selectedFilId : fSel.value;
+    const allActive = getActiveFilaments().slice().sort((a, b) => (a.code || '').localeCompare(b.code || '', 'it'));
+    const colors = getUniqueFilamentColors();
+    if (state.queueFilColorFilter && !colors.some((c) => c.key === state.queueFilColorFilter)) {
+      state.queueFilColorFilter = '';
+    }
+
+    const filtered = state.queueFilColorFilter
+      ? allActive.filter((f) => normalizeColorKey(f.colorName) === state.queueFilColorFilter)
+      : allActive;
+
+    const activeColorObj = colors.find((c) => c.key === state.queueFilColorFilter);
+    const placeholder = activeColorObj
+      ? `— Solo colore ${activeColorObj.label} (${filtered.length} ${filtered.length === 1 ? 'bobina' : 'bobine'}) —`
+      : '— Nessun filamento specificato —';
+
+    fSel.innerHTML = '';
+    const ph = document.createElement('option');
+    ph.value = '';
+    ph.textContent = placeholder;
+    fSel.appendChild(ph);
+
+    for (const f of filtered) {
+      const o = document.createElement('option');
+      o.value = f.id;
+      const st = normalizeFilamentAvailability(f.availability);
+      const tPart = f.type ? ` · ${f.type}` : '';
+      const stPart = st !== 'Disponibile' ? ` [${st.toUpperCase()}]` : '';
+      const spOpt = getFilamentSpoolMetrics(f);
+      o.textContent = `[${f.code}] ${f.model}${tPart} — ${f.colorName} (${spOpt.remaining}g) · ${f.location}${stPart}`;
+      fSel.appendChild(o);
+    }
+
+    if (filtered.some((f) => f.id === prev)) {
+      fSel.value = prev;
+    } else if (autoSelectSingle && state.queueFilColorFilter && filtered.length === 1) {
+      fSel.value = filtered[0].id;
+    } else {
+      fSel.value = '';
+    }
+
+    renderFilamentColorFilterBar($('jq-fil-color-bar'), state.queueFilColorFilter, (colorKey) => {
+      state.queueFilColorFilter = colorKey;
+      refreshQueueFilamentPickerOptions(null, { autoSelectSingle: true });
+    });
+    renderFilamentAvailabilityAlert($('jq-filament-alert'), fSel.value);
+  }
+
+  function populateQueueModalDropdowns(selectedPartId = '', selectedFilId = '', selectedPrnId = '') {
+    const pSel = $('jq-part-id');
+    pSel.innerHTML = '<option value="">— Seleziona un pezzo —</option>';
+    const sortedParts = state.parts.slice().sort((a, b) => (a.id || '').localeCompare(b.id || '', 'it'));
+    for (const p of sortedParts) {
+      const o = document.createElement('option');
+      o.value = p.id;
+      o.textContent = `[${p.id}] ${p.name}${p.brand ? ' — ' + p.brand : ''}`;
+      pSel.appendChild(o);
+    }
+    pSel.value = sortedParts.some((p) => p.id === selectedPartId) ? selectedPartId : '';
+
+    state.queueFilColorFilter = '';
+    refreshQueueFilamentPickerOptions(selectedFilId, { autoSelectSingle: false });
+
+    refreshPrinterPickerOptions();
+    const prSel = $('jq-printer-id');
+    const activePrns = getActivePrinters();
+    prSel.value = activePrns.some((p) => p.id === selectedPrnId) ? selectedPrnId : '';
+  }
+
+  function openQueueModal(jobId = null, prefillPartId = null) {
+    if (state.parts.length === 0) {
+      showToast('Crea prima almeno una scheda pezzo nel Catalogo.', 'info');
+      return;
+    }
+    state.editingJobId = jobId;
+
+    if (!jobId) {
+      const prefPart = prefillPartId ? state.parts.find((p) => p.id === prefillPartId) : null;
+      const defPrn = getDefaultPrinter();
+      populateQueueModalDropdowns(
+        prefPart ? prefPart.id : '',
+        prefPart ? (prefPart.filamentId || '') : '',
+        prefPart ? (prefPart.printerId || (defPrn ? defPrn.id : '')) : (defPrn ? defPrn.id : '')
+      );
+      $('jqm-title').textContent = 'Nuovo Ordine in Coda di Stampa';
+      $('jq-client').value = '';
+      $('jq-qty').value = '1';
+      $('jq-status').value = 'In coda';
+      $('jq-notes').value = '';
+      $('jqm-status-chip').className = jobStatusBadgeClass('In coda');
+      $('jqm-status-chip').textContent = 'In coda';
+      $('btn-jq-delete').classList.add('hidden');
+    } else {
+      const job = state.printQueue.find((j) => j.id === jobId);
+      if (!job) return;
+      populateQueueModalDropdowns(job.partId || '', job.filamentId || '', job.printerId || '');
+      $('jqm-title').textContent = 'Modifica Ordine in Coda';
+      $('jq-client').value = job.client || '';
+      $('jq-qty').value = String(job.qty || 1);
+      $('jq-status').value = job.status || 'In coda';
+      $('jq-notes').value = job.notes || '';
+      $('jqm-status-chip').className = jobStatusBadgeClass(job.status || 'In coda');
+      $('jqm-status-chip').textContent = job.status || 'In coda';
+      $('btn-jq-delete').classList.remove('hidden');
+    }
+
+    updateQueueModalEstimate();
+    openModal('queue-modal');
+    if ($('queue-form')) $('queue-form').scrollTop = 0;
+    setTimeout(() => ($('jq-part-id').value ? $('jq-client').focus() : $('jq-part-id').focus()), 40);
+  }
+
+  async function saveQueueForm(e) {
+    if (e) e.preventDefault();
+    const partId = $('jq-part-id').value;
+    const part = state.parts.find((p) => p.id === partId);
+    if (!part) {
+      showToast('Seleziona un pezzo valido dal catalogo.', 'error');
+      return;
+    }
+    const client = $('jq-client').value.trim();
+    const qty = Math.max(1, parseInt($('jq-qty').value || '1', 10) || 1);
+    const filamentId = $('jq-filament-id').value || '';
+    const printerId = $('jq-printer-id').value || '';
+    const status = $('jq-status').value || 'In coda';
+    const notes = $('jq-notes').value.trim();
+    const now = new Date().toISOString();
+
+    if (state.editingJobId) {
+      const idx = state.printQueue.findIndex((j) => j.id === state.editingJobId);
+      if (idx >= 0) {
+        state.printQueue[idx] = Object.assign({}, state.printQueue[idx], {
+          partId, partName: part.name, unitMinutes: part.printTimeMinutes || 0,
+          client, qty, filamentId, printerId, status, notes, updatedAt: now, deleted: false
+        });
+      }
+    } else {
+      state.printQueue.push({
+        id: randomFileId('job'),
+        partId,
+        partName: part.name,
+        unitMinutes: part.printTimeMinutes || 0,
+        client,
+        qty,
+        filamentId,
+        printerId,
+        status,
+        notes,
+        createdAt: now,
+        updatedAt: now,
+        createdBy: state.settings.operatorName || 'Operatore',
+        deleted: false
+      });
+    }
+
+    await savePrintQueueToStorage(true);
+    closeModal('queue-modal');
+    if (state.activeView === 'queue') renderQueueView();
+    showToast(`Ordine ${part.id} (×${qty}) salvato in coda.`, 'success');
+  }
+
+  async function deleteCurrentJob() {
+    if (!state.editingJobId) return;
+    const job = state.printQueue.find((j) => j.id === state.editingJobId);
+    if (!job) return;
+    const ok = await showConfirm({
+      title: 'Elimina Ordine dalla Coda',
+      message: `Rimuovere l'ordine per ${job.partId} (×${job.qty}) dalla coda di stampa?`,
+      okText: 'Elimina',
+      danger: true
+    });
+    if (!ok) return;
+    job.deleted = true;
+    job.updatedAt = new Date().toISOString();
+    await savePrintQueueToStorage(true);
+    closeModal('queue-modal');
+    renderQueueView();
+    showToast('Ordine rimosso dalla coda.', 'info');
+  }
+
+  async function archiveCompletedJobs() {
+    const doneJobs = getActiveQueueJobs().filter((j) => j.status === 'Completato');
+    if (doneJobs.length === 0) {
+      showToast('Nessun ordine completato da archiviare.', 'info');
+      return;
+    }
+    const ok = await showConfirm({
+      title: 'Archivia Ordini Completati',
+      message: `Rimuovere dalla lista i ${doneJobs.length} ordini già completati?`,
+      okText: 'Pulisci Completati',
+      danger: false
+    });
+    if (!ok) return;
+    const now = new Date().toISOString();
+    for (const j of doneJobs) {
+      j.deleted = true;
+      j.updatedAt = now;
+    }
+    await savePrintQueueToStorage(true);
+    renderQueueView();
+    showToast(`${doneJobs.length} ordini completati archiviati.`, 'success');
+  }
+
+  async function sendQuoteDraftToPrintQueue() {
+    if (state.quoteDraftItems.length === 0) return;
+    const client = $('q-client-name').value.trim();
+    const notes = $('q-notes').value.trim();
+    const defPrn = getDefaultPrinter();
+    const now = new Date().toISOString();
+    let count = 0;
+
+    for (const item of state.quoteDraftItems) {
+      const part = state.parts.find((p) => p.id === item.partId);
+      if (!part) continue;
+      state.printQueue.push({
+        id: randomFileId('job'),
+        partId: part.id,
+        partName: part.name,
+        unitMinutes: part.printTimeMinutes || 0,
+        client: client || 'Ordine da Preventivo',
+        qty: Math.max(1, parseInt(item.qty || 1, 10) || 1),
+        filamentId: part.filamentId || '',
+        printerId: part.printerId || (defPrn ? defPrn.id : ''),
+        status: 'In coda',
+        notes,
+        createdAt: now,
+        updatedAt: now,
+        createdBy: state.settings.operatorName || 'Operatore',
+        deleted: false
+      });
+      count++;
+    }
+    if (count > 0) {
+      await savePrintQueueToStorage(true);
+      closeModal('quote-modal');
+      switchView('queue');
+      showToast(`${count} ${count === 1 ? 'articolo inviato' : 'articoli inviati'} nella Coda di Stampa!`, 'success');
+    }
+  }
+
+  // ---------- MULTI-PAGE COMMERCIAL CATALOG PDF GENERATOR ----------
+  function refreshCatalogPdfModelFilter() {
+    const brand = $('cpdf-brand').value;
+    const mSel = $('cpdf-model');
+    const prev = mSel.value;
+    mSel.innerHTML = '<option value="">Tutti i modelli</option>';
+    const models = brand
+      ? getModelComboItems(brand).map((x) => x.label)
+      : Array.from(new Set(state.parts.map((p) => (p.model || '').trim()).filter(Boolean))).sort((a, b) => a.localeCompare(b, 'it'));
+    for (const m of models) {
+      const o = document.createElement('option');
+      o.value = m; o.textContent = m;
+      mSel.appendChild(o);
+    }
+    mSel.value = models.includes(prev) ? prev : '';
+  }
+
+  function getCatalogPdfParts() {
+    const brand = $('cpdf-brand').value;
+    const model = $('cpdf-model').value;
+    const st = $('cpdf-status').value;
+
+    return state.parts.filter((p) => {
+      if (state.clientMode && state.settings.hideWipInClientMode !== false && p.status === 'Da sistemare') return false;
+      if (st === 'Definitivo' && p.status !== 'Definitivo') return false;
+      if (st === 'def-ada' && p.status !== 'Definitivo' && p.status !== 'Adattabile') return false;
+      if (brand && (p.brand || '').trim().toLowerCase() !== brand.toLowerCase()) return false;
+      if (model && (p.model || '').trim().toLowerCase() !== model.toLowerCase()) return false;
+      return true;
+    }).sort((a, b) => (a.brand || '').localeCompare(b.brand || '', 'it') || (a.model || '').localeCompare(b.model || '', 'it') || (a.id || '').localeCompare(b.id || '', 'it'));
+  }
+
+  function updateCatalogPdfPreviewCount() {
+    const list = getCatalogPdfParts();
+    $('cpdf-match-count').textContent = `${list.length} ${list.length === 1 ? 'articolo' : 'articoli'}`;
+    $('btn-generate-catalog-pdf').disabled = list.length === 0;
+  }
+
+  function openCatalogPdfModal() {
+    const bSel = $('cpdf-brand');
+    const brands = getBrandComboItems().sort((a, b) => a.label.localeCompare(b.label, 'it'));
+    bSel.innerHTML = '<option value="">Tutte le marche</option>';
+    for (const b of brands) {
+      const o = document.createElement('option');
+      o.value = b.label; o.textContent = b.label;
+      bSel.appendChild(o);
+    }
+    bSel.value = state.brandFilter && brands.some((b) => b.label === state.brandFilter) ? state.brandFilter : '';
+    refreshCatalogPdfModelFilter();
+    if (state.modelFilter) $('cpdf-model').value = state.modelFilter;
+
+    $('cpdf-status').value = state.statusFilter === 'Definitivo' ? 'Definitivo'
+      : state.statusFilter === 'Adattabile' ? 'def-ada'
+      : 'Definitivo';
+
+    const autoParts = ['Listino Ricambi'];
+    if ($('cpdf-brand').value) autoParts.push($('cpdf-brand').value);
+    if ($('cpdf-model').value) autoParts.push($('cpdf-model').value);
+    $('cpdf-title').value = autoParts.join(' — ');
+
+    updateCatalogPdfPreviewCount();
+    openModal('catalog-pdf-modal');
+  }
+
+  async function generateCatalogPdf() {
+    const list = getCatalogPdfParts();
+    if (list.length === 0) {
+      showToast('Nessun ricambio corrisponde ai filtri del listino.', 'info');
+      return;
+    }
+
+    const sheet = $('print-sheet');
+    sheet.innerHTML = '';
+
+    const company = state.settings.companyName || 'PartVault Studio';
+    const title = $('cpdf-title').value.trim() || `Listino Ricambi ${company}`;
+    const recipient = $('cpdf-recipient').value.trim();
+    const layout = $('cpdf-layout').value;
+    const showFull = $('cpdf-show-specs').value === 'full';
+    const footerNote = $('cpdf-footer-note').value.trim();
+    const today = new Date().toLocaleDateString('it-IT');
+
+    const cover = document.createElement('div');
+    cover.className = 'catpdf-cover-band';
+    const leftC = document.createElement('div');
+    const h1 = document.createElement('h1');
+    h1.textContent = title;
+    const sub = document.createElement('p');
+    sub.textContent = [company, recipient ? `Riservato a: ${recipient}` : ''].filter(Boolean).join(' · ');
+    leftC.append(h1, sub);
+
+    const rightC = document.createElement('div');
+    rightC.className = 'catpdf-cover-right';
+    rightC.innerHTML = `${today}<br>${list.length} articoli`;
+    cover.append(leftC, rightC);
+    sheet.appendChild(cover);
+
+    if (layout === 'table') {
+      const tbl = document.createElement('table');
+      tbl.className = 'print-specs';
+      tbl.innerHTML = '<thead><tr><th>Foto</th><th>Codice</th><th>Articolo &amp; Compatibilità</th><th>Specifiche</th><th style="text-align:right;">Prezzo</th></tr></thead><tbody></tbody>';
+      const tbody = tbl.querySelector('tbody');
+
+      for (const p of list) {
+        const tr = document.createElement('tr');
+
+        const tdImg = document.createElement('td');
+        const cov = getCoverPhotoRef(p);
+        if (cov) {
+          const url = await getPhotoUrl(cov.id);
+          if (url) {
+            const im = document.createElement('img');
+            im.src = url;
+            im.className = 'print-quote-thumb';
+            tdImg.appendChild(im);
+          } else tdImg.textContent = '—';
+        } else tdImg.textContent = '—';
+
+        const tdCode = document.createElement('td');
+        tdCode.style.fontFamily = 'monospace';
+        tdCode.style.fontWeight = '800';
+        tdCode.textContent = p.id;
+
+        const tdName = document.createElement('td');
+        const nDiv = document.createElement('div');
+        nDiv.style.fontWeight = '700';
+        nDiv.textContent = p.name;
+        const bDiv = document.createElement('div');
+        bDiv.style.fontSize = '11px';
+        bDiv.style.color = '#64748b';
+        bDiv.textContent = p.model ? `${p.brand} — ${p.model}` : (p.brand || '');
+        tdName.append(nDiv, bDiv);
+        if (showFull && p.clientNotes) {
+          const dDiv = document.createElement('div');
+          dDiv.style.fontSize = '10.5px';
+          dDiv.style.color = '#475569';
+          dDiv.textContent = p.clientNotes;
+          tdName.appendChild(dDiv);
+        }
+
+        const tdSpec = document.createElement('td');
+        tdSpec.textContent = showFull
+          ? ([getPartMaterial(p), p.dimensions, p.weight !== '' && p.weight !== null ? `${p.weight} g` : ''].filter(Boolean).join(' · ') || '—')
+          : (getPartMaterial(p) || '—');
+
+        const tdPr = document.createElement('td');
+        tdPr.style.textAlign = 'right';
+        tdPr.style.fontWeight = '800';
+        tdPr.textContent = p.price !== '' && p.price !== null ? formatMoney(p.price) : 'Su richiesta';
+
+        tr.append(tdImg, tdCode, tdName, tdSpec, tdPr);
+        tbody.appendChild(tr);
+      }
+      sheet.appendChild(tbl);
+    } else {
+      const grid = document.createElement('div');
+      grid.className = 'catpdf-grid';
+
+      for (const p of list) {
+        const card = document.createElement('div');
+        card.className = 'catpdf-card';
+
+        const imgWrap = document.createElement('div');
+        imgWrap.className = 'catpdf-card-img-wrap';
+        const cov = getCoverPhotoRef(p);
+        let url = null;
+        if (cov) url = await getPhotoUrl(cov.id);
+        if (url) {
+          const im = document.createElement('img');
+          im.src = url;
+          imgWrap.appendChild(im);
+        } else {
+          const ph = document.createElement('span');
+          ph.className = 'catpdf-card-nophoto';
+          ph.textContent = p.id;
+          imgWrap.appendChild(ph);
+        }
+
+        const body = document.createElement('div');
+        body.className = 'catpdf-card-body';
+
+        const top = document.createElement('div');
+        top.className = 'catpdf-card-top';
+        const cd = document.createElement('span');
+        cd.className = 'catpdf-code';
+        cd.textContent = p.id;
+        const br = document.createElement('span');
+        br.className = 'catpdf-brand';
+        br.textContent = p.model ? `${p.brand} · ${p.model}` : (p.brand || '');
+        top.append(cd, br);
+
+        const nm = document.createElement('div');
+        nm.className = 'catpdf-name';
+        nm.textContent = p.name;
+
+        body.append(top, nm);
+
+        if (showFull) {
+          const specTxt = [getPartMaterial(p), p.dimensions, p.weight !== '' && p.weight !== null ? `${p.weight} g` : ''].filter(Boolean).join(' · ');
+          if (specTxt) {
+            const sp = document.createElement('div');
+            sp.className = 'catpdf-specs';
+            sp.textContent = specTxt;
+            body.appendChild(sp);
+          }
+          if (p.clientNotes) {
+            const ds = document.createElement('div');
+            ds.className = 'catpdf-desc';
+            ds.textContent = p.clientNotes;
+            body.appendChild(ds);
+          }
+        }
+
+        const prRow = document.createElement('div');
+        prRow.className = 'catpdf-price-row';
+        const pl = document.createElement('span');
+        pl.className = 'catpdf-price-lbl';
+        pl.textContent = 'Prezzo';
+        const pv = document.createElement('span');
+        pv.className = 'catpdf-price-val';
+        pv.textContent = p.price !== '' && p.price !== null ? formatMoney(p.price) : 'Su richiesta';
+        prRow.append(pl, pv);
+        body.appendChild(prRow);
+
+        card.append(imgWrap, body);
+        grid.appendChild(card);
+      }
+      sheet.appendChild(grid);
+    }
+
+    const foot = document.createElement('div');
+    foot.className = 'print-footer';
+    foot.style.marginTop = '16px';
+    const fL = document.createElement('span');
+    fL.textContent = footerNote || company;
+    const fR = document.createElement('span');
+    fR.textContent = `${title} · ${today}`;
+    foot.append(fL, fR);
+    sheet.appendChild(foot);
+
+    closeModal('catalog-pdf-modal');
+    setTimeout(() => window.print(), 180);
+  }
+
+
+  // ---------- VIEW 1B: LIBRERIA FILAMENTI (v3.5: Modello-Tipo-Colore, Stati Disponibilità, Link Acquisto) ----------
+  function normalizeColorKey(name) {
+    return String(name || '').trim().toLowerCase();
+  }
+
+  function getUniqueFilamentColors() {
+    const active = getActiveFilaments();
+    const map = new Map();
+    for (const f of active) {
+      const label = String(f.colorName || '').trim();
+      if (!label) continue;
+      const key = normalizeColorKey(label);
+      if (!map.has(key)) {
+        map.set(key, { key, label, hex: f.colorHex || '#6b7280', count: 1 });
+      } else {
+        map.get(key).count++;
+      }
+    }
+    return Array.from(map.values()).sort((a, b) => a.label.localeCompare(b.label, 'it', { sensitivity: 'base' }));
+  }
+
+  function renderFilamentColorFilterBar(containerEl, activeColorKey, onSelectColor) {
+    if (!containerEl) return;
+    const colors = getUniqueFilamentColors();
+    containerEl.innerHTML = '';
+    if (colors.length < 2) {
+      containerEl.classList.add('hidden');
+      return;
+    }
+    containerEl.classList.remove('hidden');
+    const frag = document.createDocumentFragment();
+
+    const allBtn = document.createElement('button');
+    allBtn.type = 'button';
+    allBtn.className = 'fil-color-chip' + (!activeColorKey ? ' active' : '');
+    allBtn.textContent = 'Tutti i colori';
+    allBtn.addEventListener('click', () => onSelectColor(''));
+    frag.appendChild(allBtn);
+
+    for (const c of colors) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'fil-color-chip' + (activeColorKey === c.key ? ' active' : '');
+      btn.title = `Mostra solo filamenti colore ${c.label} (${c.count})`;
+
+      const dot = document.createElement('span');
+      dot.className = 'chip-dot';
+      dot.style.background = c.hex;
+
+      const lbl = document.createElement('span');
+      lbl.textContent = c.label;
+
+      const cnt = document.createElement('span');
+      cnt.className = 'chip-cnt';
+      cnt.textContent = String(c.count);
+
+      btn.append(dot, lbl, cnt);
+      btn.addEventListener('click', () => onSelectColor(activeColorKey === c.key ? '' : c.key));
+      frag.appendChild(btn);
+    }
+
+    containerEl.appendChild(frag);
+  }
+
+  function refreshFilamentPickerOptions(selectedId = null, { autoSelectSingle = false } = {}) {
+    const sel = $('f-filament-id');
+    if (!sel) return;
+    const prev = selectedId !== null ? selectedId : sel.value;
+    const allActive = getActiveFilaments().slice().sort((a, b) => (a.code || '').localeCompare(b.code || '', 'it'));
+
+    const colors = getUniqueFilamentColors();
+    if (state.editorFilColorFilter && !colors.some((c) => c.key === state.editorFilColorFilter)) {
+      state.editorFilColorFilter = '';
+    }
+
+    const filtered = state.editorFilColorFilter
+      ? allActive.filter((f) => normalizeColorKey(f.colorName) === state.editorFilColorFilter)
+      : allActive;
+
+    const activeColorObj = colors.find((c) => c.key === state.editorFilColorFilter);
+    const placeholder = activeColorObj
+      ? `— Solo colore ${activeColorObj.label} (${filtered.length} ${filtered.length === 1 ? 'bobina' : 'bobine'}) —`
+      : '— Nessun filamento specifico collegato —';
+
+    sel.innerHTML = '';
+    const phOpt = document.createElement('option');
+    phOpt.value = '';
+    phOpt.textContent = placeholder;
+    sel.appendChild(phOpt);
+
+    for (const f of filtered) {
+      const opt = document.createElement('option');
+      opt.value = f.id;
+      const st = normalizeFilamentAvailability(f.availability);
+      const tPart = f.type ? ` · ${f.type}` : '';
+      const stPart = st !== 'Disponibile' ? ` [${st.toUpperCase()}]` : '';
+      const spOpt = getFilamentSpoolMetrics(f);
+      opt.textContent = `[${f.code}] ${f.model}${tPart} — ${f.colorName} (${spOpt.remaining}g) · ${f.location}${stPart}`;
+      sel.appendChild(opt);
+    }
+
+    if (filtered.some((f) => f.id === prev)) {
+      sel.value = prev;
+    } else if (autoSelectSingle && state.editorFilColorFilter && filtered.length === 1) {
+      sel.value = filtered[0].id;
+      applySelectedFilamentToEditor(filtered[0].id);
+    } else {
+      sel.value = '';
+    }
+
+    renderFilamentColorFilterBar($('editor-fil-color-bar'), state.editorFilColorFilter, (colorKey) => {
+      state.editorFilColorFilter = colorKey;
+      refreshFilamentPickerOptions(null, { autoSelectSingle: true });
+    });
+    updateEditorFilamentBadge();
+  }
+
+  function updateEditorFilamentBadge() {
+    const badge = $('editor-filament-badge');
+    const sel = $('f-filament-id');
+    if (!badge || !sel) return;
+    const f = findFilamentById(sel.value);
+    renderFilamentAvailabilityAlert($('editor-filament-alert'), sel.value);
+    if (!f) {
+      badge.classList.add('hidden');
+      badge.innerHTML = '';
+      return;
+    }
+    badge.innerHTML = '';
+    const dot = document.createElement('span');
+    dot.className = 'spool-swatch-sm';
+    dot.style.background = f.colorHex || '#6b7280';
+    const st = normalizeFilamentAvailability(f.availability);
+    const txt = document.createElement('span');
+    txt.textContent = `${f.colorName} · ${f.location} · ${st}`;
+    badge.append(dot, txt);
+    badge.classList.remove('hidden');
+  }
+
+  function refreshFilamentFilterDropdowns() {
+    const active = getActiveFilaments();
+    const types = Array.from(new Set(active.map((f) => (f.type || '').trim()).filter(Boolean)))
+      .sort((a, b) => a.localeCompare(b, 'it', { sensitivity: 'base' }));
+    const models = Array.from(new Set(active.map((f) => (f.model || '').trim()).filter(Boolean)))
+      .sort((a, b) => a.localeCompare(b, 'it', { sensitivity: 'base' }));
+    const locs = Array.from(new Set(active.map((f) => (f.location || '').trim()).filter(Boolean)))
+      .sort((a, b) => a.localeCompare(b, 'it', { sensitivity: 'base' }));
+
+    const tSel = $('fil-type-filter');
+    if (tSel) {
+      const prevT = state.filTypeFilter;
+      tSel.innerHTML = '<option value="">Tutti i tipi</option>';
+      for (const t of types) {
+        const o = document.createElement('option');
+        o.value = t; o.textContent = t;
+        tSel.appendChild(o);
+      }
+      tSel.value = types.includes(prevT) ? prevT : '';
+      state.filTypeFilter = tSel.value;
+    }
+
+    const mSel = $('fil-model-filter');
+    const prevM = state.filModelFilter;
+    mSel.innerHTML = '<option value="">Tutti i modelli</option>';
+    for (const m of models) {
+      const o = document.createElement('option');
+      o.value = m; o.textContent = m;
+      mSel.appendChild(o);
+    }
+    mSel.value = models.includes(prevM) ? prevM : '';
+    state.filModelFilter = mSel.value;
+
+    const lSel = $('fil-location-filter');
+    const prevL = state.filLocationFilter;
+    lSel.innerHTML = '<option value="">Tutte le ubicazioni</option>';
+    for (const l of locs) {
+      const o = document.createElement('option');
+      o.value = l; o.textContent = l;
+      lSel.appendChild(o);
+    }
+    lSel.value = locs.includes(prevL) ? prevL : '';
+    state.filLocationFilter = lSel.value;
+
+    const cSel = $('fil-color-filter');
+    if (cSel) {
+      const colors = getUniqueFilamentColors();
+      const prevC = state.filColorFilter;
+      cSel.innerHTML = '<option value="">Tutti i colori</option>';
+      for (const c of colors) {
+        const o = document.createElement('option');
+        o.value = c.key;
+        o.textContent = `${c.label} (${c.count})`;
+        cSel.appendChild(o);
+      }
+      cSel.value = colors.some((c) => c.key === prevC) ? prevC : '';
+      state.filColorFilter = cSel.value;
+    }
+  }
+
+  function getFilteredFilaments() {
+    const q = state.search.trim().toLowerCase();
+    const active = getActiveFilaments();
+    const list = active.filter((f) => {
+      const st = normalizeFilamentAvailability(f.availability);
+      if (state.filAvailabilityFilter !== 'all' && st !== state.filAvailabilityFilter) return false;
+      if (state.filTypeFilter && (f.type || '').trim() !== state.filTypeFilter) return false;
+      if (state.filModelFilter && (f.model || '').trim() !== state.filModelFilter) return false;
+      if (state.filColorFilter && normalizeColorKey(f.colorName) !== state.filColorFilter) return false;
+      if (state.filGradeFilter) {
+        const gVal = normalizeReliabilityGrade(f.reliabilityGrade);
+        if (state.filGradeFilter === 'UNRATED' ? !!gVal : gVal !== state.filGradeFilter) return false;
+      }
+      if (state.filLocationFilter && (f.location || '').trim() !== state.filLocationFilter) return false;
+      if (q) {
+        const hay = [f.code, f.model, f.type, f.colorName, st, f.location, f.purchaseUrl, f.notes]
+          .filter(Boolean).join(' ').toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    const availRank = { 'Esaurito': 0, 'In esaurimento': 1, 'In ordine': 2, 'Disponibile': 3 };
+    list.sort((a, b) => {
+      switch (state.filSortBy) {
+        case 'grade-desc': {
+          const ga = normalizeReliabilityGrade(a.reliabilityGrade);
+          const gb = normalizeReliabilityGrade(b.reliabilityGrade);
+          const sa = ga ? GRADE_META[ga].score : 0;
+          const sb = gb ? GRADE_META[gb].score : 0;
+          if (sb !== sa) return sb - sa;
+          return (a.code || '').localeCompare(b.code || '', 'it');
+        }
+        case 'avail-asc':
+          return (availRank[normalizeFilamentAvailability(a.availability)] ?? 9) -
+                 (availRank[normalizeFilamentAvailability(b.availability)] ?? 9) ||
+                 (a.code || '').localeCompare(b.code || '', 'it');
+        case 'model-asc': return (a.model || '').localeCompare(b.model || '', 'it');
+        case 'type-asc': return (a.type || '').localeCompare(b.type || '', 'it');
+        case 'color-asc': return (a.colorName || '').localeCompare(b.colorName || '', 'it');
+        case 'location-asc': return (a.location || '').localeCompare(b.location || '', 'it');
+        case 'updated-desc': return (Date.parse(b.updatedAt || 0) || 0) - (Date.parse(a.updatedAt || 0) || 0);
+        case 'code-asc':
+        default:
+          return (a.code || '').localeCompare(b.code || '', 'it');
+      }
+    });
+    return list;
+  }
+
+  function syncFilamentKpiActiveUI() {
+    const row = $('fil-kpi-row');
+    if (!row) return;
+    row.querySelectorAll('[data-fil-kpi]').forEach((btn) => {
+      const isAct = btn.dataset.filKpi === state.filAvailabilityFilter;
+      btn.classList.toggle('kpi-active', isAct);
+      btn.setAttribute('aria-pressed', isAct ? 'true' : 'false');
+    });
+  }
+
+  function renderFilamentFilterChips() {
+    const bar = $('fil-active-filters-bar');
+    if (!bar) return;
+    bar.innerHTML = '';
+    const chips = [];
+    if (state.filAvailabilityFilter !== 'all') {
+      chips.push({
+        label: `Stato: ${state.filAvailabilityFilter}`,
+        clear: () => {
+          state.filAvailabilityFilter = 'all';
+          $('fil-availability-filters').querySelectorAll('.seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.favail === 'all'));
+          renderFilamentsView();
+        }
+      });
+    }
+    if (state.filTypeFilter) {
+      chips.push({
+        label: `Tipo: ${state.filTypeFilter}`,
+        clear: () => { state.filTypeFilter = ''; $('fil-type-filter').value = ''; renderFilamentsView(); }
+      });
+    }
+    if (state.filModelFilter) {
+      chips.push({
+        label: `Modello: ${state.filModelFilter}`,
+        clear: () => { state.filModelFilter = ''; $('fil-model-filter').value = ''; renderFilamentsView(); }
+      });
+    }
+    if (state.filColorFilter) {
+      const cObj = getUniqueFilamentColors().find((c) => c.key === state.filColorFilter);
+      chips.push({
+        label: `Colore: ${cObj ? cObj.label : state.filColorFilter}`,
+        clear: () => { state.filColorFilter = ''; if ($('fil-color-filter')) $('fil-color-filter').value = ''; renderFilamentsView(); }
+      });
+    }
+    if (state.filGradeFilter) {
+      chips.push({
+        label: state.filGradeFilter === 'UNRATED' ? 'Target: Non valutato' : `Target: ${state.filGradeFilter}`,
+        clear: () => { state.filGradeFilter = ''; if ($('fil-grade-filter')) $('fil-grade-filter').value = ''; renderFilamentsView(); }
+      });
+    }
+    if (state.filLocationFilter) {
+      chips.push({
+        label: `Ubicazione: ${state.filLocationFilter}`,
+        clear: () => { state.filLocationFilter = ''; $('fil-location-filter').value = ''; renderFilamentsView(); }
+      });
+    }
+    if (state.search.trim()) {
+      chips.push({
+        label: `Ricerca: "${state.search.trim()}"`,
+        clear: () => { state.search = ''; $('search-input').value = ''; $('btn-search-clear').classList.add('hidden'); renderFilamentsView(); }
+      });
+    }
+    bar.classList.toggle('hidden', chips.length === 0);
+    for (const c of chips) {
+      const el = document.createElement('span');
+      el.className = 'filter-chip';
+      const txt = document.createElement('span');
+      txt.textContent = c.label;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.textContent = '×';
+      btn.addEventListener('click', c.clear);
+      el.append(txt, btn);
+      bar.appendChild(el);
+    }
+  }
+
+  async function cycleFilamentAvailability(filId) {
+    const f = findFilamentById(filId);
+    if (!f) return;
+    const next = nextFilamentAvailability(f.availability);
+    f.availability = next;
+    f.updatedAt = new Date().toISOString();
+    f.updatedBy = state.settings.operatorName || 'Operatore';
+    await saveFilamentsToStorage(true);
+    renderFilamentsView();
+    showToast(`Filamento ${f.code} impostato su "${next}".`, 'success');
+  }
+
+
+  // ---------- FILAMENT RELIABILITY TARGET A–F ENGINE (v4.3) ----------
+  const RELIABILITY_GRADES = ['A', 'B', 'C', 'D', 'E', 'F'];
+  const GRADE_META = {
+    'A': { score: 6, label: 'Eccellente', pct: 100 },
+    'B': { score: 5, label: 'Ottimo', pct: 84 },
+    'C': { score: 4, label: 'Discreto', pct: 68 },
+    'D': { score: 3, label: 'Mediocre', pct: 50 },
+    'E': { score: 2, label: 'Scarso', pct: 32 },
+    'F': { score: 1, label: 'Sconsigliato', pct: 16 }
+  };
+
+  function normalizeReliabilityGrade(g) {
+    const s = String(g || '').trim().toUpperCase();
+    return RELIABILITY_GRADES.includes(s) ? s : '';
+  }
+
+  function scoreToReliabilityGrade(avgScore) {
+    if (!avgScore || isNaN(avgScore)) return '';
+    if (avgScore >= 5.5) return 'A';
+    if (avgScore >= 4.5) return 'B';
+    if (avgScore >= 3.5) return 'C';
+    if (avgScore >= 2.5) return 'D';
+    if (avgScore >= 1.5) return 'E';
+    return 'F';
+  }
+
+  function syncFilamentGradeSelectorUI(gradeVal) {
+    const g = normalizeReliabilityGrade(gradeVal);
+    state.editingFilGrade = g;
+    const wrap = $('fil-grade-selector');
+    if (wrap) {
+      wrap.querySelectorAll('button[data-grade]').forEach((b) => {
+        b.classList.toggle('active', b.dataset.grade === g);
+      });
+    }
+    const desc = $('fil-grade-desc');
+    if (desc) {
+      desc.textContent = g ? `(Target ${g} — ${GRADE_META[g].label})` : '(Target A–F · opzionale)';
+    }
+  }
+
+  async function cycleFilamentReliabilityGrade(filId) {
+    const f = findFilamentById(filId);
+    if (!f) return;
+    const cur = normalizeReliabilityGrade(f.reliabilityGrade);
+    const seq = ['', 'A', 'B', 'C', 'D', 'E', 'F'];
+    const next = seq[(seq.indexOf(cur) + 1) % seq.length];
+    f.reliabilityGrade = next;
+    f.updatedAt = new Date().toISOString();
+    f.updatedBy = state.settings.operatorName || 'Operatore';
+    await saveFilamentsToStorage(true);
+    renderFilamentsView();
+    showToast(
+      next ? `Affidabilità ${f.code}: Target ${next} (${GRADE_META[next].label}).` : `Affidabilità ${f.code} rimossa.`,
+      'info'
+    );
+  }
+
+  function renderBrandReliabilityPanel(activeFilaments) {
+    const panel = $('fil-reliability-panel');
+    const grid = $('fil-reliability-brands');
+    const summary = $('fil-reliability-summary');
+    if (!panel || !grid) return;
+
+    if (!activeFilaments || activeFilaments.length === 0) {
+      panel.classList.add('hidden');
+      grid.innerHTML = '';
+      return;
+    }
+
+    const byBrand = new Map();
+    for (const f of activeFilaments) {
+      const brand = String(f.model || '').trim() || 'Generico';
+      const key = brand.toLowerCase();
+      if (!byBrand.has(key)) {
+        byBrand.set(key, { brand, count: 0, ratedCount: 0, scoreSum: 0, prices: [] });
+      }
+      const entry = byBrand.get(key);
+      entry.count++;
+      const g = normalizeReliabilityGrade(f.reliabilityGrade);
+      if (g) {
+        entry.ratedCount++;
+        entry.scoreSum += GRADE_META[g].score;
+      }
+      if (f.pricePerKg !== '' && f.pricePerKg !== null && f.pricePerKg !== undefined && !isNaN(Number(f.pricePerKg))) {
+        entry.prices.push(Number(f.pricePerKg));
+      }
+    }
+
+    const brands = Array.from(byBrand.values()).map((b) => {
+      const avgScore = b.ratedCount > 0 ? (b.scoreSum / b.ratedCount) : 0;
+      const grade = b.ratedCount > 0 ? scoreToReliabilityGrade(avgScore) : '';
+      const avgPrice = b.prices.length > 0 ? (b.prices.reduce((x, y) => x + y, 0) / b.prices.length) : null;
+      return Object.assign({}, b, { avgScore, grade, avgPrice });
+    });
+
+    brands.sort((a, b) => (b.avgScore - a.avgScore) || (b.count - a.count) || a.brand.localeCompare(b.brand, 'it'));
+
+    panel.classList.remove('hidden');
+    const totalRated = activeFilaments.filter((f) => !!normalizeReliabilityGrade(f.reliabilityGrade)).length;
+    if (summary) {
+      summary.textContent = totalRated > 0
+        ? `${totalRated}/${activeFilaments.length} bobine valutate · Clicca una marca per filtrare`
+        : 'Clicca il badge "—" su una bobina (o nel modale) per assegnare un target da A ad F';
+    }
+
+    const frag = document.createDocumentFragment();
+    for (const b of brands) {
+      const card = document.createElement('button');
+      card.type = 'button';
+      const isSelected = state.filModelFilter && state.filModelFilter.toLowerCase() === b.brand.toLowerCase();
+      card.className = 'reliability-brand-card' + (isSelected ? ' active' : '');
+      card.title = `Filtra le bobine ${b.brand}`;
+
+      const top = document.createElement('div');
+      top.className = 'reliability-brand-top';
+      const name = document.createElement('span');
+      name.className = 'reliability-brand-name';
+      name.textContent = b.brand;
+
+      const badge = document.createElement('span');
+      badge.className = 'grade-pill ' + (b.grade ? `grade-${b.grade}` : 'grade-none');
+      badge.textContent = b.grade ? `${b.grade} · ${GRADE_META[b.grade].label}` : 'N/D';
+
+      top.append(name, badge);
+
+      const track = document.createElement('div');
+      track.className = 'reliability-bar-track';
+      const fill = document.createElement('div');
+      fill.className = 'reliability-bar-fill ' + (b.grade ? `grade-${b.grade}` : 'grade-none');
+      fill.style.width = b.grade ? `${GRADE_META[b.grade].pct}%` : '8%';
+      track.appendChild(fill);
+
+      const meta = document.createElement('div');
+      meta.className = 'reliability-brand-meta';
+      const leftM = document.createElement('span');
+      leftM.textContent = b.ratedCount > 0 ? `${b.ratedCount}/${b.count} valutate` : `${b.count} ${b.count === 1 ? 'bobina' : 'bobine'}`;
+      const rightM = document.createElement('span');
+      rightM.textContent = b.avgPrice !== null ? `${formatMoney(b.avgPrice)}/kg` : '— €/kg';
+      meta.append(leftM, rightM);
+
+      card.append(top, track, meta);
+      card.addEventListener('click', () => {
+        state.filModelFilter = isSelected ? '' : b.brand;
+        if ($('fil-model-filter')) $('fil-model-filter').value = state.filModelFilter;
+        renderFilamentsView();
+      });
+      frag.appendChild(card);
+    }
+    grid.replaceChildren(frag);
+  }
+
+  function renderFilamentsView() {
+    updateResetFiltersVisibility();
+    refreshFilamentFilterDropdowns();
+    renderFilamentFilterChips();
+    syncFilamentKpiActiveUI();
+    const active = getActiveFilaments();
+    renderBrandReliabilityPanel(active);
+    const list = getFilteredFilaments();
+
+    const cntAvail = active.filter((f) => normalizeFilamentAvailability(f.availability) === 'Disponibile').length;
+    const cntLow = active.filter((f) => normalizeFilamentAvailability(f.availability) === 'In esaurimento').length;
+    const cntOut = active.filter((f) => normalizeFilamentAvailability(f.availability) === 'Esaurito').length;
+    const prices = active.map((f) => f.pricePerKg).filter((v) => v !== '' && v !== null && v !== undefined && !isNaN(Number(v))).map(Number);
+
+    $('fil-stat-total').textContent = active.length;
+    $('fil-stat-avail').textContent = cntAvail;
+    $('fil-stat-low').textContent = cntLow;
+    $('fil-stat-out').textContent = cntOut;
+    $('fil-stat-avgprice').textContent = prices.length > 0
+      ? formatMoney(prices.reduce((a, b) => a + b, 0) / prices.length)
+      : '—';
+
+    $('fil-results-count').textContent = list.length === active.length
+      ? `${list.length} ${list.length === 1 ? 'bobina' : 'bobine'}`
+      : `${list.length} / ${active.length} bobine`;
+
+    const gridEl = $('filaments-grid');
+    const tblWrap = $('filaments-table-wrap');
+    const tbody = $('filaments-table-body');
+    const emptyEl = $('filaments-empty');
+
+    if (list.length === 0) {
+      gridEl.innerHTML = '';
+      tbody.innerHTML = '';
+      gridEl.classList.add('hidden');
+      tblWrap.classList.add('hidden');
+      emptyEl.classList.remove('hidden');
+      const isFilFiltered = active.length > 0;
+      $('btn-fil-empty-reset').classList.toggle('hidden', !isFilFiltered);
+      $('btn-fil-empty-new').classList.toggle('hidden', isFilFiltered);
+      $('btn-fil-load-demo').classList.toggle('hidden', isFilFiltered);
+      $('filaments-empty-msg').textContent = !isFilFiltered
+        ? 'Registra i tuoi filamenti con modello, tipo, colore, stato di disponibilità, ubicazione e link d\'acquisto.'
+        : 'Nessun filamento corrisponde ai filtri o alla ricerca corrente.';
+      return;
+    }
+
+    emptyEl.classList.add('hidden');
+
+    if (state.filViewMode === 'grid') {
+      gridEl.classList.remove('hidden');
+      tblWrap.classList.add('hidden');
+      const fFrag = document.createDocumentFragment();
+
+      for (const f of list) {
+        const usedCount = state.parts.filter((p) => p.filamentId === f.id).length;
+        const avail = normalizeFilamentAvailability(f.availability);
+        const safeBuyUrl = sanitizeExternalUrl(f.purchaseUrl);
+        const isUrgent = avail === 'Esaurito' || avail === 'In esaurimento';
+
+        const card = document.createElement('article');
+        card.className = 'filament-card' + (avail === 'Esaurito' ? ' is-out-of-stock' : avail === 'In esaurimento' ? ' is-low-stock' : '');
+        card.addEventListener('click', () => openFilamentModal(f.id, false));
+
+        const ribbon = document.createElement('div');
+        ribbon.className = 'filament-card-ribbon';
+        ribbon.style.background = f.colorHex || '#6b7280';
+
+        const body = document.createElement('div');
+        body.className = 'filament-card-body';
+
+        const top = document.createElement('div');
+        top.className = 'filament-card-top';
+
+        const codeChip = document.createElement('span');
+        codeChip.className = 'id-chip';
+        codeChip.textContent = f.code;
+        codeChip.title = 'Clicca per copiare il codice filamento';
+        codeChip.addEventListener('click', async (e) => {
+          e.stopPropagation();
+          try { await navigator.clipboard.writeText(f.code); showToast(`Codice ${f.code} copiato.`, 'success'); } catch { /* ignore */ }
+        });
+
+        const statusBtn = document.createElement('button');
+        statusBtn.type = 'button';
+        statusBtn.className = filamentAvailabilityBadgeClass(avail) + ' clickable-status';
+        statusBtn.textContent = avail;
+        statusBtn.title = 'Clicca per cambiare stato di disponibilità';
+        statusBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          cycleFilamentAvailability(f.id);
+        });
+
+        const gVal = normalizeReliabilityGrade(f.reliabilityGrade);
+        const gradeBtn = document.createElement('button');
+        gradeBtn.type = 'button';
+        gradeBtn.className = 'grade-pill ' + (gVal ? `grade-${gVal}` : 'grade-none');
+        gradeBtn.textContent = gVal || '—';
+        gradeBtn.title = gVal ? `Affidabilità Target ${gVal} (${GRADE_META[gVal].label}) — clicca per cambiare` : 'Clicca per assegnare affidabilità (A–F)';
+        gradeBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          cycleFilamentReliabilityGrade(f.id);
+        });
+
+        const topRight = document.createElement('div');
+        topRight.style.display = 'inline-flex';
+        topRight.style.alignItems = 'center';
+        topRight.style.gap = '5px';
+        topRight.append(gradeBtn, statusBtn);
+
+        top.append(codeChip, topRight);
+
+        const colorRow = document.createElement('div');
+        colorRow.className = 'filament-color-row';
+        const swatch = document.createElement('span');
+        swatch.className = 'spool-swatch';
+        swatch.style.background = f.colorHex || '#6b7280';
+        const colTxt = document.createElement('div');
+        colTxt.style.minWidth = '0';
+        const modTitle = document.createElement('h3');
+        modTitle.className = 'filament-model-title';
+        modTitle.textContent = f.model;
+        const colName = document.createElement('div');
+        colName.className = 'filament-color-name';
+        colName.textContent = f.colorName;
+        colTxt.append(modTitle, colName);
+        colorRow.append(swatch, colTxt);
+
+        const metaStrip = document.createElement('div');
+        metaStrip.className = 'filament-meta-strip';
+
+        if (f.type) {
+          const tp = document.createElement('span');
+          tp.className = 'filament-type-pill';
+          tp.textContent = f.type;
+          metaStrip.appendChild(tp);
+        }
+
+        const locPill = document.createElement('span');
+        locPill.className = 'filament-loc-pill';
+        locPill.textContent = 'Pos: ' + (f.location || 'Non assegnata');
+        metaStrip.appendChild(locPill);
+
+        if (f.pricePerKg !== '' && f.pricePerKg !== null && !isNaN(Number(f.pricePerKg))) {
+          const priceTag = document.createElement('span');
+          priceTag.className = 'spec-chip';
+          priceTag.textContent = `${formatMoney(f.pricePerKg)}/kg`;
+          metaStrip.appendChild(priceTag);
+        }
+
+        const sp = getFilamentSpoolMetrics(f);
+        const meterWrap = document.createElement('div');
+        meterWrap.className = 'spool-meter-wrap';
+        const mHead = document.createElement('div');
+        mHead.className = 'spool-meter-head';
+        const mLeft = document.createElement('span');
+        mLeft.textContent = `Residuo: ${sp.remaining} / ${sp.initial} g${sp.tare !== null ? ' · Tara ' + sp.tare + 'g' : ''}`;
+        const mPct = document.createElement('span');
+        mPct.className = 'spool-meter-pct' + (sp.level !== 'ok' ? ' ' + sp.level : '');
+        mPct.textContent = `${sp.pct}%`;
+        mHead.append(mLeft, mPct);
+        const mTrack = document.createElement('div');
+        mTrack.className = 'spool-meter-track';
+        const mFill = document.createElement('div');
+        mFill.className = 'spool-meter-fill' + (sp.level !== 'ok' ? ' ' + sp.level : '');
+        mFill.style.width = `${sp.pct}%`;
+        mTrack.appendChild(mFill);
+        meterWrap.append(mHead, mTrack);
+
+        body.append(top, colorRow, metaStrip, meterWrap);
+
+        if (f.notes) {
+          const nt = document.createElement('div');
+          nt.style.fontSize = '11.5px';
+          nt.style.color = 'var(--text-muted)';
+          nt.style.overflow = 'hidden';
+          nt.style.textOverflow = 'ellipsis';
+          nt.style.whiteSpace = 'nowrap';
+          nt.textContent = f.notes;
+          body.appendChild(nt);
+        }
+
+        const foot = document.createElement('div');
+        foot.className = 'filament-card-footer';
+        const usage = document.createElement('span');
+        usage.style.color = 'var(--text-muted)';
+        usage.textContent = usedCount > 0 ? `Collegato a ${usedCount} ${usedCount === 1 ? 'articolo' : 'articoli'}` : 'Non assegnato';
+
+        const acts = document.createElement('div');
+        acts.style.display = 'flex';
+        acts.style.gap = '4px';
+        acts.style.flexWrap = 'wrap';
+
+        if (safeBuyUrl) {
+          const aBuy = document.createElement('a');
+          aBuy.href = safeBuyUrl;
+          aBuy.target = '_blank';
+          aBuy.rel = 'noopener noreferrer';
+          aBuy.className = 'btn-restock-link' + (isUrgent ? ' urgent' : '');
+          aBuy.textContent = isUrgent ? 'Riordina ↗' : 'Acquista ↗';
+          aBuy.title = 'Apri pagina prodotto del fornitore';
+          aBuy.addEventListener('click', (e) => e.stopPropagation());
+          acts.appendChild(aBuy);
+        }
+
+        const bWeigh = document.createElement('button');
+        bWeigh.type = 'button';
+        bWeigh.className = 'btn btn-xs btn-copper';
+        bWeigh.textContent = 'Pesa';
+        bWeigh.title = 'Calcola i grammi residui pesando la bobina sulla bilancia (peso lordo − tara)';
+        bWeigh.addEventListener('click', (e) => { e.stopPropagation(); openWeighSpoolModal({ mode: 'direct', filId: f.id }); });
+
+        const bQr = document.createElement('button');
+        bQr.type = 'button';
+        bQr.className = 'btn btn-xs';
+        bQr.textContent = 'QR';
+        bQr.title = 'Stampa etichetta QR bobina';
+        bQr.addEventListener('click', (e) => { e.stopPropagation(); printFilamentQrLabels([f]); });
+
+        const bEd = document.createElement('button');
+        bEd.type = 'button';
+        bEd.className = 'btn btn-xs btn-primary';
+        bEd.textContent = 'Modifica';
+        bEd.addEventListener('click', (e) => { e.stopPropagation(); openFilamentModal(f.id, false); });
+
+        acts.append(bWeigh, bQr, bEd);
+        foot.append(usage, acts);
+        body.appendChild(foot);
+        card.append(ribbon, body);
+        fFrag.appendChild(card);
+      }
+      gridEl.replaceChildren(fFrag);
+    } else {
+      gridEl.classList.add('hidden');
+      tblWrap.classList.remove('hidden');
+      const ftFrag = document.createDocumentFragment();
+
+      for (const f of list) {
+        const avail = normalizeFilamentAvailability(f.availability);
+        const safeBuyUrl = sanitizeExternalUrl(f.purchaseUrl);
+        const isUrgent = avail === 'Esaurito' || avail === 'In esaurimento';
+
+        const tr = document.createElement('tr');
+        tr.className = 'clickable';
+        tr.addEventListener('click', () => openFilamentModal(f.id, false));
+
+        const tdCode = document.createElement('td');
+        const spCode = document.createElement('span');
+        spCode.className = 'id-chip';
+        spCode.textContent = f.code;
+        tdCode.appendChild(spCode);
+
+        const tdSt = document.createElement('td');
+        const stBtn = document.createElement('button');
+        stBtn.type = 'button';
+        stBtn.className = filamentAvailabilityBadgeClass(avail) + ' clickable-status';
+        stBtn.textContent = avail;
+        stBtn.title = 'Clicca per cambiare stato';
+        stBtn.addEventListener('click', (e) => { e.stopPropagation(); cycleFilamentAvailability(f.id); });
+        tdSt.appendChild(stBtn);
+
+        const tdMod = document.createElement('td');
+        const mStrong = document.createElement('span');
+        mStrong.style.fontWeight = '700';
+        mStrong.textContent = f.model;
+        tdMod.appendChild(mStrong);
+        if (f.type) {
+          const tp = document.createElement('span');
+          tp.className = 'filament-type-pill';
+          tp.style.marginLeft = '6px';
+          tp.textContent = f.type;
+          tdMod.appendChild(tp);
+        }
+
+        const tdCol = document.createElement('td');
+        const cWrap = document.createElement('div');
+        cWrap.style.display = 'flex';
+        cWrap.style.alignItems = 'center';
+        cWrap.style.gap = '7px';
+        const sw = document.createElement('span');
+        sw.className = 'spool-swatch-sm';
+        sw.style.background = f.colorHex || '#6b7280';
+        const cn = document.createElement('span');
+        cn.textContent = f.colorName;
+        cWrap.append(sw, cn);
+        tdCol.appendChild(cWrap);
+
+        const spT = getFilamentSpoolMetrics(f);
+        const tdRem = document.createElement('td');
+        const remBox = document.createElement('div');
+        remBox.className = 'spool-table-cell';
+        const remTxt = document.createElement('div');
+        remTxt.style.fontFamily = 'var(--mono)';
+        remTxt.style.fontSize = '11px';
+        remTxt.style.fontWeight = '700';
+        remTxt.textContent = `${spT.remaining} g (${spT.pct}%)`;
+        const remTrk = document.createElement('div');
+        remTrk.className = 'spool-meter-track';
+        const remFl = document.createElement('div');
+        remFl.className = 'spool-meter-fill' + (spT.level !== 'ok' ? ' ' + spT.level : '');
+        remFl.style.width = `${spT.pct}%`;
+        remTrk.appendChild(remFl);
+        remBox.append(remTxt, remTrk);
+        tdRem.appendChild(remBox);
+
+        const tdLoc = document.createElement('td');
+        tdLoc.textContent = f.location || '—';
+
+        const tdPrice = document.createElement('td');
+        tdPrice.textContent = f.pricePerKg !== '' && f.pricePerKg !== null && !isNaN(Number(f.pricePerKg))
+          ? `${formatMoney(f.pricePerKg)}/kg`
+          : '—';
+
+        const tdBuy = document.createElement('td');
+        if (safeBuyUrl) {
+          const aBuy = document.createElement('a');
+          aBuy.href = safeBuyUrl;
+          aBuy.target = '_blank';
+          aBuy.rel = 'noopener noreferrer';
+          aBuy.className = 'btn-restock-link' + (isUrgent ? ' urgent' : '');
+          aBuy.textContent = isUrgent ? 'Riordina ↗' : 'Link ↗';
+          aBuy.addEventListener('click', (e) => e.stopPropagation());
+          tdBuy.appendChild(aBuy);
+        } else {
+          tdBuy.style.color = 'var(--text-muted)';
+          tdBuy.textContent = '—';
+        }
+
+        const tdAct = document.createElement('td');
+        const wAct = document.createElement('div');
+        wAct.style.display = 'flex';
+        wAct.style.gap = '4px';
+
+        const bWeigh = document.createElement('button');
+        bWeigh.type = 'button';
+        bWeigh.className = 'btn btn-xs btn-copper';
+        bWeigh.textContent = 'Pesa';
+        bWeigh.title = 'Pesa bobina sulla bilancia';
+        bWeigh.addEventListener('click', (e) => { e.stopPropagation(); openWeighSpoolModal({ mode: 'direct', filId: f.id }); });
+
+        const bQr = document.createElement('button');
+        bQr.type = 'button';
+        bQr.className = 'btn btn-xs';
+        bQr.textContent = 'QR';
+        bQr.addEventListener('click', (e) => { e.stopPropagation(); printFilamentQrLabels([f]); });
+
+        const bEd = document.createElement('button');
+        bEd.type = 'button';
+        bEd.className = 'btn btn-xs btn-primary';
+        bEd.textContent = 'Modifica';
+        bEd.addEventListener('click', (e) => { e.stopPropagation(); openFilamentModal(f.id, false); });
+
+        wAct.append(bWeigh, bQr, bEd);
+        tdAct.appendChild(wAct);
+        const tdGrade = document.createElement('td');
+        const gT = normalizeReliabilityGrade(f.reliabilityGrade);
+        const gBtnT = document.createElement('button');
+        gBtnT.type = 'button';
+        gBtnT.className = 'grade-pill ' + (gT ? `grade-${gT}` : 'grade-none');
+        gBtnT.textContent = gT || '—';
+        gBtnT.title = 'Clicca per cambiare target affidabilità (A–F)';
+        gBtnT.addEventListener('click', (e) => { e.stopPropagation(); cycleFilamentReliabilityGrade(f.id); });
+        tdGrade.appendChild(gBtnT);
+
+        tr.append(tdCode, tdSt, tdGrade, tdMod, tdCol, tdRem, tdLoc, tdPrice, tdBuy, tdAct);
+        ftFrag.appendChild(tr);
+      }
+      tbody.replaceChildren(ftFrag);
+    }
+  }
+
+  function updateFilamentAutoCode(force = false) {
+    const model = $('fil-model').value.trim();
+    const type = $('fil-type').value.trim();
+    const color = $('fil-color-name').value.trim();
+    const autoCode = generateFilamentCode(model, type, color, state.editingFilamentId);
+    const hint = $('fil-code-hint');
+
+    if (force || !state.filCodeManuallyEdited) {
+      $('fil-code').value = autoCode;
+      $('fm-code-badge').textContent = autoCode;
+      if (force) state.filCodeManuallyEdited = false;
+    }
+    if (hint) {
+      hint.textContent = `Formula: ${filamentToken(model, 3, 'MOD')} (Modello) - ${filamentToken(type, 6, 'TIP')} (Tipo) - ${filamentToken(color, 3, 'COL')} (Colore)`;
+    }
+  }
+
+  // ---------- SPOOLMANDB LOOKUP & PESA BOBINA CALCULATOR (v4.1) ----------
+  function updateSpoolmanColorChipUI() {
+    const chip = $('smdb-color-chip');
+    if (!chip) return;
+    if (!state.smdbColorFilter) {
+      chip.classList.add('hidden');
+      return;
+    }
+    $('smdb-color-chip-dot').style.background = state.smdbColorFilter.hex || '#6b7280';
+    $('smdb-color-chip-label').textContent = `Solo colore: ${state.smdbColorFilter.name || state.smdbColorFilter.hex}`;
+    chip.classList.remove('hidden');
+  }
+
+  function setSpoolmanColorFilter(hex, name, triggerRender = true) {
+    if (!hex && !name) {
+      state.smdbColorFilter = null;
+    } else {
+      state.smdbColorFilter = {
+        hex: hex || '#6b7280',
+        name: String(name || '').trim() || hex
+      };
+    }
+    updateSpoolmanColorChipUI();
+    if (triggerRender) renderSpoolmanSearchResults();
+  }
+
+  function resetSpoolmanSearchUI() {
+    state.smdbColorFilter = null;
+    updateSpoolmanColorChipUI();
+    if ($('smdb-search-input')) $('smdb-search-input').value = '';
+    if ($('btn-smdb-clear')) $('btn-smdb-clear').classList.add('hidden');
+    if ($('smdb-results')) {
+      $('smdb-results').innerHTML = '';
+      $('smdb-results').classList.add('hidden');
+    }
+  }
+
+  function updateSpoolmanStatusLabel() {
+    const el = $('smdb-status');
+    if (!el || typeof SpoolmanDB === 'undefined') return;
+    const st = SpoolmanDB.getStatus();
+    if (st.source === 'remote' || st.source === 'cache') {
+      el.textContent = `${st.count.toLocaleString('it-IT')} filamenti in cache`;
+    } else if (st.source === 'starter') {
+      el.textContent = `${st.count} preset offline`;
+    } else {
+      el.textContent = 'Pronto';
+    }
+  }
+
+  async function initSpoolmanDbInModal(forceRefresh = false) {
+    if (typeof SpoolmanDB === 'undefined') return;
+    const el = $('smdb-status');
+    if (el) el.textContent = forceRefresh ? 'Aggiornamento da SpoolmanDB...' : 'Caricamento DB...';
+    try {
+      await SpoolmanDB.ensureLoaded({ forceRefresh });
+      updateSpoolmanStatusLabel();
+      if (forceRefresh) {
+        const st = SpoolmanDB.getStatus();
+        showToast(`SpoolmanDB aggiornato (${st.count.toLocaleString('it-IT')} filamenti).`, 'success');
+      }
+      if (($('smdb-search-input') && $('smdb-search-input').value.trim()) || state.smdbColorFilter) {
+        renderSpoolmanSearchResults();
+      }
+    } catch {
+      updateSpoolmanStatusLabel();
+    }
+  }
+
+  function applySpoolmanSelection(item) {
+    if (!item) return;
+    $('fil-model').value = item.manufacturer || '';
+    $('fil-type').value = item.material || '';
+    $('fil-color-name').value = item.colorName || item.name || '';
+    $('fil-color-hex').value = item.colorHex || '#1a1d22';
+
+    if (item.weight && item.weight >= 50) {
+      $('fil-initial-g').value = String(item.weight);
+      if (!state.editingFilamentId) {
+        $('fil-remaining-g').value = String(item.weight);
+      }
+    }
+    if (item.spoolWeight !== null && item.spoolWeight !== undefined) {
+      $('fil-tare-g').value = String(item.spoolWeight);
+    }
+
+    const specLine = SpoolmanDB.formatSpecsNote(item);
+    const curNotes = $('fil-notes').value.trim();
+    if (specLine) {
+      if (!curNotes || /^Ugello \d+°C|^Piatto \d+°C|^Densità |^Bobina |^Tara /i.test(curNotes)) {
+        $('fil-notes').value = specLine;
+      } else if (!curNotes.includes(specLine)) {
+        $('fil-notes').value = `${specLine}\n${curNotes}`;
+      }
+    }
+
+    syncFilamentColorPresetHighlight();
+    if (!state.editingFilamentId) state.filCodeManuallyEdited = false;
+    updateFilamentAutoCode(false);
+    resetSpoolmanSearchUI();
+    showToast(
+      `Compilato da SpoolmanDB: ${item.manufacturer} ${item.material} — ${item.colorName}${item.spoolWeight !== null ? ' (Tara ' + item.spoolWeight + 'g)' : ''}.`,
+      'success'
+    );
+  }
+
+  function renderSpoolmanSearchResults() {
+    if (typeof SpoolmanDB === 'undefined') return;
+    const q = ($('smdb-search-input') ? $('smdb-search-input').value : '').trim();
+    const colorFilter = state.smdbColorFilter;
+    const box = $('smdb-results');
+    if ($('btn-smdb-clear')) $('btn-smdb-clear').classList.toggle('hidden', !q);
+    if (!box) return;
+    if (!q && !colorFilter) {
+      box.innerHTML = '';
+      box.classList.add('hidden');
+      return;
+    }
+
+    const hits = SpoolmanDB.search(q, { limit: 20, colorFilter });
+    box.innerHTML = '';
+    box.classList.remove('hidden');
+
+    if (hits.length === 0) {
+      const em = document.createElement('div');
+      em.style.padding = '10px 12px';
+      em.style.fontSize = '12px';
+      em.style.color = 'var(--text-muted)';
+      em.textContent = colorFilter
+        ? `Nessun filamento di colore "${colorFilter.name}" trovato in SpoolmanDB${q ? ' per "' + q + '"' : ''}.`
+        : `Nessun filamento trovato in SpoolmanDB per "${q}".`;
+      box.appendChild(em);
+      return;
+    }
+
+    const frag = document.createDocumentFragment();
+    for (const item of hits) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'smdb-item';
+
+      const left = document.createElement('div');
+      left.className = 'smdb-item-left';
+
+      const sw = document.createElement('span');
+      sw.className = 'spool-swatch-sm';
+      sw.style.background = item.colorHex;
+      left.appendChild(sw);
+
+      const col = document.createElement('div');
+      col.style.minWidth = '0';
+      const tEl = document.createElement('div');
+      tEl.className = 'smdb-item-title';
+      tEl.textContent = `${item.manufacturer} · ${item.name}`;
+
+      const subParts = [`${item.weight} g`];
+      if (item.spoolWeight !== null) subParts.push(`Tara ${item.spoolWeight} g`);
+      if (item.extruderTemp) subParts.push(`${item.extruderTemp}°C${item.bedTemp ? '/' + item.bedTemp + '°C' : ''}`);
+      if (item.spoolType) subParts.push(item.spoolType);
+      const sEl = document.createElement('div');
+      sEl.className = 'smdb-item-sub';
+      sEl.textContent = subParts.join(' · ');
+
+      col.append(tEl, sEl);
+      left.appendChild(col);
+
+      const tags = document.createElement('div');
+      tags.className = 'smdb-item-tags';
+      const matP = document.createElement('span');
+      matP.className = 'filament-type-pill';
+      matP.textContent = item.material;
+      tags.appendChild(matP);
+
+      btn.append(left, tags);
+      btn.addEventListener('click', () => applySpoolmanSelection(item));
+      frag.appendChild(btn);
+    }
+    box.appendChild(frag);
+  }
+
+  function renderWeighTarePresets(activeTare) {
+    const wrap = $('ws-tare-presets');
+    if (!wrap || typeof SpoolmanDB === 'undefined') return;
+    wrap.innerHTML = '';
+    for (const preset of SpoolmanDB.TARE_PRESETS) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'tare-preset-chip' + (Number(activeTare) === preset.grams ? ' active' : '');
+      b.textContent = `${preset.label} ${preset.grams}g`;
+      b.title = preset.hint;
+      b.addEventListener('click', () => {
+        $('ws-tare-g').value = String(preset.grams);
+        renderWeighTarePresets(preset.grams);
+        updateWeighSpoolPreview();
+      });
+      wrap.appendChild(b);
+    }
+  }
+
+  function computeWeighSpoolValues() {
+    const ctx = state.weighContext;
+    if (!ctx) return null;
+    const grossRaw = $('ws-gross-g').value;
+    const tareRaw = $('ws-tare-g').value;
+    const tare = tareRaw !== '' && !isNaN(parseFloat(tareRaw)) ? Math.max(0, Math.round(parseFloat(tareRaw))) : 0;
+    if (grossRaw === '' || isNaN(parseFloat(grossRaw))) {
+      return { valid: false, tare };
+    }
+    const gross = Math.max(0, Math.round(parseFloat(grossRaw) * 10) / 10);
+    const net = Math.max(0, Math.round((gross - tare) * 10) / 10);
+    const initial = Math.max(50, Number(ctx.initial) || 1000);
+    const threshold = Math.max(0, Number(ctx.threshold) || 0);
+    const pct = Math.max(0, Math.min(100, Math.round((net / initial) * 100)));
+    const nextStatus = net <= 0 ? 'Esaurito' : (net <= threshold ? 'In esaurimento' : 'Disponibile');
+    const level = net <= 0 ? 'err' : (net <= threshold ? 'warn' : 'ok');
+    return { valid: true, gross, tare, net, initial, threshold, pct, nextStatus, level, belowTare: gross < tare };
+  }
+
+  function updateWeighSpoolPreview() {
+    const res = computeWeighSpoolValues();
+    if (!res) return;
+    const big = $('ws-net-big');
+    const fLine = $('ws-formula-line');
+    const fill = $('ws-preview-fill');
+    const stEl = $('ws-next-status');
+
+    if (!res.valid) {
+      big.textContent = '— g';
+      fLine.textContent = 'Inserisci il peso lordo letto sulla bilancia per calcolare il residuo.';
+      fill.style.width = '0%';
+      fill.className = 'spool-meter-fill';
+      stEl.className = 'badge';
+      stEl.textContent = 'In attesa';
+      return;
+    }
+
+    big.textContent = `${res.net} g (${res.pct}%)`;
+    fLine.textContent = res.belowTare
+      ? `Attenzione: peso lordo (${res.gross} g) inferiore alla tara (${res.tare} g) -> impostato a 0 g.`
+      : `${res.gross} g (bilancia) − ${res.tare} g (tara) = ${res.net} g netti su ${res.initial} g`;
+    fill.style.width = `${res.pct}%`;
+    fill.className = 'spool-meter-fill' + (res.level !== 'ok' ? ' ' + res.level : '');
+    stEl.className = filamentAvailabilityBadgeClass(res.nextStatus);
+    stEl.textContent = res.nextStatus;
+  }
+
+  function openWeighSpoolModal({ mode = 'direct', filId = null } = {}) {
+    let ctx = null;
+    if (mode === 'direct') {
+      const f = findFilamentById(filId);
+      if (!f) return;
+      const sp = getFilamentSpoolMetrics(f);
+      ctx = {
+        mode: 'direct',
+        filId: f.id,
+        code: f.code,
+        title: `${f.model}${f.type ? ' · ' + f.type : ''} — ${f.colorName}`,
+        colorHex: f.colorHex || '#6b7280',
+        currentRem: sp.remaining,
+        initial: sp.initial,
+        threshold: sp.threshold,
+        tare: sp.tare !== null ? sp.tare : 250
+      };
+    } else {
+      const initG = Math.max(50, parseFloat($('fil-initial-g').value) || 1000);
+      const remG = Math.max(0, parseFloat($('fil-remaining-g').value) || 0);
+      const thrG = Math.max(0, parseFloat($('fil-low-threshold-g').value) || 150);
+      const tareIn = $('fil-tare-g').value;
+      const tareG = tareIn !== '' && !isNaN(parseFloat(tareIn)) ? Math.max(0, Math.round(parseFloat(tareIn))) : 250;
+      const mod = $('fil-model').value.trim() || 'Bobina';
+      const tp = $('fil-type').value.trim();
+      const cn = $('fil-color-name').value.trim();
+      ctx = {
+        mode: 'form',
+        filId: state.editingFilamentId,
+        code: $('fil-code').value.trim().toUpperCase() || 'MOD-TIP-COL',
+        title: `${mod}${tp ? ' · ' + tp : ''}${cn ? ' — ' + cn : ''}`,
+        colorHex: $('fil-color-hex').value || '#6b7280',
+        currentRem: remG,
+        initial: initG,
+        threshold: thrG,
+        tare: tareG
+      };
+    }
+
+    state.weighContext = ctx;
+    $('ws-code-badge').textContent = ctx.code;
+    $('ws-swatch').style.background = ctx.colorHex;
+    $('ws-title').textContent = ctx.title;
+    $('ws-current-rem').textContent = `Residuo attuale: ${ctx.currentRem} / ${ctx.initial} g`;
+    $('ws-gross-g').value = '';
+    $('ws-tare-g').value = String(ctx.tare);
+    renderWeighTarePresets(ctx.tare);
+    updateWeighSpoolPreview();
+
+    openModal('weigh-spool-modal');
+    setTimeout(() => $('ws-gross-g').focus(), 35);
+  }
+
+  async function submitWeighSpoolForm(e) {
+    if (e) e.preventDefault();
+    const res = computeWeighSpoolValues();
+    if (!res || !res.valid) {
+      showToast('Inserisci il peso lordo letto sulla bilancia (in grammi).', 'error');
+      return;
+    }
+
+    const ctx = state.weighContext;
+    if (!ctx) return;
+
+    if (ctx.mode === 'form') {
+      $('fil-remaining-g').value = String(res.net);
+      $('fil-tare-g').value = String(res.tare);
+      $('fil-availability').value = res.nextStatus;
+      closeModal('weigh-spool-modal');
+      showToast(`Calcolato residuo: ${res.net} g (${res.pct}% · ${res.nextStatus}). Salva il filamento per confermare.`, 'success');
+      return;
+    }
+
+    const f = findFilamentById(ctx.filId);
+    if (!f) {
+      closeModal('weigh-spool-modal');
+      return;
+    }
+    f.remainingGrams = res.net;
+    f.tareGrams = res.tare;
+    f.availability = res.nextStatus;
+    f.updatedAt = new Date().toISOString();
+    f.updatedBy = state.settings.operatorName || 'Operatore';
+    await saveFilamentsToStorage(true);
+    renderFilamentsView();
+    if (!$('editor-modal').classList.contains('hidden')) renderFilamentAvailabilityAlert();
+    closeModal('weigh-spool-modal');
+    showToast(`Bobina ${f.code} pesata: ${res.net} g residui (${res.pct}% · ${res.nextStatus}).`, 'success');
+  }
+
+
+  function syncFilamentColorPresetHighlight() {
+    const box = $('fil-color-presets');
+    if (!box) return;
+    const curHex = String($('fil-color-hex').value || '').toLowerCase();
+    const curName = String($('fil-color-name').value || '').trim().toLowerCase();
+    box.querySelectorAll('button[data-hex]').forEach((btn) => {
+      const matchHex = (btn.dataset.hex || '').toLowerCase() === curHex;
+      const matchName = curName && (btn.dataset.name || '').toLowerCase() === curName;
+      btn.classList.toggle('active', matchName || (matchHex && !curName));
+    });
+  }
+
+  function openFilamentModal(filId = null, fromPartEditor = false) {
+    state.editingFilamentId = filId;
+    state.quickAddFilamentFromEditor = !!fromPartEditor;
+
+    if (!filId) {
+      state.filCodeManuallyEdited = false;
+      $('fm-title').textContent = 'Nuovo Filamento';
+      $('fil-model').value = '';
+      $('fil-type').value = '';
+      $('fil-color-name').value = '';
+      $('fil-color-hex').value = '#1a1d22';
+      $('fil-availability').value = 'Disponibile';
+      syncFilamentGradeSelectorUI('');
+      $('fil-initial-g').value = '1000';
+      $('fil-remaining-g').value = '1000';
+      $('fil-tare-g').value = '';
+      $('fil-low-threshold-g').value = '150';
+      $('fil-location').value = '';
+      $('fil-price-kg').value = state.settings.defaultFilamentRate ?? 22;
+      $('fil-purchase-url').value = '';
+      $('fil-notes').value = '';
+      $('btn-fil-delete').classList.add('hidden');
+      $('btn-fil-print-qr').classList.add('hidden');
+      updateFilamentAutoCode(true);
+    } else {
+      const f = findFilamentById(filId);
+      if (!f) return;
+      state.filCodeManuallyEdited = true;
+      $('fm-title').textContent = 'Modifica Filamento';
+      $('fm-code-badge').textContent = f.code;
+      $('fil-code').value = f.code || '';
+      $('fil-model').value = f.model || '';
+      $('fil-type').value = f.type || '';
+      $('fil-color-name').value = f.colorName || '';
+      $('fil-color-hex').value = f.colorHex || '#1a1d22';
+      const spM = getFilamentSpoolMetrics(f);
+      $('fil-availability').value = normalizeFilamentAvailability(f.availability);
+      syncFilamentGradeSelectorUI(f.reliabilityGrade || '');
+      $('fil-initial-g').value = String(spM.initial);
+      $('fil-remaining-g').value = String(spM.remaining);
+      $('fil-tare-g').value = spM.tare !== null ? String(spM.tare) : '';
+      $('fil-low-threshold-g').value = String(spM.threshold);
+      $('fil-location').value = f.location || '';
+      $('fil-price-kg').value = f.pricePerKg ?? '';
+      $('fil-purchase-url').value = f.purchaseUrl || '';
+      $('fil-notes').value = f.notes || '';
+      $('btn-fil-delete').classList.remove('hidden');
+      $('btn-fil-print-qr').classList.remove('hidden');
+      updateFilamentAutoCode(false);
+    }
+    resetSpoolmanSearchUI();
+    initSpoolmanDbInModal(false);
+    syncFilamentColorPresetHighlight();
+    openModal('filament-modal');
+    if ($('filament-form')) $('filament-form').scrollTop = 0;
+    setTimeout(() => $('fil-model').focus(), 40);
+  }
+
+  async function saveFilamentForm(e) {
+    if (e) e.preventDefault();
+    const model = $('fil-model').value.trim();
+    const type = $('fil-type').value.trim();
+    const colorName = $('fil-color-name').value.trim();
+    const colorHex = $('fil-color-hex').value || '#1a1d22';
+    const initialGrams = Math.max(50, parseFloat($('fil-initial-g').value) || 1000);
+    const lowThresholdGrams = Math.max(0, parseFloat($('fil-low-threshold-g').value) || 0);
+    const tareInput = $('fil-tare-g').value;
+    const tareGrams = tareInput !== '' && !isNaN(parseFloat(tareInput)) ? Math.max(0, Math.round(parseFloat(tareInput))) : '';
+    const remInput = $('fil-remaining-g').value;
+    const remainingGrams = remInput !== '' && !isNaN(parseFloat(remInput)) ? Math.max(0, Math.round(parseFloat(remInput) * 10) / 10) : initialGrams;
+    let availability = normalizeFilamentAvailability($('fil-availability').value);
+    if (remainingGrams <= 0 && availability === 'Disponibile') availability = 'Esaurito';
+    else if (remainingGrams > 0 && remainingGrams <= lowThresholdGrams && availability === 'Disponibile') availability = 'In esaurimento';
+    const location = $('fil-location').value.trim();
+    const pricePerKg = $('fil-price-kg').value !== '' ? parseFloat($('fil-price-kg').value) : '';
+    const purchaseUrl = sanitizeExternalUrl($('fil-purchase-url').value);
+    const notes = $('fil-notes').value.trim();
+    let code = $('fil-code').value.trim().toUpperCase();
+
+    if (!model || !type || !colorName || !location) {
+      showToast('Compila Modello / Marca, Tipo Materiale, Colore e Ubicazione.', 'error');
+      return;
+    }
+    if (!code) code = generateFilamentCode(model, type, colorName, state.editingFilamentId);
+
+    const now = new Date().toISOString();
+    const op = state.settings.operatorName || 'Operatore';
+    let savedId = state.editingFilamentId;
+
+    if (savedId) {
+      const idx = state.filaments.findIndex((f) => f.id === savedId);
+      if (idx >= 0) {
+        state.filaments[idx] = Object.assign({}, state.filaments[idx], {
+          code, model, type, colorName, colorHex, availability, reliabilityGrade: normalizeReliabilityGrade(state.editingFilGrade), initialGrams, remainingGrams, lowThresholdGrams, tareGrams, location, pricePerKg, purchaseUrl, notes,
+          updatedAt: now, updatedBy: op, deleted: false
+        });
+      }
+    } else {
+      savedId = randomFileId('fil');
+      state.filaments.push({
+        id: savedId, code, model, type, colorName, colorHex, availability, reliabilityGrade: normalizeReliabilityGrade(state.editingFilGrade), initialGrams, remainingGrams, lowThresholdGrams, tareGrams, location, pricePerKg, purchaseUrl, notes,
+        createdAt: now, updatedAt: now, updatedBy: op, deleted: false
+      });
+    }
+
+    await ensureBrandModelMaterialInTaxonomy('', '', type || model);
+    await saveFilamentsToStorage(true);
+    closeModal('filament-modal');
+
+    if (state.quickAddFilamentFromEditor && !$('editor-modal').classList.contains('hidden')) {
+      refreshFilamentPickerOptions(savedId);
+      applySelectedFilamentToEditor(savedId);
+    }
+    state.quickAddFilamentFromEditor = false;
+
+    if (state.activeView === 'filaments') renderFilamentsView();
+    else if (state.activeView === 'catalog') await renderCatalog();
+    else if (state.activeView === 'queue') renderQueueView();
+    showToast(`Filamento ${code} (${model} ${type} — ${colorName}) salvato.`, 'success');
+  }
+
+  async function deleteCurrentFilament() {
+    if (!state.editingFilamentId) return;
+    const f = findFilamentById(state.editingFilamentId);
+    if (!f) return;
+    const ok = await showConfirm({
+      title: `Elimina Filamento ${f.code}`,
+      message: `Rimuovere "${f.model} ${f.type || ''} — ${f.colorName}" (${f.location}) dalla libreria? Gli articoli già salvati manterranno i propri dati.`,
+      okText: 'Elimina Filamento',
+      danger: true
+    });
+    if (!ok) return;
+
+    const idx = state.filaments.findIndex((x) => x.id === f.id);
+    if (idx >= 0) {
+      state.filaments[idx].deleted = true;
+      state.filaments[idx].updatedAt = new Date().toISOString();
+      state.filaments[idx].updatedBy = state.settings.operatorName || 'Operatore';
+    }
+    await saveFilamentsToStorage(true);
+    closeModal('filament-modal');
+    if (state.activeView === 'filaments') renderFilamentsView();
+    else if (state.activeView === 'catalog') await renderCatalog();
+    else if (state.activeView === 'queue') renderQueueView();
+    showToast(`Filamento ${f.code} eliminato.`, 'info');
+  }
+
+  function applySelectedFilamentToEditor(filId) {
+    updateEditorFilamentBadge();
+    const f = findFilamentById(filId);
+    if (!f) return;
+
+    const matPref = f.type || f.model;
+    if (matPref && !materialCombo.getValue()) {
+      materialCombo.setValue(matPref);
+    }
+    if (f.pricePerKg !== '' && f.pricePerKg !== null && !isNaN(Number(f.pricePerKg))) {
+      $('f-filament-rate').value = String(f.pricePerKg);
+      const w = parseFloat($('f-weight').value);
+      if (!isNaN(w) && w > 0) {
+        $('f-cost').value = ((w / 1000) * Number(f.pricePerKg)).toFixed(2);
+      }
+    }
+    setEditorDirty(true);
+    updateEditorEconomics();
+  }
+
+  function printFilamentQrLabels(filList) {
+    if (!filList || filList.length === 0) {
+      showToast('Nessun filamento da stampare.', 'info');
+      return;
+    }
+    const company = state.settings.companyName || 'PartVault Studio';
+    openLabelPrintModal('filament', filList.map((f) => mapFilamentToLabelItem(f, company)));
+  }
+
+  function exportFilamentsCsv() {
+    const active = getActiveFilaments();
+    if (active.length === 0) {
+      showToast('Nessun filamento da esportare.', 'info');
+      return;
+    }
+    const csvStr = DriveSync.buildFilamentsCsvString(active);
+    const blob = new Blob([csvStr], { type: 'text/csv;charset=utf-8;' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `PartVault_Filamenti_${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    showToast('Libreria filamenti esportata in CSV.', 'success');
+  }
+
+  async function loadDemoFilaments() {
+    const now = new Date().toISOString();
+    const op = state.settings.operatorName || 'Operatore';
+    const samples = [
+      {
+        model: 'Bambu Lab', type: 'PETG-CF', colorName: 'Nero Carbonio', colorHex: '#1a1d22',
+        availability: 'Disponibile', reliabilityGrade: 'A', initialGrams: 1000, remainingGrams: 780, lowThresholdGrams: 150, tareGrams: 250, location: 'Drybox A1', pricePerKg: 34.9,
+        purchaseUrl: 'https://eu.store.bambulab.com/products/petg-cf',
+        notes: 'Ugello temprato 0.4 · 255°C / 70°C'
+      },
+      {
+        model: 'Prusament', type: 'ASA', colorName: 'Grigio Antracite', colorHex: '#4b5563',
+        availability: 'In esaurimento', reliabilityGrade: 'B', initialGrams: 1000, remainingGrams: 120, lowThresholdGrams: 150, tareGrams: 160, location: 'Scaffale B2', pricePerKg: 29.9,
+        purchaseUrl: 'https://www.prusa3d.com/category/prusament-asa/',
+        notes: 'Camera chiusa · 260°C / 100°C'
+      },
+      {
+        model: 'eSUN', type: 'TPU 95A', colorName: 'Arancione', colorHex: '#ea580c',
+        availability: 'Esaurito', reliabilityGrade: 'C', initialGrams: 1000, remainingGrams: 0, lowThresholdGrams: 150, tareGrams: 135, location: 'Drybox C1', pricePerKg: 31.5,
+        purchaseUrl: 'https://www.esun3d.com/etpu-95a-product/',
+        notes: 'Flessibile per paracolpi tecnici · 225°C'
+      }
+    ];
+    for (const s of samples) {
+      const code = generateFilamentCode(s.model, s.type, s.colorName);
+      state.filaments.push(Object.assign({
+        id: randomFileId('fil'), code, createdAt: now, updatedAt: now, updatedBy: op, deleted: false
+      }, s));
+      await ensureBrandModelMaterialInTaxonomy('', '', s.type);
+    }
+    await saveFilamentsToStorage(true);
+    renderFilamentsView();
+    showToast('3 filamenti di esempio aggiunti con codifica Modello-Tipo-Colore.', 'success');
+  }
+
+
+
+  // ---------- VIEW 2: ARCHIVIO DB — ELEMENTI UNIFICATI ----------
+  function buildUnifiedBundles() {
+    const fileMap = new Map(state.allFiles.map((f) => [f.id, f]));
+    const activeReferencedIds = new Set();
+
+    const bundles = state.parts.map((part) => {
+      const photos = (part.photos || []).map((ref) => {
+        activeReferencedIds.add(ref.id);
+        const rec = fileMap.get(ref.id);
+        return { ref, rec, kind: 'photo', size: (rec && rec.size) || ref.size || 0, synced: !!ref.driveFileId };
+      });
+      const files = (part.attachments || []).map((ref) => {
+        activeReferencedIds.add(ref.id);
+        const rec = fileMap.get(ref.id);
+        return { ref, rec, kind: 'attachment', size: (rec && rec.size) || ref.size || 0, synced: !!ref.driveFileId };
+      });
+      const assets = (part.assets || []).map((ref) => {
+        activeReferencedIds.add(ref.id);
+        const rec = fileMap.get(ref.id);
+        return { ref, rec, kind: 'asset', size: (rec && rec.size) || ref.size || 0, synced: !!ref.driveFileId };
+      });
+
+      const allItems = [...photos, ...files, ...assets];
+      const totalSize = allItems.reduce((s, it) => s + it.size, 0);
+      const syncedCount = allItems.filter((it) => it.synced).length;
+      const allSynced = allItems.length === 0 || syncedCount === allItems.length;
+
+      return { part, photos, files, assets, allItems, totalFilesCount: allItems.length, totalSize, syncedCount, allSynced };
+    });
+
+    const orphans = state.allFiles.filter((f) => !activeReferencedIds.has(f.id));
+    return { bundles, orphans };
+  }
+
+  async function renderAssetsView() {
+    updateResetFiltersVisibility();
+    await ensureFilesMetaLoaded(true);
+    const { bundles, orphans } = buildUnifiedBundles();
+
+    let photoBytes = 0, fileBytes = 0, assetBytes = 0;
+    let totalPhotos = 0, totalFiles = 0, totalAssets = 0, totalSyncedMedia = 0, totalMediaItems = 0;
+
+    for (const b of bundles) {
+      totalPhotos += b.photos.length;
+      totalFiles += b.files.length;
+      totalAssets += b.assets.length;
+      totalSyncedMedia += b.syncedCount;
+      totalMediaItems += b.totalFilesCount;
+      for (const it of b.photos) photoBytes += it.size;
+      for (const it of b.files) fileBytes += it.size;
+      for (const it of b.assets) assetBytes += it.size;
+    }
+
+    const totalBytes = photoBytes + fileBytes + assetBytes;
+
+    $('asset-stat-total').textContent = bundles.length;
+    $('asset-stat-photos').textContent = totalPhotos;
+    $('asset-stat-files').textContent = totalFiles;
+    $('asset-stat-assets').textContent = totalAssets;
+    $('asset-stat-size').textContent = formatBytes(totalBytes);
+    $('orphan-count-btn').textContent = orphans.length;
+
+    $('leg-photo-size').textContent = formatBytes(photoBytes);
+    $('leg-file-size').textContent = formatBytes(fileBytes);
+    $('leg-asset-size').textContent = formatBytes(assetBytes);
+    $('leg-synced-ratio').textContent = `${totalSyncedMedia} / ${totalMediaItems}`;
+
+    if (totalBytes > 0) {
+      $('bar-seg-photo').style.width = ((photoBytes / totalBytes) * 100).toFixed(1) + '%';
+      $('bar-seg-file').style.width = ((fileBytes / totalBytes) * 100).toFixed(1) + '%';
+      $('bar-seg-asset').style.width = ((assetBytes / totalBytes) * 100).toFixed(1) + '%';
+    } else {
+      $('bar-seg-photo').style.width = '0%';
+      $('bar-seg-file').style.width = '0%';
+      $('bar-seg-asset').style.width = '0%';
+    }
+
+    const isBundlesMode = state.assetMode !== 'dbtable';
+    $('assets-files-wrap').classList.toggle('hidden', !isBundlesMode);
+    $('asset-files-controls').classList.toggle('hidden', !isBundlesMode);
+    $('assets-dbtable-wrap').classList.toggle('hidden', isBundlesMode);
+
+    if (isBundlesMode) await renderUnifiedBundlesList(bundles);
+    else renderRawDbTable();
+  }
+
+  async function renderUnifiedBundlesList(bundles) {
+    const q = state.search.trim().toLowerCase();
+    const filtered = bundles.filter((b) => {
+      if (state.assetTypeFilter === 'has-media' && b.totalFilesCount === 0) return false;
+      if (state.assetTypeFilter === 'no-media' && b.totalFilesCount > 0) return false;
+      if (state.assetTypeFilter === 'photo' && b.photos.length === 0) return false;
+      if (state.assetTypeFilter === 'attachment' && b.files.length === 0) return false;
+      if (state.assetTypeFilter === 'asset' && b.assets.length === 0) return false;
+      if (state.assetBrandFilter && (b.part.brand || '').trim().toLowerCase() !== state.assetBrandFilter.toLowerCase()) return false;
+      if (state.assetSyncFilter === 'synced' && !b.allSynced) return false;
+      if (state.assetSyncFilter === 'local' && b.allSynced) return false;
+      if (q) {
+        const fileNames = b.allItems.map((it) => it.ref.name).join(' ');
+        const hay = [b.part.id, b.part.name, b.part.brand, b.part.model, getPartMaterial(b.part), fileNames].filter(Boolean).join(' ').toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    filtered.sort((a, b) => (Date.parse(b.part.updatedAt || 0) || 0) - (Date.parse(a.part.updatedAt || 0) || 0));
+
+    const galEl = $('assets-gallery');
+    const listWrap = $('assets-list-wrap');
+    const tbody = $('assets-list-body');
+    const emptyEl = $('assets-empty');
+
+    if (filtered.length === 0) {
+      galEl.innerHTML = '';
+      tbody.innerHTML = '';
+      galEl.classList.add('hidden');
+      listWrap.classList.add('hidden');
+      emptyEl.classList.remove('hidden');
+      return;
+    }
+
+    emptyEl.classList.add('hidden');
+
+    if (state.assetView === 'gallery') {
+      galEl.classList.remove('hidden');
+      listWrap.classList.add('hidden');
+      const bFrag = document.createDocumentFragment();
+
+      for (const b of filtered) {
+        const card = document.createElement('article');
+        card.className = 'bundle-card';
+        card.addEventListener('click', () => openBundleModal(b.part.id));
+
+        const media = document.createElement('div');
+        media.className = 'bundle-media';
+
+        const coverRef = getCoverPhotoRef(b.part);
+        if (coverRef) {
+          const img = document.createElement('img');
+          img.className = 'bundle-cover';
+          img.alt = b.part.name;
+          media.appendChild(img);
+          getPhotoUrl(coverRef.id).then((url) => { if (url) img.src = url; });
+
+          if (b.photos.length > 1) {
+            const strip = document.createElement('div');
+            strip.className = 'bundle-mini-strip';
+            const others = b.photos.filter((ph) => ph.ref.id !== coverRef.id).slice(0, 3);
+            for (const o of others) {
+              const ti = document.createElement('img');
+              ti.alt = '';
+              strip.appendChild(ti);
+              getPhotoUrl(o.ref.id).then((u) => { if (u) ti.src = u; });
+            }
+            if (b.photos.length > 4) {
+              const more = document.createElement('span');
+              more.className = 'bundle-mini-more';
+              more.textContent = `+${b.photos.length - 4}`;
+              strip.appendChild(more);
+            }
+            media.appendChild(strip);
+          }
+        } else {
+          const ph = document.createElement('div');
+          ph.className = 'card-placeholder';
+          ph.innerHTML = '<svg class="ico" style="width:30px; height:30px;" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14c0 1.66 4.03 3 9 3s9-1.34 9-3V5"/></svg><span>Nessuna foto</span>';
+          media.appendChild(ph);
+        }
+
+        const topOverlay = document.createElement('div');
+        topOverlay.className = 'card-overlay-top';
+
+        const idPill = document.createElement('span');
+        idPill.className = 'id-pill';
+        idPill.textContent = b.part.id;
+        idPill.addEventListener('click', async (e) => {
+          e.stopPropagation();
+          await navigator.clipboard.writeText(b.part.id);
+          showToast(`Codice ${b.part.id} copiato!`, 'success');
+        });
+        topOverlay.appendChild(idPill);
+
+        const syncTag = document.createElement('span');
+        if (b.totalFilesCount === 0) { syncTag.className = 'micro-tag att'; syncTag.textContent = 'Solo Scheda'; }
+        else if (b.allSynced) { syncTag.className = 'micro-tag sync-ok'; syncTag.textContent = 'Drive OK'; }
+        else { syncTag.className = 'micro-tag sync-local'; syncTag.textContent = `${b.totalFilesCount - b.syncedCount} locali`; }
+        topOverlay.appendChild(syncTag);
+        media.appendChild(topOverlay);
+
+        const body = document.createElement('div');
+        body.className = 'bundle-body';
+
+        const head = document.createElement('div');
+        head.className = 'bundle-head';
+        const sub = document.createElement('div');
+        sub.className = 'bundle-sub';
+        sub.textContent = b.part.model ? `${b.part.brand} · ${b.part.model}` : b.part.brand;
+        const title = document.createElement('h3');
+        title.className = 'bundle-title';
+        title.textContent = b.part.name;
+        head.append(sub, title);
+
+        const counters = document.createElement('div');
+        counters.className = 'bundle-counters';
+        counters.innerHTML = `
+          <div class="b-cnt foto ${b.photos.length > 0 ? 'has-items' : ''}"><span class="b-cnt-lbl">Foto</span><span class="b-cnt-val">${b.photos.length}</span></div>
+          <div class="b-cnt file ${b.files.length > 0 ? 'has-items' : ''}"><span class="b-cnt-lbl">File 3D</span><span class="b-cnt-val">${b.files.length}</span></div>
+          <div class="b-cnt asset ${b.assets.length > 0 ? 'has-items' : ''}"><span class="b-cnt-lbl">Doc/Extra</span><span class="b-cnt-val">${b.assets.length}</span></div>
+        `;
+
+        const foot = document.createElement('div');
+        foot.className = 'bundle-footer';
+        const sizeSpan = document.createElement('span');
+        sizeSpan.style.fontFamily = 'var(--mono)';
+        sizeSpan.textContent = b.totalFilesCount > 0 ? `${b.totalFilesCount} file · ${formatBytes(b.totalSize)}` : '0 allegati';
+
+        const btns = document.createElement('div');
+        btns.style.display = 'flex';
+        btns.style.gap = '5px';
+
+        const btnEdit = document.createElement('button');
+        btnEdit.type = 'button';
+        btnEdit.className = 'btn btn-xs';
+        btnEdit.textContent = 'Scheda';
+        btnEdit.addEventListener('click', (e) => { e.stopPropagation(); openEditor(b.part.id); });
+
+        const btnInspect = document.createElement('button');
+        btnInspect.type = 'button';
+        btnInspect.className = 'btn btn-xs btn-primary';
+        btnInspect.textContent = 'Ispeziona';
+        btnInspect.addEventListener('click', (e) => { e.stopPropagation(); openBundleModal(b.part.id); });
+
+        btns.append(btnEdit, btnInspect);
+        foot.append(sizeSpan, btns);
+        body.append(head, counters, foot);
+        card.append(media, body);
+        bFrag.appendChild(card);
+      }
+      galEl.replaceChildren(bFrag);
+    } else {
+      galEl.classList.add('hidden');
+      listWrap.classList.remove('hidden');
+      const blFrag = document.createDocumentFragment();
+
+      for (const b of filtered) {
+        const tr = document.createElement('tr');
+        tr.className = 'clickable';
+        tr.addEventListener('click', () => openBundleModal(b.part.id));
+
+        const tdPrev = document.createElement('td');
+        const coverRef = getCoverPhotoRef(b.part);
+        if (coverRef) {
+          const img = document.createElement('img');
+          img.className = 'table-thumb';
+          img.alt = '';
+          tdPrev.appendChild(img);
+          getPhotoUrl(coverRef.id).then((url) => { if (url) img.src = url; });
+        } else tdPrev.textContent = '—';
+
+        const tdCode = document.createElement('td');
+        const spCode = document.createElement('span');
+        spCode.className = 'id-chip';
+        spCode.textContent = b.part.id;
+        tdCode.appendChild(spCode);
+
+        const tdName = document.createElement('td');
+        tdName.style.fontWeight = '700';
+        tdName.textContent = b.part.name;
+
+        const tdBrand = document.createElement('td');
+        tdBrand.textContent = b.part.model ? `${b.part.brand} — ${b.part.model}` : b.part.brand;
+
+        const tdCont = document.createElement('td');
+        tdCont.innerHTML = `<span class="micro-tag cad">${b.photos.length} Foto</span> <span class="micro-tag m3f">${b.files.length} File</span> <span class="micro-tag mat">${b.assets.length} Doc</span>`;
+
+        const tdSize = document.createElement('td');
+        tdSize.textContent = formatBytes(b.totalSize);
+
+        const tdSync = document.createElement('td');
+        const st = document.createElement('span');
+        if (b.totalFilesCount === 0) { st.className = 'micro-tag att'; st.textContent = 'Solo Scheda'; }
+        else if (b.allSynced) { st.className = 'micro-tag sync-ok'; st.textContent = 'Su Drive'; }
+        else { st.className = 'micro-tag sync-local'; st.textContent = `${b.syncedCount}/${b.totalFilesCount} Drive`; }
+        tdSync.appendChild(st);
+
+        const tdAct = document.createElement('td');
+        const rowBtns = document.createElement('div');
+        rowBtns.style.display = 'flex';
+        rowBtns.style.gap = '5px';
+
+        const bEd = document.createElement('button');
+        bEd.type = 'button';
+        bEd.className = 'btn btn-xs';
+        bEd.textContent = 'Scheda';
+        bEd.addEventListener('click', (e) => { e.stopPropagation(); openEditor(b.part.id); });
+
+        const bExp = document.createElement('button');
+        bExp.type = 'button';
+        bExp.className = 'btn btn-xs btn-primary';
+        bExp.textContent = 'Ispeziona';
+        bExp.addEventListener('click', (e) => { e.stopPropagation(); openBundleModal(b.part.id); });
+
+        rowBtns.append(bEd, bExp);
+        tdAct.appendChild(rowBtns);
+
+        tr.append(tdPrev, tdCode, tdName, tdBrand, tdCont, tdSize, tdSync, tdAct);
+        blFrag.appendChild(tr);
+      }
+      tbody.replaceChildren(blFrag);
+    }
+  }
+
+  function switchBundleModalTab(tabName) {
+    $('bundle-modal-tabs').querySelectorAll('.seg-btn').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.bmtab === tabName);
+    });
+    ['photo', 'attachment', 'asset'].forEach((t) => {
+      $('bm-panel-' + t).classList.toggle('hidden', t !== tabName);
+    });
+  }
+
+  async function openBundleModal(partId, initialTab = null) {
+    const { bundles } = buildUnifiedBundles();
+    const bundle = bundles.find((b) => b.part.id === partId);
+    if (!bundle) return;
+
+    state.currentBundlePartId = partId;
+    const p = bundle.part;
+
+    $('bm-title').textContent = p.name;
+    $('bm-id').textContent = `${p.id} · ${p.revision || 'Rev. A'}`;
+    $('bm-brand-model').textContent = p.model ? `${p.brand} · ${p.model}` : p.brand;
+    const pSegsHdr = DriveSync.getProjectPathSegments(p);
+    $('bm-summary').textContent = `Drive: ${pSegsHdr.displayPath} · ${bundle.totalFilesCount} file · ${formatBytes(bundle.totalSize)} · ${bundle.allSynced ? 'Sincronizzato' : 'In attesa di sync'}`;
+
+    $('bm-cnt-photo').textContent = bundle.photos.length;
+    $('bm-cnt-file').textContent = bundle.files.length;
+    $('bm-cnt-asset').textContent = bundle.assets.length;
+
+    const pGrid = $('bm-photos-grid');
+    pGrid.innerHTML = '';
+    $('bm-photos-empty').classList.toggle('hidden', bundle.photos.length > 0);
+    for (const item of bundle.photos) {
+      const card = document.createElement('div');
+      card.className = 'bundle-photo-card';
+      const img = document.createElement('img');
+      img.alt = item.ref.name;
+      card.appendChild(img);
+      getPhotoUrl(item.ref.id).then((url) => {
+        if (url) {
+          img.src = url;
+          img.addEventListener('click', () => openLightbox(url));
+        }
+      });
+
+      const meta = document.createElement('div');
+      meta.className = 'bundle-photo-meta';
+      const nm = document.createElement('div');
+      nm.className = 'bundle-photo-name';
+      nm.title = item.ref.name;
+      nm.textContent = item.ref.name;
+
+      const rowBtns = document.createElement('div');
+      rowBtns.style.display = 'flex';
+      rowBtns.style.gap = '4px';
+
+      const bDl = document.createElement('button');
+      bDl.type = 'button';
+      bDl.className = 'btn btn-xs';
+      bDl.style.flex = '1';
+      bDl.textContent = 'Scarica';
+      bDl.addEventListener('click', async () => {
+        const rec = (item.rec && item.rec.blob) ? item.rec : await PartDB.getFile(item.ref.id);
+        downloadAssetFile(rec || { name: item.ref.name, blob: null });
+      });
+
+      const bDel = document.createElement('button');
+      bDel.type = 'button';
+      bDel.className = 'btn btn-xs btn-danger';
+      bDel.textContent = '×';
+      bDel.title = 'Elimina foto (anche da Drive)';
+      bDel.addEventListener('click', () => deleteSingleItemFromBundle(p.id, item));
+
+      rowBtns.append(bDl, bDel);
+      meta.append(nm, rowBtns);
+      card.appendChild(meta);
+      pGrid.appendChild(card);
+    }
+
+    const renderBundleRows = (list, listEl, emptyEl) => {
+      listEl.innerHTML = '';
+      emptyEl.classList.toggle('hidden', list.length > 0);
+      for (const item of list) {
+        const row = document.createElement('div');
+        row.className = 'attach-item';
+        const info = document.createElement('div');
+        info.className = 'attach-info';
+        const nm = document.createElement('span');
+        nm.className = 'attach-name';
+        nm.title = item.ref.name;
+        nm.textContent = item.ref.name;
+        const sub = document.createElement('span');
+        sub.className = 'attach-meta';
+        const curSegs = DriveSync.getProjectPathSegments(p);
+        const pathTxt = item.ref.driveProjectFolder
+          ? `/${DriveSync.SUB_PROGETTI}/${item.ref.driveBrandFolder || curSegs.brandFolder}/${item.ref.driveModelFolder || curSegs.modelFolder}/${item.ref.driveProjectFolder}/`
+          : curSegs.displayPath;
+        sub.textContent = `${formatBytes(item.size)} · ${pathTxt}${item.ref.revision ? ' · ' + item.ref.revision + (item.ref.archived ? ' (Archiviato)' : ' (Attivo)') : ''} · ${item.synced ? 'Su Drive' : 'Locale'}`;
+        info.append(nm, sub);
+
+        const btns = document.createElement('div');
+        btns.style.display = 'flex';
+        btns.style.gap = '5px';
+
+        if (is3DPreviewable(item.ref.name)) {
+          const b3d = document.createElement('button');
+          b3d.type = 'button';
+          b3d.className = 'btn btn-xs btn-copper';
+          b3d.textContent = '3D';
+          b3d.addEventListener('click', () => open3DViewerForFileId(item.ref.id, item.ref.name, p.id));
+          btns.appendChild(b3d);
+        } else if (isF3DFile(item.ref.name)) {
+          const bF3 = document.createElement('button');
+          bF3.type = 'button';
+          bF3.className = 'btn btn-xs';
+          bF3.textContent = 'Anteprima F3D';
+          bF3.addEventListener('click', () => openF3DPreviewForFileId(item.ref.id, item.ref.name));
+          btns.appendChild(bF3);
+        }
+
+        const bDl = document.createElement('button');
+        bDl.type = 'button';
+        bDl.className = 'btn btn-xs';
+        bDl.textContent = 'Scarica';
+        bDl.addEventListener('click', async () => {
+          const rec = (item.rec && item.rec.blob) ? item.rec : await PartDB.getFile(item.ref.id);
+          downloadAssetFile(rec || { name: item.ref.name, blob: null });
+        });
+
+        const bDel = document.createElement('button');
+        bDel.type = 'button';
+        bDel.className = 'btn btn-xs btn-danger';
+        bDel.textContent = 'Elimina';
+        bDel.addEventListener('click', () => deleteSingleItemFromBundle(p.id, item));
+
+        btns.append(bDl, bDel);
+        row.append(info, btns);
+        listEl.appendChild(row);
+      }
+    };
+
+    renderBundleRows(bundle.files, $('bm-files-list'), $('bm-files-empty'));
+    renderBundleRows(bundle.assets, $('bm-assets-list'), $('bm-assets-empty'));
+
+    const autoTab = initialTab || (bundle.photos.length > 0 ? 'photo' : bundle.files.length > 0 ? 'attachment' : bundle.assets.length > 0 ? 'asset' : 'photo');
+    switchBundleModalTab(autoTab);
+    $('bm-btn-download-all').classList.toggle('hidden', bundle.totalFilesCount === 0);
+    openModal('bundle-modal');
+  }
+
+  async function deleteSingleItemFromBundle(partId, item) {
+    const ok = await showConfirm({
+      title: 'Elimina File da Locale e Drive',
+      message: `Rimuovere "${item.ref.name}" dalla scheda ${partId}? Al prossimo Auto-Sync sarà spostato nel Cestino di Google Drive.`,
+      okText: 'Elimina',
+      danger: true
+    });
+    if (!ok) return;
+
+    await PartDB.deleteFile(item.ref.id);
+    if (state.photoUrlCache.has(item.ref.id)) {
+      URL.revokeObjectURL(state.photoUrlCache.get(item.ref.id));
+      state.photoUrlCache.delete(item.ref.id);
+    }
+
+    const parentPart = await PartDB.getPart(partId);
+    const pSegsDel = parentPart ? DriveSync.getProjectPathSegments(parentPart) : { brandFolder: '', modelFolder: '', projectFolder: '' };
+    await queueDriveFileDeletions([{
+      driveFileId: item.ref.driveFileId || '',
+      brandFolder: item.ref.driveBrandFolder || pSegsDel.brandFolder,
+      modelFolder: item.ref.driveModelFolder || pSegsDel.modelFolder,
+      projectFolder: item.ref.driveProjectFolder || pSegsDel.projectFolder,
+      kind: item.kind,
+      subfolder: DriveSync.getSubfolderForKind(item.kind),
+      name: item.ref.name,
+      partId
+    }]);
+
+    const part = await PartDB.getPart(partId);
+    if (part) {
+      part.photos = (part.photos || []).filter((ph) => ph.id !== item.ref.id);
+      if (part.photos.length > 0 && !part.photos.some((ph) => ph.isCover)) part.photos[0].isCover = true;
+      part.attachments = (part.attachments || []).filter((att) => att.id !== item.ref.id);
+      part.assets = (part.assets || []).filter((as) => as.id !== item.ref.id);
+      part.updatedAt = new Date().toISOString();
+      part.updatedBy = state.settings.operatorName;
+      await PartDB.savePart(part);
+    }
+
+    await markPendingSync();
+    await reloadData();
+    await openBundleModal(partId, item.kind);
+    showToast('File rimosso e accodato per eliminazione su Drive.', 'info');
+  }
+
+  async function downloadAllBundleFiles() {
+    if (!state.currentBundlePartId) return;
+    const { bundles } = buildUnifiedBundles();
+    const bundle = bundles.find((b) => b.part.id === state.currentBundlePartId);
+    if (!bundle || bundle.allItems.length === 0) return;
+
+    let count = 0;
+    for (const item of bundle.allItems) {
+      const rec = (item.rec && item.rec.blob) ? item.rec : await PartDB.getFile(item.ref.id);
+      if (rec && rec.blob) {
+        downloadAssetFile(rec);
+        count++;
+        await new Promise((r) => setTimeout(r, 180));
+      }
+    }
+    if (count > 0) showToast(`Download avviato per ${count} file di ${bundle.part.id}.`, 'success');
+    else showToast('Nessun file disponibile in locale: esegui Sync Drive.', 'error');
+  }
+
+  function renderRawDbTable() {
+    const q = state.search.trim().toLowerCase();
+    const tbody = $('assets-dbtable-body');
+    tbody.innerHTML = '';
+
+    const list = state.parts.filter((p) => {
+      if (!q) return true;
+      const hay = [p.id, p.revision, p.name, p.brand, p.model, getPartMaterial(p), p.printTime, p.status, p.dimensions, p.stockLocation, p.notes].filter(Boolean).join(' ').toLowerCase();
+      return hay.includes(q);
+    });
+
+    if (list.length === 0) {
+      const tr = document.createElement('tr');
+      const td = document.createElement('td');
+      td.colSpan = 11;
+      td.style.textAlign = 'center';
+      td.style.padding = '36px';
+      td.style.color = 'var(--text-muted)';
+      td.textContent = 'Nessun record nel database.';
+      tr.appendChild(td);
+      tbody.appendChild(tr);
+      return;
+    }
+
+    for (const p of list) {
+      const tr = document.createElement('tr');
+      const totCost = getPartTotalProductionCost(p);
+      const margin = (p.price !== '' && p.price !== null && totCost !== null)
+        ? formatMoney(Number(p.price) - totCost)
+        : '—';
+      const mediaSummary = `${(p.photos || []).length} / ${(p.attachments || []).length} / ${(p.assets || []).length}`;
+      const pt = p.printTime || formatPrintTime(p.printTimeMinutes) || '';
+      const matPt = [getPartMaterial(p), pt].filter(Boolean).join(' · ') || '—';
+      const stockTxt = hasStockTracking(p) ? `${p.stock ?? 0} pz` : '—';
+
+      const cells = [
+        `${p.id} · ${p.revision || 'Rev. A'}`,
+        p.name,
+        p.model ? `${p.brand} — ${p.model}` : (p.brand || '—'),
+        matPt,
+        stockTxt,
+        p.status,
+        totCost !== null ? formatMoney(totCost) : '—',
+        formatMoney(p.price),
+        margin,
+        mediaSummary
+      ];
+
+      cells.forEach((val, idx) => {
+        const td = document.createElement('td');
+        if (idx === 0) {
+          const sp = document.createElement('span');
+          sp.className = 'id-chip';
+          sp.textContent = val;
+          td.appendChild(sp);
+        } else if (idx === 5) {
+          const sp = document.createElement('span');
+          sp.className = statusBadgeClass(val);
+          sp.textContent = displayProjectStatus(val);
+          td.appendChild(sp);
+        } else {
+          if (idx === 1) td.style.fontWeight = '700';
+          td.textContent = val;
+        }
+        tr.appendChild(td);
+      });
+
+      const tdAct = document.createElement('td');
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'btn btn-xs btn-primary';
+      btn.textContent = 'Apri';
+      btn.addEventListener('click', () => openEditor(p.id));
+      tdAct.appendChild(btn);
+      tr.appendChild(tdAct);
+
+      tbody.appendChild(tr);
+    }
+  }
+
+  function downloadAssetFile(fileRec) {
+    if (!fileRec || !fileRec.blob) {
+      showToast('Contenuto file non presente in locale.', 'error');
+      return;
+    }
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(fileRec.blob);
+    a.download = fileRec.name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  }
+
+  async function cleanOrphanFiles() {
+    await ensureFilesMetaLoaded(true);
+    const { orphans } = buildUnifiedBundles();
+    if (orphans.length === 0) {
+      showToast('Database pulito: nessun file orfano rilevato.', 'success');
+      return;
+    }
+    const totalSize = orphans.reduce((s, f) => s + (f.size || 0), 0);
+    const ok = await showConfirm({
+      title: 'Pulisci File Orfani',
+      message: `Trovati ${orphans.length} file orfani (${formatBytes(totalSize)}) non collegati ad alcuna scheda attiva. Rimuoverli?`,
+      okText: 'Pulisci Ora',
+      danger: true
+    });
+    if (!ok) return;
+
+    await PartDB.deleteFilesBatch(orphans.map((f) => f.id));
+    for (const f of orphans) {
+      if (state.photoUrlCache.has(f.id)) {
+        URL.revokeObjectURL(state.photoUrlCache.get(f.id));
+        state.photoUrlCache.delete(f.id);
+      }
+    }
+    await reloadData();
+    showToast(`Rimossi ${orphans.length} file orfani (${formatBytes(totalSize)} liberati).`, 'success');
+  }
+
+  function exportPartsCsv() {
+    if (state.parts.length === 0) {
+      showToast('Nessuna scheda da esportare.', 'info');
+      return;
+    }
+    const csvStr = DriveSync.buildCatalogCsvString(state.parts);
+    const blob = new Blob([csvStr], { type: 'text/csv;charset=utf-8;' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `PartVault_Database_${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    showToast('Database esportato in CSV.', 'success');
+  }
+
+  // ---------- Part Editor (v3.0: .3mf Auto-Import, Real Cost, Revisions, Stock, 3D) ----------
+  function setEditorStatus(val) {
+    const valid = ['Definitivo', 'Adattabile', 'Da sistemare'].includes(val) ? val : 'Definitivo';
+    $('f-status').value = valid;
+    $('status-selector').querySelectorAll('.status-opt').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.val === valid);
+    });
+  }
+
+  function switchMediaDockTab(tabName) {
+    $('media-dock-tabs').querySelectorAll('.media-tab-btn').forEach((b) => {
+      b.classList.toggle('active', b.dataset.mtab === tabName);
+    });
+    ['photo', 'attachment', 'asset'].forEach((t) => {
+      $('mpanel-' + t).classList.toggle('hidden', t !== tabName);
+    });
+  }
+
+  function updateNotesTabDots() {
+    $('tab-btn-internal').classList.toggle('has-content', !!$('f-notes').value.trim());
+    $('tab-btn-client').classList.toggle('has-content', !!$('f-client-notes').value.trim());
+    $('tab-btn-revisions').classList.toggle('has-content', state.editorRevisionHistory.length > 0);
+    const hasStockVal = $('f-stock').value !== '' || $('f-stock-min').value !== '' || !!$('f-stock-loc').value.trim();
+    $('tab-btn-stock').classList.toggle('has-content', hasStockVal);
+  }
+
+  function switchNotesTab(tabName) {
+    ['internal', 'client', 'revisions', 'stock'].forEach((t) => {
+      $('tab-btn-' + t).classList.toggle('active', t === tabName);
+    });
+    $('f-notes').classList.toggle('hidden', tabName !== 'internal');
+    $('f-client-notes').classList.toggle('hidden', tabName !== 'client');
+    $('f-revisions-panel').classList.toggle('hidden', tabName !== 'revisions');
+    $('f-stock-panel').classList.toggle('hidden', tabName !== 'stock');
+  }
+
+  function captureCurrentEditorSnapshot() {
+    const mins = parseEditorPrintMinutes();
+    const tot = getEditorTotalProductionCost();
+    const curRev = state.editorRevision || 'Rev. A';
+    const filesForRev = state.editorAttachments
+      .filter((a) => !a.archived && (a.revision || curRev) === curRev)
+      .map((a) => a.name);
+    return {
+      weight: $('f-weight').value !== '' ? parseFloat($('f-weight').value) : '',
+      printTimeMinutes: mins,
+      printTime: formatPrintTime(mins),
+      material: materialCombo ? materialCombo.getValue() : '',
+      totalCost: tot,
+      price: $('f-price').value !== '' ? parseFloat($('f-price').value) : '',
+      files: filesForRev
+    };
+  }
+
+  function buildRevisionCompareEntries() {
+    const map = new Map();
+    for (const h of state.editorRevisionHistory) {
+      map.set(h.rev, {
+        rev: h.rev,
+        note: h.note || '',
+        date: h.date || '',
+        snapshot: h.snapshot || null
+      });
+    }
+    const curRev = state.editorRevision || 'Rev. A';
+    const existingCur = map.get(curRev);
+    map.set(curRev, {
+      rev: curRev,
+      note: existingCur ? existingCur.note : 'Versione attuale',
+      date: existingCur ? existingCur.date : new Date().toISOString(),
+      snapshot: captureCurrentEditorSnapshot()
+    });
+    return Array.from(map.values());
+  }
+
+  function renderRevisionComparison() {
+    const box = $('rev-compare-box');
+    const selA = $('rev-cmp-a');
+    const selB = $('rev-cmp-b');
+    const resEl = $('rev-cmp-result');
+    if (!box || !selA || !selB || !resEl) return;
+
+    const entries = buildRevisionCompareEntries();
+    if (entries.length < 2) {
+      box.classList.add('hidden');
+      return;
+    }
+    box.classList.remove('hidden');
+
+    const prevA = selA.value;
+    const prevB = selB.value;
+    selA.innerHTML = '';
+    selB.innerHTML = '';
+    for (const en of entries) {
+      const oA = document.createElement('option');
+      oA.value = en.rev; oA.textContent = en.rev;
+      selA.appendChild(oA);
+      const oB = document.createElement('option');
+      oB.value = en.rev; oB.textContent = en.rev;
+      selB.appendChild(oB);
+    }
+
+    selA.value = entries.some((e) => e.rev === prevA) ? prevA : entries[entries.length - 2].rev;
+    selB.value = entries.some((e) => e.rev === prevB) ? prevB : entries[entries.length - 1].rev;
+
+    const itemA = entries.find((e) => e.rev === selA.value) || entries[0];
+    const itemB = entries.find((e) => e.rev === selB.value) || entries[entries.length - 1];
+    const sA = itemA.snapshot || {};
+    const sB = itemB.snapshot || {};
+
+    const filesForA = (sA.files && sA.files.length > 0)
+      ? sA.files.join(', ')
+      : state.editorAttachments.filter((f) => (f.revision || 'Rev. A') === itemA.rev).map((f) => f.name).join(', ') || '—';
+    const filesForB = (sB.files && sB.files.length > 0)
+      ? sB.files.join(', ')
+      : state.editorAttachments.filter((f) => (f.revision || 'Rev. A') === itemB.rev).map((f) => f.name).join(', ') || '—';
+
+    const rows = [
+      ['Materiale', sA.material || '—', sB.material || '—'],
+      ['Peso (g)', sA.weight !== '' && sA.weight !== undefined ? `${sA.weight} g` : '—', sB.weight !== '' && sB.weight !== undefined ? `${sB.weight} g` : '—'],
+      ['Tempo Stampa', sA.printTime || '—', sB.printTime || '—'],
+      ['Costo Prod.', sA.totalCost !== null && sA.totalCost !== undefined ? formatMoney(sA.totalCost) : '—', sB.totalCost !== null && sB.totalCost !== undefined ? formatMoney(sB.totalCost) : '—'],
+      ['Prezzo', sA.price !== '' && sA.price !== undefined ? formatMoney(sA.price) : '—', sB.price !== '' && sB.price !== undefined ? formatMoney(sB.price) : '—'],
+      ['File 3D', filesForA, filesForB],
+      ['Nota Rev.', itemA.note || '—', itemB.note || '—']
+    ];
+
+    const tbl = document.createElement('table');
+    tbl.className = 'rev-diff-table';
+    const thead = document.createElement('thead');
+    const hTr = document.createElement('tr');
+    for (const hTxt of ['Campo', itemA.rev, itemB.rev]) {
+      const th = document.createElement('th');
+      th.textContent = hTxt;
+      hTr.appendChild(th);
+    }
+    thead.appendChild(hTr);
+    const tbody = document.createElement('tbody');
+    for (const [lbl, vA, vB] of rows) {
+      const tr = document.createElement('tr');
+      const changed = vA !== vB;
+      const td1 = document.createElement('td');
+      td1.style.color = 'var(--text-muted)';
+      td1.style.fontWeight = '700';
+      td1.textContent = lbl;
+      const td2 = document.createElement('td');
+      td2.textContent = vA;
+      const td3 = document.createElement('td');
+      td3.textContent = vB;
+      if (changed) td3.className = 'rev-diff-changed';
+      tr.append(td1, td2, td3);
+      tbody.appendChild(tr);
+    }
+    tbl.append(thead, tbody);
+    resEl.innerHTML = '';
+    resEl.appendChild(tbl);
+  }
+
+  function renderEditorRevisionHistory() {
+    $('f-rev-current').value = state.editorRevision;
+    $('editor-header-rev').textContent = state.editorRevision;
+    $('rev-tab-badge').textContent = state.editorRevision;
+
+    const listEl = $('editor-rev-list');
+    listEl.innerHTML = '';
+    if (state.editorRevisionHistory.length === 0) {
+      const empty = document.createElement('div');
+      empty.style.fontSize = '11px';
+      empty.style.color = 'var(--text-muted)';
+      empty.style.padding = '4px 2px';
+      empty.textContent = 'Nessuna modifica registrata. Scrivi una nota e clicca "+ Nuova Rev." per archiviare i vecchi file .3mf e tracciare la nuova revisione.';
+      listEl.appendChild(empty);
+    } else {
+      for (const entry of state.editorRevisionHistory.slice().reverse()) {
+        const row = document.createElement('div');
+        row.className = 'rev-row';
+        const badge = document.createElement('span');
+        badge.className = 'rev-pill';
+        badge.textContent = entry.rev;
+        const note = document.createElement('span');
+        note.textContent = entry.note || 'Aggiornamento revisione';
+        const meta = document.createElement('span');
+        meta.className = 'rev-row-meta';
+        const dt = entry.date ? new Date(entry.date).toLocaleDateString('it-IT') : '';
+        meta.textContent = [dt, entry.by].filter(Boolean).join(' · ');
+        row.append(badge, note, meta);
+        listEl.appendChild(row);
+      }
+    }
+    renderRevisionComparison();
+    updateNotesTabDots();
+  }
+
+  function bumpEditorRevision() {
+    const note = $('f-rev-note-input').value.trim();
+    const prevRev = state.editorRevision || 'Rev. A';
+    const prevSnap = captureCurrentEditorSnapshot();
+    const now = new Date().toISOString();
+    const op = state.settings.operatorName || 'Operatore';
+
+    const prevEntry = state.editorRevisionHistory.find((h) => h.rev === prevRev);
+    if (!prevEntry) {
+      state.editorRevisionHistory.push({
+        rev: prevRev,
+        note: 'Versione precedente',
+        date: now,
+        by: op,
+        snapshot: prevSnap
+      });
+    } else if (!prevEntry.snapshot) {
+      prevEntry.snapshot = prevSnap;
+    }
+
+    let archivedCount = 0;
+    for (const att of state.editorAttachments) {
+      if (!att.revision) att.revision = prevRev;
+      if (!att.archived) {
+        att.archived = true;
+        archivedCount++;
+      }
+    }
+
+    const nextRev = nextRevisionLabel(prevRev);
+    state.editorRevision = nextRev;
+    state.editorRevisionHistory.push({
+      rev: nextRev,
+      note: note || 'Aggiornamento progetto',
+      date: now,
+      by: op,
+      snapshot: captureCurrentEditorSnapshot()
+    });
+    $('f-rev-note-input').value = '';
+    setEditorDirty(true);
+    renderEditorRevisionHistory();
+    renderEditorFileList('attachment', state.editorAttachments, $('editor-attach-list'));
+    showToast(
+      archivedCount > 0
+        ? `Avanzato a ${nextRev} (${archivedCount} file 3D precedenti archiviati). Carica il nuovo file per ${nextRev}.`
+        : `Avanzato a ${nextRev}. Ricorda di salvare la scheda.`,
+      'success'
+    );
+  }
+
+  function updateCodeBreakdownAndAutoId(forceRegen = false) {
+    const brand = brandCombo ? brandCombo.getValue() : '';
+    const model = modelCombo ? modelCombo.getValue() : '';
+    const bCode = brand ? previewBrandCode(brand) : 'GEN';
+    const mCode = previewModelCode(brand, model);
+
+    if (!state.editingPartId || forceRegen) {
+      $('f-id').value = generateReadablePartId(brand, model);
+      $('btn-regen-id').classList.add('hidden');
+    } else {
+      const currentPrefix = $('f-id').value.split('-').slice(0, 2).join('-').toUpperCase();
+      const targetPrefix = `${bCode}-${mCode}`;
+      $('btn-regen-id').classList.toggle('hidden', currentPrefix === targetPrefix);
+    }
+
+    $('editor-header-code').textContent = $('f-id').value;
+    const brandLabel = brand ? `${brand} [${bCode}]` : 'Marca [GEN]';
+    const modelLabel = model ? `${model} [${mCode}]` : 'Universale [UNI]';
+    $('code-breakdown-hint').textContent = `${brandLabel} · ${modelLabel}`;
+    updateEditorDrivePaths();
+
+    recomputeEditorFilenames();
+  }
+
+  function getCurrentEditorDriveSegments() {
+    return DriveSync.getProjectPathSegments({
+      id: $('f-id') ? $('f-id').value.trim() : '',
+      name: $('f-name') ? $('f-name').value.trim() : '',
+      brand: brandCombo ? brandCombo.getValue() : '',
+      model: modelCombo ? modelCombo.getValue() : ''
+    });
+  }
+
+  function updateEditorDrivePaths() {
+    const segs = getCurrentEditorDriveSegments();
+    if ($('editor-drive-path-photo')) $('editor-drive-path-photo').textContent = segs.displayPath;
+    if ($('editor-drive-path-file')) $('editor-drive-path-file').textContent = segs.displayPath;
+    if ($('editor-drive-path-asset')) $('editor-drive-path-asset').textContent = segs.displayPath;
+  }
+
+  function recomputeEditorFilenames() {
+    const partId = $('f-id').value.trim();
+    const partName = $('f-name').value.trim();
+    updateEditorDrivePaths();
+
+    state.editorPhotos.forEach((ph, idx) => {
+      ph.name = buildStandardFilename(partId, partName, 'photo', idx + 1, ph.origName || ph.name, ph.mime);
+    });
+    state.editorAttachments.forEach((att, idx) => {
+      att.name = buildStandardFilename(partId, partName, 'attachment', idx + 1, att.origName || att.name, att.mime);
+    });
+    state.editorAssets.forEach((as, idx) => {
+      as.name = buildStandardFilename(partId, partName, 'asset', idx + 1, as.origName || as.name, as.mime);
+    });
+
+    const previewEl = $('photo-rename-preview');
+    if (state.editorPhotos.length > 0) {
+      previewEl.classList.remove('hidden');
+      const segsPrev = getCurrentEditorDriveSegments();
+      previewEl.textContent = `${segsPrev.displayPath}${state.editorPhotos[0].name}` + (state.editorPhotos.length > 1 ? ` (+${state.editorPhotos.length - 1})` : '');
+    } else {
+      previewEl.classList.add('hidden');
+    }
+
+    renderEditorFileList('attachment', state.editorAttachments, $('editor-attach-list'));
+    renderEditorFileList('asset', state.editorAssets, $('editor-asset-list'));
+    updateMediaTabCounts();
+  }
+
+  function updateMediaTabCounts() {
+    $('cnt-tab-photo').textContent = state.editorPhotos.length;
+    $('cnt-tab-file').textContent = state.editorAttachments.length;
+    $('cnt-tab-asset').textContent = state.editorAssets.length;
+  }
+
+  function initComboboxes() {
+    brandCombo = new CreatableCombobox({
+      inputEl: $('f-brand'),
+      toggleEl: $('f-brand-toggle'),
+      menuEl: $('f-brand-menu'),
+      allowEmpty: false,
+      addPrefix: 'Aggiungi marca',
+      nextCodeProvider: (q) => previewBrandCode(q),
+      onSelect: (val) => {
+        setEditorDirty(true);
+        syncModelComboboxForBrand(val);
+        updateCodeBreakdownAndAutoId(false);
+      },
+      onAdd: async (val) => {
+        const res = await ensureBrandModelMaterialInTaxonomy(val, '', '');
+        setEditorDirty(true);
+        syncModelComboboxForBrand(val);
+        updateCodeBreakdownAndAutoId(false);
+        showToast(`Marca "${val}" aggiunta con codice [${res.brandObj.code}].`, 'success');
+      },
+      onDelete: async (brandLabel) => {
+        const bObj = findBrandObj(brandLabel);
+        if (!bObj) return;
+        const ok = await showConfirm({
+          title: `Elimina marca "${bObj.name}" [${bObj.code}]`,
+          message: `Rimuovere "${bObj.name}" e i suoi modelli dal menu a tendina? Le schede già salvate restano intatte.`,
+          okText: 'Elimina Marca',
+          danger: true
+        });
+        if (!ok) return;
+        state.taxonomy.brands = state.taxonomy.brands.filter((b) => b.name.toLowerCase() !== bObj.name.toLowerCase());
+        await saveTaxonomy(true);
+        if (brandCombo.getValue().toLowerCase() === bObj.name.toLowerCase()) {
+          brandCombo.setValue('');
+          modelCombo.setValue('');
+          syncModelComboboxForBrand('');
+          updateCodeBreakdownAndAutoId(false);
+        }
+        brandCombo.renderMenu();
+        showToast(`Marca "${bObj.name}" eliminata dal menu.`, 'info');
+      },
+      onChange: (val) => {
+        setEditorDirty(true);
+        syncModelComboboxForBrand(val);
+        updateCodeBreakdownAndAutoId(false);
+      }
+    });
+
+    modelCombo = new CreatableCombobox({
+      inputEl: $('f-model'),
+      toggleEl: $('f-model-toggle'),
+      menuEl: $('f-model-menu'),
+      allowEmpty: true,
+      emptyLabel: 'Nessun modello / Universale [UNI]',
+      addPrefix: 'Aggiungi modello',
+      nextCodeProvider: (q) => previewModelCode(brandCombo.getValue(), q),
+      onSelect: () => { setEditorDirty(true); updateCodeBreakdownAndAutoId(false); },
+      onAdd: async (val) => {
+        const curBrand = brandCombo.getValue();
+        if (curBrand) {
+          const res = await ensureBrandModelMaterialInTaxonomy(curBrand, val, '');
+          updateCodeBreakdownAndAutoId(false);
+          showToast(`Modello "${val}" [${res.modelObj.code}] aggiunto a ${curBrand}.`, 'success');
+        } else showToast('Seleziona o inserisci prima una Marca.', 'info');
+        setEditorDirty(true);
+      },
+      onDelete: async (modelLabel) => {
+        const curBrand = brandCombo.getValue();
+        const bObj = findBrandObj(curBrand);
+        if (!bObj) return;
+        const mObj = findModelObj(bObj, modelLabel);
+        if (!mObj) return;
+        const ok = await showConfirm({
+          title: `Elimina modello "${mObj.name}" [${mObj.code}]`,
+          message: `Rimuovere "${mObj.name}" dalla marca ${bObj.name}? Le schede già salvate restano intatte.`,
+          okText: 'Elimina Modello',
+          danger: true
+        });
+        if (!ok) return;
+        bObj.models = bObj.models.filter((m) => m.name.toLowerCase() !== mObj.name.toLowerCase());
+        await saveTaxonomy(true);
+        if (modelCombo.getValue().toLowerCase() === mObj.name.toLowerCase()) {
+          modelCombo.setValue('');
+          updateCodeBreakdownAndAutoId(false);
+        }
+        modelCombo.setOptions(getModelComboItems(curBrand));
+        modelCombo.renderMenu();
+        showToast(`Modello "${mObj.name}" eliminato.`, 'info');
+      },
+      onChange: () => { setEditorDirty(true); updateCodeBreakdownAndAutoId(false); }
+    });
+
+    materialCombo = new CreatableCombobox({
+      inputEl: $('f-material'),
+      toggleEl: $('f-material-toggle'),
+      menuEl: $('f-material-menu'),
+      allowEmpty: true,
+      emptyLabel: 'Nessun materiale specificato',
+      addPrefix: 'Aggiungi materiale',
+      onSelect: () => setEditorDirty(true),
+      onAdd: async (val) => {
+        await ensureBrandModelMaterialInTaxonomy('', '', val);
+        setEditorDirty(true);
+        showToast(`Materiale "${val}" aggiunto al menu.`, 'success');
+      },
+      onDelete: async (matLabel) => {
+        state.taxonomy.materials = (state.taxonomy.materials || []).filter((x) => x.toLowerCase() !== matLabel.toLowerCase());
+        await saveTaxonomy(true);
+        if (materialCombo.getValue().toLowerCase() === matLabel.toLowerCase()) materialCombo.setValue('');
+        materialCombo.renderMenu();
+        showToast(`Materiale "${matLabel}" rimosso.`, 'info');
+      },
+      onChange: () => setEditorDirty(true)
+    });
+  }
+
+  function syncModelComboboxForBrand(brandName) {
+    if (!modelCombo) return;
+    modelCombo.setOptions(getModelComboItems(brandName));
+    modelCombo.setAddPrefix(brandName ? `Aggiungi modello per ${brandName}:` : 'Aggiungi modello:');
+  }
+
+  async function openEditor(partId = null, duplicateFromId = null) {
+    if (state.clientMode) return;
+    state.editingPartId = partId;
+    state.editorPhotos = [];
+    state.editorAttachments = [];
+    state.editorAssets = [];
+    state.deletedFileIds = [];
+    state.deletedFileMeta = [];
+    state.editorRevision = 'Rev. A';
+    state.editorRevisionHistory = [];
+
+    const defPrn = getDefaultPrinter();
+    const defWear = defPrn ? defPrn.wearCost : (state.settings.defaultPrinterWear ?? 1.2);
+    const defWatts = defPrn ? defPrn.watts : (state.settings.defaultPrinterWatts ?? 150);
+    $('f-filament-rate').value = state.settings.defaultFilamentRate ?? 22;
+    $('f-printer-watts').value = defWatts;
+    $('f-energy-rate').value = (state.settings.defaultEnergyRate ?? 0.30).toFixed(2);
+    $('editor-wear-info-tag').textContent = defPrn
+      ? `${defPrn.name}: ${defWatts}W · Usura ${formatMoney(defWear)}`
+      : `Usura base: ${formatMoney(defWear)} / stampa`;
+    $('filament-calc-box').classList.add('hidden');
+    state.editorFilColorFilter = '';
+    refreshFilamentPickerOptions('');
+    refreshPrinterPickerOptions(defPrn ? defPrn.id : '');
+    brandCombo.setOptions(getBrandComboItems());
+    materialCombo.setOptions(getMaterialComboItems());
+    switchNotesTab('internal');
+    switchMediaDockTab('photo');
+
+    const sourceId = partId || duplicateFromId;
+    const isDuplicate = !partId && !!duplicateFromId;
+
+    if (!sourceId) {
+      const defaultBrand = state.taxonomy.brands.length === 1 ? state.taxonomy.brands[0].name : '';
+      $('editor-title').textContent = 'Nuova Scheda';
+      $('f-name').value = '';
+      brandCombo.setValue(defaultBrand);
+      syncModelComboboxForBrand(defaultBrand);
+      modelCombo.setValue('');
+      materialCombo.setValue('');
+      $('f-print-h').value = '';
+      $('f-print-m').value = '';
+      $('f-autodesk').value = '';
+      $('f-link3mf').value = '';
+      $('f-weight').value = '';
+      $('f-dimensions').value = '';
+      $('f-cost').value = '';
+      $('f-power-kwh').value = '';
+      $('f-power-cost').value = '';
+      $('f-wear-cost').value = defWear.toFixed(2);
+      $('f-hardware-cost').value = '';
+      $('f-labor-cost').value = '';
+      refreshFilamentPickerOptions('');
+      $('f-price').value = '';
+      $('f-notes').value = '';
+      $('f-client-notes').value = '';
+      $('f-stock').value = '';
+      $('f-stock-min').value = '';
+      $('f-stock-loc').value = '';
+      $('f-rev-note-input').value = '';
+      setEditorStatus('Definitivo');
+      $('btn-delete-part').classList.add('hidden');
+      $('btn-duplicate-part').classList.add('hidden');
+      $('btn-preview-client').classList.add('hidden');
+      $('btn-editor-print-qr').classList.add('hidden');
+      $('btn-regen-id').classList.add('hidden');
+      updateCodeBreakdownAndAutoId(true);
+      setEditorDirty(false);
+    } else {
+      const part = state.parts.find((p) => p.id === sourceId);
+      if (!part) return;
+
+      brandCombo.setValue(part.brand || '');
+      syncModelComboboxForBrand(part.brand || '');
+      modelCombo.setValue(part.model || '');
+      materialCombo.setValue(getPartMaterial(part));
+
+      const totalMin = parseInt(part.printTimeMinutes || 0, 10) || 0;
+      $('f-print-h').value = totalMin >= 60 ? Math.floor(totalMin / 60) : (totalMin > 0 ? 0 : '');
+      $('f-print-m').value = totalMin > 0 ? (totalMin % 60) : '';
+
+      if (isDuplicate) {
+        const newId = generateReadablePartId(part.brand || '', part.model || '');
+        $('editor-title').textContent = 'Duplica Scheda';
+        $('f-id').value = newId;
+        $('f-name').value = part.name + ' (Copia)';
+        state.editorRevision = 'Rev. A';
+        state.editorRevisionHistory = [];
+        $('btn-delete-part').classList.add('hidden');
+        $('btn-duplicate-part').classList.add('hidden');
+        $('btn-preview-client').classList.add('hidden');
+        $('btn-editor-print-qr').classList.add('hidden');
+        $('btn-regen-id').classList.add('hidden');
+      } else {
+        $('editor-title').textContent = 'Modifica Scheda';
+        $('f-id').value = part.id;
+        $('f-name').value = part.name || '';
+        state.editorRevision = part.revision || 'Rev. A';
+        state.editorRevisionHistory = Array.isArray(part.revisionHistory) ? part.revisionHistory.map((r) => Object.assign({}, r)) : [];
+        $('btn-delete-part').classList.remove('hidden');
+        $('btn-duplicate-part').classList.remove('hidden');
+        $('btn-preview-client').classList.remove('hidden');
+        $('btn-editor-print-qr').classList.remove('hidden');
+
+        for (const ph of part.photos || []) {
+          const url = await getPhotoUrl(ph.id);
+          state.editorPhotos.push(Object.assign({}, ph, { origName: ph.name, url, isNew: false }));
+        }
+        for (const att of part.attachments || []) {
+          state.editorAttachments.push(Object.assign({}, att, {
+            origName: att.name,
+            revision: att.revision || part.revision || 'Rev. A',
+            archived: !!att.archived,
+            isNew: false
+          }));
+        }
+        for (const as of part.assets || []) {
+          state.editorAssets.push(Object.assign({}, as, { origName: as.name, isNew: false }));
+        }
+      }
+
+      setEditorStatus(part.status || 'Definitivo');
+      $('f-autodesk').value = isDuplicate ? '' : (part.autodeskUrl || '');
+      $('f-link3mf').value = isDuplicate ? '' : (part.link3mf || '');
+      $('f-weight').value = part.weight ?? '';
+      $('f-dimensions').value = part.dimensions || '';
+      const hasSplitCosts = (part.powerCost !== undefined && part.powerCost !== '') || (part.wearCost !== undefined && part.wearCost !== '');
+      $('f-cost').value = part.cost ?? '';
+      $('f-power-kwh').value = part.powerKwh ?? '';
+      $('f-power-cost').value = hasSplitCosts ? (part.powerCost ?? '') : (part.machineCost ?? '');
+      $('f-wear-cost').value = hasSplitCosts
+        ? (part.wearCost ?? '')
+        : (isDuplicate ? defWear.toFixed(2) : '');
+      $('f-hardware-cost').value = part.hardwareCost ?? '';
+      $('f-labor-cost').value = part.laborCost ?? '';
+      refreshFilamentPickerOptions(part.filamentId || '');
+      const linkedFil = findFilamentById(part.filamentId || '');
+      if (linkedFil && linkedFil.pricePerKg !== '' && linkedFil.pricePerKg !== null && !isNaN(Number(linkedFil.pricePerKg))) {
+        $('f-filament-rate').value = String(linkedFil.pricePerKg);
+      }
+      const savedPrnId = part.printerId || '';
+      refreshPrinterPickerOptions(savedPrnId);
+      const savedPrn = findPrinterById(savedPrnId);
+      if (savedPrn) {
+        $('f-printer-watts').value = String(savedPrn.watts);
+        $('editor-wear-info-tag').textContent = `${savedPrn.name}: ${savedPrn.watts}W · Usura ${formatMoney(savedPrn.wearCost)}`;
+      }
+      $('f-price').value = part.price ?? '';
+      $('f-notes').value = part.notes || '';
+      $('f-client-notes').value = part.clientNotes || '';
+      $('f-stock').value = isDuplicate ? '' : (part.stock ?? '');
+      $('f-stock-min').value = part.stockMin ?? '';
+      $('f-stock-loc').value = part.stockLocation || '';
+      $('f-rev-note-input').value = '';
+
+      updateCodeBreakdownAndAutoId(false);
+      setEditorDirty(isDuplicate);
+    }
+
+    renderEditorRevisionHistory();
+    updateNotesTabDots();
+    updateEditorEconomics();
+    renderEditorPhotos();
+    recomputeEditorFilenames();
+    $('btn-calc-cost').classList.remove('btn-calc-stale');
+    openModal('editor-modal');
+    const drawerBody = $('part-form');
+    if (drawerBody) drawerBody.scrollTop = 0;
+    setTimeout(() => $('f-name').focus(), 40);
+  }
+
+  async function requestCloseEditor() {
+    if (state.editorDirty) {
+      const ok = await showConfirm({
+        title: 'Modifiche non salvate',
+        message: 'Hai modificato questa scheda senza salvare. Vuoi chiudere e scartare le modifiche?',
+        okText: 'Scarta modifiche',
+        danger: true
+      });
+      if (!ok) return;
+    }
+    for (const ph of state.editorPhotos) {
+      if (ph.isNew && ph.url) {
+        try { URL.revokeObjectURL(ph.url); } catch { /* ignore */ }
+      }
+    }
+    setEditorDirty(false);
+    closeModal('editor-modal');
+  }
+
+  function getEditorTotalProductionCost() {
+    const vals = [$('f-cost').value, $('f-power-cost').value, $('f-wear-cost').value, $('f-hardware-cost').value, $('f-labor-cost').value]
+      .filter((s) => s !== '' && !isNaN(parseFloat(s)))
+      .map((s) => parseFloat(s));
+    if (vals.length === 0) return null;
+    return vals.reduce((a, b) => a + b, 0);
+  }
+
+  function updateEditorEconomics() {
+    const totCost = getEditorTotalProductionCost();
+    const price = parseFloat($('f-price').value);
+    const totEl = $('editor-total-cost-display');
+    const marEl = $('editor-margin-display');
+    const hrEl = $('editor-hourly-display');
+
+    totEl.textContent = totCost !== null ? `Costo Prod.: ${formatMoney(totCost)}` : 'Costo Prod.: —';
+
+    // Visual 5-segment cost breakdown bar (Mat + Corr + Usura + Ferr + Manod)
+    const cbWrap = $('cost-breakdown-wrap');
+    if (totCost !== null && totCost > 0) {
+      const cMat = Math.max(0, parseFloat($('f-cost').value) || 0);
+      const cPow = Math.max(0, parseFloat($('f-power-cost').value) || 0);
+      const cWear = Math.max(0, parseFloat($('f-wear-cost').value) || 0);
+      const cHw = Math.max(0, parseFloat($('f-hardware-cost').value) || 0);
+      const cLab = Math.max(0, parseFloat($('f-labor-cost').value) || 0);
+      $('cb-seg-mat').style.width = ((cMat / totCost) * 100).toFixed(1) + '%';
+      $('cb-seg-pow').style.width = ((cPow / totCost) * 100).toFixed(1) + '%';
+      $('cb-seg-wear').style.width = ((cWear / totCost) * 100).toFixed(1) + '%';
+      $('cb-seg-hw').style.width = ((cHw / totCost) * 100).toFixed(1) + '%';
+      $('cb-seg-lab').style.width = ((cLab / totCost) * 100).toFixed(1) + '%';
+      const legItems = [];
+      if (cMat > 0) legItems.push(`Mat ${Math.round((cMat / totCost) * 100)}%`);
+      if (cPow > 0) legItems.push(`Corr ${Math.round((cPow / totCost) * 100)}%`);
+      if (cWear > 0) legItems.push(`Usura ${Math.round((cWear / totCost) * 100)}%`);
+      if (cHw > 0) legItems.push(`Ferr ${Math.round((cHw / totCost) * 100)}%`);
+      if (cLab > 0) legItems.push(`Manod ${Math.round((cLab / totCost) * 100)}%`);
+      $('cost-breakdown-legend').textContent = legItems.join(' · ');
+      cbWrap.classList.remove('hidden');
+    } else {
+      cbWrap.classList.add('hidden');
+    }
+
+    const hdrPill = $('editor-header-econ');
+    if (totCost === null || isNaN(price)) {
+      marEl.textContent = 'Margine: —';
+      marEl.className = 'margin-val';
+      hrEl.classList.add('hidden');
+      if (totCost !== null) {
+        hdrPill.textContent = `Prod ${formatMoney(totCost)}`;
+        hdrPill.classList.remove('hidden');
+      } else {
+        hdrPill.classList.add('hidden');
+      }
+      return;
+    }
+
+    const diff = price - totCost;
+    const pct = price > 0 ? ((diff / price) * 100).toFixed(0) : '0';
+    marEl.textContent = `Margine: ${formatMoney(diff)} (${pct}%)`;
+    marEl.className = 'margin-val ' + (diff >= 0 ? 'pos' : 'neg');
+
+    hdrPill.innerHTML = '';
+    const s1 = document.createElement('span');
+    s1.textContent = `Prod ${formatMoney(totCost)} · Vend ${formatMoney(price)} · `;
+    const s2 = document.createElement('span');
+    s2.className = diff >= 0 ? 'econ-pos' : 'econ-neg';
+    s2.textContent = `${diff >= 0 ? '+' : ''}${formatMoney(diff)} (${pct}%)`;
+    hdrPill.append(s1, s2);
+    hdrPill.classList.remove('hidden');
+
+    const mins = parseEditorPrintMinutes();
+    if (mins > 0) {
+      const perHour = diff / (mins / 60);
+      hrEl.textContent = `${formatMoney(perHour)}/h`;
+      hrEl.classList.remove('hidden');
+    } else {
+      hrEl.classList.add('hidden');
+    }
+  }
+
+  function updatePowerCostFromKwh() {
+    const kwh = parseFloat($('f-power-kwh').value);
+    const eRate = parseFloat($('f-energy-rate').value) || (state.settings.defaultEnergyRate ?? 0.30);
+    if (!isNaN(kwh) && kwh >= 0) {
+      $('f-power-cost').value = (kwh * eRate).toFixed(2);
+    } else if ($('f-power-kwh').value === '') {
+      $('f-power-cost').value = '';
+    }
+    updateEditorEconomics();
+  }
+
+  function applySelectedPrinterToEditor(printerId, recalculateEnergy = true) {
+    const pr = findPrinterById(printerId);
+    const watts = pr ? pr.watts : (state.settings.defaultPrinterWatts ?? 150);
+    const wear = pr ? pr.wearCost : (state.settings.defaultPrinterWear ?? 1.2);
+    const eRate = parseFloat($('f-energy-rate').value) || (state.settings.defaultEnergyRate ?? 0.30);
+
+    $('f-printer-watts').value = String(watts);
+    $('f-wear-cost').value = Number(wear).toFixed(2);
+    $('editor-wear-info-tag').textContent = pr
+      ? `${pr.name}: ${watts}W · Usura ${formatMoney(wear)}`
+      : `Usura base: ${formatMoney(wear)} / stampa`;
+
+    if (recalculateEnergy) {
+      const mins = parseEditorPrintMinutes();
+      if (mins > 0 && watts > 0) {
+        const kwh = (mins / 60) * (watts / 1000);
+        $('f-power-kwh').value = kwh.toFixed(2);
+        $('f-power-cost').value = (kwh * eRate).toFixed(2);
+      }
+      setEditorDirty(true);
+    }
+    updateEditorEconomics();
+  }
+
+  function computeAutoFilamentAndEnergyCost(silent = false) {
+    const w = parseFloat($('f-weight').value);
+    const fRate = parseFloat($('f-filament-rate').value) || (state.settings.defaultFilamentRate ?? 22);
+    const watts = parseFloat($('f-printer-watts').value) || (state.settings.defaultPrinterWatts ?? 150);
+    const eRate = parseFloat($('f-energy-rate').value) || (state.settings.defaultEnergyRate ?? 0.30);
+    const mins = parseEditorPrintMinutes();
+    let updated = [];
+
+    if (!isNaN(w) && w > 0 && fRate > 0) {
+      const matC = ((w / 1000) * fRate).toFixed(2);
+      $('f-cost').value = matC;
+      updated.push(`Mat € ${matC}`);
+    }
+    if (mins > 0 && watts > 0) {
+      const kwh = (mins / 60) * (watts / 1000);
+      const powC = kwh * eRate;
+      $('f-power-kwh').value = kwh.toFixed(2);
+      $('f-power-cost').value = powC.toFixed(2);
+      updated.push(`Corr ${kwh.toFixed(2)} kWh (€ ${powC.toFixed(2)})`);
+    }
+    if ($('f-wear-cost').value === '') {
+      const defWear = state.settings.defaultPrinterWear ?? 1.2;
+      $('f-wear-cost').value = defWear.toFixed(2);
+      updated.push(`Usura € ${defWear.toFixed(2)}`);
+    }
+    if (updated.length > 0) {
+      setEditorDirty(true);
+      updateEditorEconomics();
+      if (!silent) showToast('Calcolato: ' + updated.join(' · '), 'success');
+    } else if (!silent) {
+      showToast('Inserisci Peso (g) o Tempo di stampa per calcolare.', 'info');
+    }
+  }
+
+  async function addPhotosToEditor(fileList, sourceLabel = '') {
+    const files = Array.from(fileList || []).filter((f) => f.type && f.type.startsWith('image/'));
+    if (files.length === 0) return;
+
+    const doCompress = state.settings.compressPhotos !== false;
+    const processed = await Promise.all(files.map(async (file) => {
+      const finalBlob = doCompress ? await PartDB.compressImage(file, 1600, 0.84) : file;
+      return { file, finalBlob, saved: Math.max(0, file.size - finalBlob.size) };
+    }));
+
+    let savedBytes = 0;
+    const partIdNow = $('f-id').value.trim();
+    const partNameNow = $('f-name').value.trim();
+    const nowIso = new Date().toISOString();
+
+    for (const { file, finalBlob, saved } of processed) {
+      savedBytes += saved;
+      const id = randomFileId('ph');
+      const url = URL.createObjectURL(finalBlob);
+      const mime = finalBlob.type || file.type || 'image/jpeg';
+      const idx1 = state.editorPhotos.length + 1;
+      const renamed = buildStandardFilename(partIdNow, partNameNow, 'photo', idx1, file.name || 'preview.png', mime);
+      state.editorPhotos.push({
+        id,
+        name: renamed,
+        origName: file.name || 'preview.png',
+        mime,
+        size: finalBlob.size,
+        blob: finalBlob,
+        url,
+        isCover: state.editorPhotos.length === 0,
+        isNew: true,
+        driveFileId: null,
+        createdAt: nowIso
+      });
+    }
+    setEditorDirty(true);
+    recomputeEditorFilenames();
+    renderEditorPhotos();
+    if (sourceLabel !== '3mf-auto') {
+      switchMediaDockTab('photo');
+      if (sourceLabel === 'paste') showToast('Screenshot incollato come foto del progetto!', 'success');
+      else if (savedBytes > 25 * 1024) showToast(`Foto rinominate e ottimizzate (${formatBytes(savedBytes)} risparmiati).`, 'success');
+      else showToast('Foto aggiunte e rinominate col codice scheda.', 'success');
+    }
+  }
+
+  async function autoExtractFrom3MF(file) {
+    if (!/\.3mf$/i.test(file.name)) return;
+    try {
+      const meta = await Parser3MF.parseMetadata(file);
+      const filled = [];
+
+      if (meta.weightGrams && (!$('f-weight').value || parseFloat($('f-weight').value) === 0)) {
+        $('f-weight').value = String(meta.weightGrams);
+        filled.push(`${meta.weightGrams} g`);
+      }
+      if (meta.printTimeMinutes && parseEditorPrintMinutes() === 0) {
+        $('f-print-h').value = String(Math.floor(meta.printTimeMinutes / 60));
+        $('f-print-m').value = String(meta.printTimeMinutes % 60);
+        filled.push(formatPrintTime(meta.printTimeMinutes));
+      }
+      if (meta.material && !materialCombo.getValue()) {
+        materialCombo.setValue(meta.material);
+        await ensureBrandModelMaterialInTaxonomy('', '', meta.material);
+        filled.push(meta.material);
+      }
+      if (meta.dimensions && !$('f-dimensions').value.trim()) {
+        $('f-dimensions').value = meta.dimensions;
+        filled.push(meta.dimensions);
+      }
+      if (!$('f-name').value.trim()) {
+        const cleanTitle = file.name.replace(/\.3mf$/i, '').replace(/[_-]+/g, ' ').trim();
+        if (cleanTitle) $('f-name').value = cleanTitle;
+      }
+
+      if (meta.thumbnailBlob && state.editorPhotos.length === 0) {
+        const thumbFile = new File([meta.thumbnailBlob], meta.thumbnailName || 'preview_3mf.png', { type: meta.thumbnailBlob.type || 'image/png' });
+        await addPhotosToEditor([thumbFile], '3mf-auto');
+        filled.push('Anteprima PNG');
+      }
+
+      // Auto-fill Material, Power (kWh/€) & Printer Wear if currently empty
+      if (!$('f-cost').value && !$('f-power-cost').value) {
+        computeAutoFilamentAndEnergyCost(true);
+      } else {
+        updateEditorEconomics();
+      }
+
+      if (filled.length > 0) {
+        setEditorDirty(true);
+        recomputeEditorFilenames();
+        showToast(`Estratti da .3mf: ${filled.join(' · ')}`, 'success');
+      }
+    } catch (err) {
+      console.warn('Auto-lettura .3mf parziale:', err);
+    }
+  }
+
+  async function autoExtractFromF3D(file) {
+    if (!isF3DFile(file.name)) return;
+    try {
+      const meta = await Parser3MF.parseF3DMetadata(file);
+      const filled = [];
+
+      if (!$('f-name').value.trim()) {
+        const titleCand = meta.designName || file.name.replace(/\.(f3d|f3z)$/i, '').replace(/[_-]+/g, ' ').trim();
+        if (titleCand) {
+          $('f-name').value = titleCand;
+          filled.push('Denominazione');
+        }
+      }
+
+      if (meta.thumbnailBlob && state.editorPhotos.length === 0) {
+        const thumbFile = new File([meta.thumbnailBlob], meta.thumbnailName || 'preview_f3d.png', { type: meta.thumbnailBlob.type || 'image/png' });
+        await addPhotosToEditor([thumbFile], '3mf-auto');
+        filled.push('Anteprima Fusion PNG');
+      }
+
+      if (filled.length > 0) {
+        setEditorDirty(true);
+        recomputeEditorFilenames();
+        showToast(`Estratti da .f3d: ${filled.join(' · ')}`, 'success');
+      }
+    } catch (err) {
+      console.warn('Auto-lettura .f3d parziale:', err);
+    }
+  }
+
+  async function addGenericFilesToEditor(kind, fileList) {
+    const files = Array.from(fileList || []);
+    if (files.length === 0) return;
+    const targetArr = kind === 'asset' ? state.editorAssets : state.editorAttachments;
+    const prefix = kind === 'asset' ? 'as' : 'fl';
+
+    for (const file of files) {
+      const idx1 = targetArr.length + 1;
+      const renamed = buildStandardFilename($('f-id').value.trim(), $('f-name').value.trim(), kind, idx1, file.name, file.type);
+      targetArr.push({
+        id: randomFileId(prefix),
+        name: renamed,
+        origName: file.name,
+        mime: file.type || 'application/octet-stream',
+        size: file.size,
+        blob: file,
+        revision: kind === 'attachment' ? (state.editorRevision || 'Rev. A') : '',
+        archived: false,
+        isNew: true,
+        driveFileId: null,
+        createdAt: new Date().toISOString()
+      });
+
+      if (kind === 'attachment' && /\.3mf$/i.test(file.name)) {
+        await autoExtractFrom3MF(file);
+      } else if (kind === 'attachment' && isF3DFile(file.name)) {
+        await autoExtractFromF3D(file);
+      }
+    }
+    setEditorDirty(true);
+    recomputeEditorFilenames();
+    showToast(kind === 'asset' ? 'Documenti aggiunti alla cartella progetto.' : 'File 3D/CAD aggiunti alla cartella progetto.', 'success');
+  }
+
+  function renderEditorPhotos() {
+    const container = $('editor-photo-list');
+    container.innerHTML = '';
+    updateMediaTabCounts();
+
+    for (const ph of state.editorPhotos) {
+      const item = document.createElement('div');
+      item.className = 'photo-item' + (ph.isCover ? ' is-cover' : '');
+      item.title = ph.name;
+
+      const img = document.createElement('img');
+      img.src = ph.url || '';
+      img.alt = ph.name;
+      img.addEventListener('click', () => { if (ph.url) openLightbox(ph.url); });
+      item.appendChild(img);
+
+      if (ph.isCover) {
+        const tag = document.createElement('span');
+        tag.className = 'photo-cover-tag';
+        tag.textContent = 'Copertina';
+        item.appendChild(tag);
+      }
+
+      const actions = document.createElement('div');
+      actions.className = 'photo-actions';
+
+      if (!ph.isCover) {
+        const btnCov = document.createElement('button');
+        btnCov.type = 'button';
+        btnCov.textContent = 'Copertina';
+        btnCov.addEventListener('click', () => {
+          state.editorPhotos.forEach((p) => { p.isCover = (p.id === ph.id); });
+          setEditorDirty(true);
+          renderEditorPhotos();
+        });
+        actions.appendChild(btnCov);
+      }
+
+      const btnDel = document.createElement('button');
+      btnDel.type = 'button';
+      btnDel.className = 'del-btn';
+      btnDel.textContent = 'Elimina';
+      btnDel.addEventListener('click', () => {
+        state.editorPhotos = state.editorPhotos.filter((p) => p.id !== ph.id);
+        if (!ph.isNew) {
+          state.deletedFileIds.push(ph.id);
+          const dSegP = getCurrentEditorDriveSegments(); state.deletedFileMeta.push({ driveFileId: ph.driveFileId || '', brandFolder: ph.driveBrandFolder || dSegP.brandFolder, modelFolder: ph.driveModelFolder || dSegP.modelFolder, projectFolder: ph.driveProjectFolder || dSegP.projectFolder, kind: 'photo', subfolder: 'Foto', name: ph.origName || ph.name, partId: state.editingPartId || '' });
+        }
+        if (ph.isCover && state.editorPhotos.length > 0) state.editorPhotos[0].isCover = true;
+        setEditorDirty(true);
+        recomputeEditorFilenames();
+        renderEditorPhotos();
+      });
+      actions.appendChild(btnDel);
+
+      item.appendChild(actions);
+      container.appendChild(item);
+    }
+  }
+
+  function renderEditorFileList(kind, items, container) {
+    container.innerHTML = '';
+    let renderList = items.slice();
+
+    if (kind === 'attachment') {
+      const archivedCnt = items.filter((a) => a.archived).length;
+      const activeCnt = items.length - archivedCnt;
+      const bar = $('attach-archive-bar');
+      if (bar) {
+        bar.classList.toggle('hidden', archivedCnt === 0);
+        $('attach-rev-summary').textContent = `${activeCnt} attivi · ${archivedCnt} archiviati`;
+      }
+      if (!state.showArchivedFiles) {
+        renderList = renderList.filter((a) => !a.archived);
+      }
+      renderList.sort((a, b) => (a.archived ? 1 : 0) - (b.archived ? 1 : 0));
+    }
+
+    for (const item of renderList) {
+      const row = document.createElement('div');
+      row.className = 'attach-item' + (kind === 'attachment' ? (item.archived ? ' is-archived-rev' : ' is-active-rev') : '');
+
+      const info = document.createElement('div');
+      info.className = 'attach-info';
+
+      if (kind === 'attachment') {
+        const headRow = document.createElement('div');
+        headRow.className = 'attach-head-row';
+        const revTag = document.createElement('span');
+        revTag.className = 'rev-pill';
+        revTag.textContent = item.revision || state.editorRevision || 'Rev. A';
+        const stTag = document.createElement('span');
+        stTag.className = 'rev-status-pill ' + (item.archived ? 'archived' : 'active');
+        stTag.textContent = item.archived ? 'Archiviato' : 'Attivo';
+        headRow.append(revTag, stTag);
+        info.appendChild(headRow);
+      }
+
+      const nameEl = document.createElement('span');
+      nameEl.className = 'attach-name';
+      nameEl.title = item.name;
+      nameEl.textContent = item.name;
+      const metaEl = document.createElement('span');
+      metaEl.className = 'attach-meta';
+      metaEl.textContent = formatBytes(item.size) + (item.driveFileId ? ' · Su Drive' : ' · Locale');
+      info.append(nameEl, metaEl);
+
+      const btns = document.createElement('div');
+      btns.style.display = 'flex';
+      btns.style.gap = '4px';
+      btns.style.flexWrap = 'wrap';
+
+      if (kind === 'attachment') {
+        const btnRevToggle = document.createElement('button');
+        btnRevToggle.type = 'button';
+        btnRevToggle.className = 'btn btn-xs';
+        btnRevToggle.textContent = item.archived ? 'Attiva' : 'Archivia';
+        btnRevToggle.title = item.archived ? `Imposta come file ATTIVO per ${state.editorRevision}` : 'Marca questo file come superato/archiviato';
+        btnRevToggle.addEventListener('click', () => {
+          if (item.archived) {
+            item.archived = false;
+            item.revision = state.editorRevision || 'Rev. A';
+          } else {
+            item.archived = true;
+          }
+          setEditorDirty(true);
+          renderEditorFileList('attachment', state.editorAttachments, $('editor-attach-list'));
+          renderRevisionComparison();
+        });
+        btns.appendChild(btnRevToggle);
+      }
+
+      if (is3DPreviewable(item.name)) {
+        const btn3d = document.createElement('button');
+        btn3d.type = 'button';
+        btn3d.className = 'btn btn-xs btn-copper';
+        btn3d.textContent = '3D';
+        btn3d.title = 'Apri Anteprima 3D Interattiva';
+        btn3d.addEventListener('click', async () => {
+          if (item.blob) await open3DViewerForBlob(item.blob, item.name, state.editingPartId || $('f-id').value.trim());
+          else await open3DViewerForFileId(item.id, item.name, state.editingPartId || $('f-id').value.trim());
+        });
+        btns.appendChild(btn3d);
+      } else if (isF3DFile(item.name)) {
+        const btnF3 = document.createElement('button');
+        btnF3.type = 'button';
+        btnF3.className = 'btn btn-xs';
+        btnF3.textContent = 'Anteprima F3D';
+        btnF3.title = 'Mostra immagine di anteprima integrata nel file Fusion 360';
+        btnF3.addEventListener('click', async () => {
+          if (item.blob) await openF3DPreviewForBlob(item.blob, item.name);
+          else await openF3DPreviewForFileId(item.id, item.name);
+        });
+        btns.appendChild(btnF3);
+      }
+
+      const btnDl = document.createElement('button');
+      btnDl.type = 'button';
+      btnDl.className = 'btn btn-xs';
+      btnDl.textContent = 'Scarica';
+      btnDl.addEventListener('click', async () => {
+        let blob = item.blob;
+        if (!blob) {
+          const rec = await PartDB.getFile(item.id);
+          blob = rec && rec.blob;
+        }
+        if (!blob) { showToast('File non presente in locale. Esegui Sync Drive.', 'error'); return; }
+        downloadAssetFile({ name: item.name, blob });
+      });
+
+      const btnDel = document.createElement('button');
+      btnDel.type = 'button';
+      btnDel.className = 'btn btn-xs btn-danger';
+      btnDel.textContent = '×';
+      btnDel.title = 'Rimuovi';
+      btnDel.addEventListener('click', () => {
+        if (kind === 'asset') state.editorAssets = state.editorAssets.filter((a) => a.id !== item.id);
+        else state.editorAttachments = state.editorAttachments.filter((a) => a.id !== item.id);
+        if (!item.isNew) {
+          state.deletedFileIds.push(item.id);
+          const dSegA = getCurrentEditorDriveSegments(); state.deletedFileMeta.push({ driveFileId: item.driveFileId || '', brandFolder: item.driveBrandFolder || dSegA.brandFolder, modelFolder: item.driveModelFolder || dSegA.modelFolder, projectFolder: item.driveProjectFolder || dSegA.projectFolder, kind, subfolder: DriveSync.getSubfolderForKind(kind), name: item.origName || item.name, partId: state.editingPartId || '' });
+        }
+        setEditorDirty(true);
+        recomputeEditorFilenames();
+      });
+
+      btns.append(btnDl, btnDel);
+      row.append(info, btns);
+      container.appendChild(row);
+    }
+  }
+
+  async function saveEditorForm(e, openNextAfterSave = false) {
+    if (e) e.preventDefault();
+    if (state.savingEditor) return;
+    const name = $('f-name').value.trim();
+    const brand = brandCombo.getValue();
+    const model = modelCombo.getValue();
+    const recommendedMaterial = materialCombo.getValue();
+
+    if (!name || !brand) {
+      showToast('Compila almeno Denominazione Articolo e Marca.', 'error');
+      return;
+    }
+
+    state.savingEditor = true;
+    try {
+    await ensureBrandModelMaterialInTaxonomy(brand, model, recommendedMaterial);
+
+    let id = $('f-id').value.trim();
+    if (!state.editingPartId) {
+      id = generateReadablePartId(brand, model);
+      $('f-id').value = id;
+    }
+
+    recomputeEditorFilenames();
+
+    const oldId = state.editingPartId;
+    const existing = oldId ? await PartDB.getPart(oldId) : null;
+    const now = new Date().toISOString();
+
+    const targetSegs = DriveSync.getProjectPathSegments({ id, name, brand, model });
+    const oldSegs = existing ? DriveSync.getProjectPathSegments(existing) : targetSegs;
+    const filesToSaveBatch = [];
+    const existingIdsToFetch = [];
+
+    const allEditorItems = [
+      ...state.editorPhotos.map((item) => ({ item, kind: 'photo' })),
+      ...state.editorAttachments.map((item) => ({ item, kind: 'attachment' })),
+      ...state.editorAssets.map((item) => ({ item, kind: 'asset' }))
+    ];
+
+    for (const { item, kind } of allEditorItems) {
+      if (item.isNew && item.blob) {
+        filesToSaveBatch.push({
+          id: item.id, partId: id, kind, name: item.name, mime: item.mime,
+          size: item.size, blob: item.blob, driveFileId: null,
+          driveBrandFolder: targetSegs.brandFolder,
+          driveModelFolder: targetSegs.modelFolder,
+          driveProjectFolder: targetSegs.projectFolder,
+          createdAt: item.createdAt || now
+        });
+        if (kind === 'photo' && item.url) state.photoUrlCache.set(item.id, item.url);
+      } else {
+        const needsCheck =
+          item.name !== item.origName ||
+          (oldId && oldId !== id) ||
+          (item.driveBrandFolder && item.driveBrandFolder !== targetSegs.brandFolder) ||
+          (item.driveModelFolder && item.driveModelFolder !== targetSegs.modelFolder) ||
+          (item.driveProjectFolder && item.driveProjectFolder !== targetSegs.projectFolder);
+        if (needsCheck) existingIdsToFetch.push(item.id);
+      }
+    }
+
+    if (existingIdsToFetch.length > 0) {
+      const existingRecs = await PartDB.getFilesBatch(existingIdsToFetch);
+      for (const { item, kind } of allEditorItems) {
+        if (item.isNew) continue;
+        const rec = existingRecs.get(item.id);
+        if (!rec) continue;
+        const folderMoved =
+          (rec.driveBrandFolder && rec.driveBrandFolder !== targetSegs.brandFolder) ||
+          (rec.driveModelFolder && rec.driveModelFolder !== targetSegs.modelFolder) ||
+          (rec.driveProjectFolder && rec.driveProjectFolder !== targetSegs.projectFolder);
+        if (rec.name !== item.name || rec.partId !== id || rec.kind !== kind || folderMoved) {
+          if (rec.driveFileId || rec.name) {
+            state.deletedFileMeta.push({
+              driveFileId: rec.driveFileId || '',
+              brandFolder: rec.driveBrandFolder || oldSegs.brandFolder,
+              modelFolder: rec.driveModelFolder || oldSegs.modelFolder,
+              projectFolder: rec.driveProjectFolder || oldSegs.projectFolder,
+              kind: rec.kind || kind,
+              subfolder: DriveSync.getSubfolderForKind(rec.kind || kind),
+              name: rec.name,
+              partId: rec.partId || oldId || id
+            });
+          }
+          rec.name = item.name;
+          rec.partId = id;
+          rec.kind = kind;
+          rec.driveFileId = null;
+          rec.driveBrandFolder = targetSegs.brandFolder;
+          rec.driveModelFolder = targetSegs.modelFolder;
+          rec.driveProjectFolder = targetSegs.projectFolder;
+          item.driveFileId = null;
+          item.driveBrandFolder = targetSegs.brandFolder;
+          item.driveModelFolder = targetSegs.modelFolder;
+          item.driveProjectFolder = targetSegs.projectFolder;
+          filesToSaveBatch.push(rec);
+        }
+      }
+    }
+
+    normalizePrintTimeInputs();
+    if (filesToSaveBatch.length > 0) await PartDB.saveFilesBatch(filesToSaveBatch);
+
+    if (state.deletedFileIds.length > 0) {
+      await PartDB.deleteFilesBatch(state.deletedFileIds);
+      for (const delId of state.deletedFileIds) {
+        if (state.photoUrlCache.has(delId)) {
+          URL.revokeObjectURL(state.photoUrlCache.get(delId));
+          state.photoUrlCache.delete(delId);
+        }
+      }
+    }
+    if (state.deletedFileMeta.length > 0) {
+      await queueDriveFileDeletions(state.deletedFileMeta);
+    }
+
+    // Safe Part ID migration: strip local refs from oldId so DriveSync never wipes blobs now owned by the new id!
+    if (oldId && oldId !== id) {
+      const oldRec = await PartDB.getPart(oldId);
+      if (oldRec) {
+        const oSegs = DriveSync.getProjectPathSegments(oldRec);
+        const oldDriveFiles = [
+          ...(oldRec.photos || []).map((r) => ({ driveFileId: r.driveFileId || '', brandFolder: r.driveBrandFolder || oSegs.brandFolder, modelFolder: r.driveModelFolder || oSegs.modelFolder, projectFolder: r.driveProjectFolder || oSegs.projectFolder, kind: 'photo', subfolder: 'Foto', name: r.name, partId: oldId })),
+          ...(oldRec.attachments || []).map((r) => ({ driveFileId: r.driveFileId || '', brandFolder: r.driveBrandFolder || oSegs.brandFolder, modelFolder: r.driveModelFolder || oSegs.modelFolder, projectFolder: r.driveProjectFolder || oSegs.projectFolder, kind: 'attachment', subfolder: 'File', name: r.name, partId: oldId })),
+          ...(oldRec.assets || []).map((r) => ({ driveFileId: r.driveFileId || '', brandFolder: r.driveBrandFolder || oSegs.brandFolder, modelFolder: r.driveModelFolder || oSegs.modelFolder, projectFolder: r.driveProjectFolder || oSegs.projectFolder, kind: 'asset', subfolder: 'Asset', name: r.name, partId: oldId }))
+        ];
+        if (oldDriveFiles.length > 0) await queueDriveFileDeletions(oldDriveFiles);
+        oldRec.photos = [];
+        oldRec.attachments = [];
+        oldRec.assets = [];
+        oldRec.deleted = true;
+        oldRec.driveCleaned = false;
+        delete oldRec.undoPendingUntil;
+        oldRec.updatedAt = now;
+        oldRec.updatedBy = state.settings.operatorName || 'Operatore';
+        await PartDB.savePart(oldRec);
+      }
+    }
+
+    const printTimeMinutes = parseEditorPrintMinutes();
+    const printTime = formatPrintTime(printTimeMinutes);
+    const cleanAutodesk = sanitizeExternalUrl($('f-autodesk').value);
+    const cleanLink3mf = sanitizeExternalUrl($('f-link3mf').value);
+
+    const partRecord = {
+      id,
+      revision: state.editorRevision || 'Rev. A',
+      revisionHistory: state.editorRevisionHistory.slice(),
+      name,
+      brand,
+      model,
+      recommendedMaterial,
+      material: recommendedMaterial,
+      printTimeMinutes,
+      printTime,
+      status: $('f-status').value,
+      autodeskUrl: cleanAutodesk,
+      link3mf: cleanLink3mf,
+      weight: $('f-weight').value !== '' ? parseFloat($('f-weight').value) : '',
+      dimensions: $('f-dimensions').value.trim(),
+      filamentId: $('f-filament-id').value || '',
+      filamentCode: (findFilamentById($('f-filament-id').value) || {}).code || '',
+      printerId: $('f-printer-id').value || '',
+      printerName: (findPrinterById($('f-printer-id').value) || {}).name || '',
+      cost: $('f-cost').value !== '' ? parseFloat($('f-cost').value) : '',
+      powerKwh: $('f-power-kwh').value !== '' ? parseFloat($('f-power-kwh').value) : '',
+      powerCost: $('f-power-cost').value !== '' ? parseFloat($('f-power-cost').value) : '',
+      wearCost: $('f-wear-cost').value !== '' ? parseFloat($('f-wear-cost').value) : '',
+      hardwareCost: $('f-hardware-cost').value !== '' ? parseFloat($('f-hardware-cost').value) : '',
+      laborCost: $('f-labor-cost').value !== '' ? parseFloat($('f-labor-cost').value) : '',
+      price: $('f-price').value !== '' ? parseFloat($('f-price').value) : '',
+      stock: $('f-stock').value !== '' ? Math.max(0, parseInt($('f-stock').value, 10)) : '',
+      stockMin: $('f-stock-min').value !== '' ? Math.max(0, parseInt($('f-stock-min').value, 10)) : '',
+      stockLocation: $('f-stock-loc').value.trim(),
+      notes: $('f-notes').value.trim(),
+      clientNotes: $('f-client-notes').value.trim(),
+      photos: state.editorPhotos.map((p) => ({
+        id: p.id, name: p.name, mime: p.mime, size: p.size,
+        isCover: !!p.isCover, driveFileId: p.driveFileId || null,
+        driveBrandFolder: p.driveBrandFolder || targetSegs.brandFolder,
+        driveModelFolder: p.driveModelFolder || targetSegs.modelFolder,
+        driveProjectFolder: p.driveProjectFolder || targetSegs.projectFolder,
+        createdAt: p.createdAt || now
+      })),
+      attachments: state.editorAttachments.map((a) => ({
+        id: a.id, name: a.name, mime: a.mime, size: a.size,
+        revision: a.revision || state.editorRevision || 'Rev. A',
+        archived: !!a.archived,
+        driveFileId: a.driveFileId || null,
+        driveBrandFolder: a.driveBrandFolder || targetSegs.brandFolder,
+        driveModelFolder: a.driveModelFolder || targetSegs.modelFolder,
+        driveProjectFolder: a.driveProjectFolder || targetSegs.projectFolder,
+        createdAt: a.createdAt || now
+      })),
+      assets: state.editorAssets.map((a) => ({
+        id: a.id, name: a.name, mime: a.mime, size: a.size,
+        driveFileId: a.driveFileId || null,
+        driveBrandFolder: a.driveBrandFolder || targetSegs.brandFolder,
+        driveModelFolder: a.driveModelFolder || targetSegs.modelFolder,
+        driveProjectFolder: a.driveProjectFolder || targetSegs.projectFolder,
+        createdAt: a.createdAt || now
+      })),
+      createdAt: existing ? existing.createdAt : now,
+      updatedAt: now,
+      updatedBy: state.settings.operatorName || 'Operatore',
+      deleted: false,
+      driveCleaned: false
+    };
+
+    await PartDB.savePart(partRecord);
+    if (oldId && oldId !== id) {
+      state.parts = state.parts.filter((p) => p.id !== oldId);
+    }
+    const existIdx = state.parts.findIndex((p) => p.id === id);
+    if (existIdx >= 0) state.parts[existIdx] = partRecord;
+    else state.parts.unshift(partRecord);
+
+    setEditorDirty(false);
+    if (!openNextAfterSave) closeModal('editor-modal');
+    await reloadData({ skipPartsQuery: true });
+    markPendingSync();
+    showToast(`Scheda ${id} (${partRecord.revision}) salvata.`, 'success');
+    if (openNextAfterSave) {
+      state.savingEditor = false;
+      await openEditor(null);
+    }
+    } finally {
+      state.savingEditor = false;
+    }
+  }
+
+  async function deleteCurrentPart() {
+    if (!state.editingPartId) return;
+    const targetId = state.editingPartId;
+    const partObj = await PartDB.getPart(targetId);
+    const mediaTotal = partObj
+      ? (partObj.photos || []).length + (partObj.attachments || []).length + (partObj.assets || []).length
+      : 0;
+
+    const ok = await showConfirm({
+      title: 'Elimina Scheda e File su Drive',
+      message: mediaTotal > 0
+        ? `Eliminare la scheda ${targetId} insieme ai suoi ${mediaTotal} file associati (verranno rimossi automaticamente anche da Google Drive)?`
+        : `Eliminare la scheda ${targetId} (verrà rimossa anche dal catalogo su Google Drive)?`,
+      okText: 'Elimina Tutto',
+      danger: true
+    });
+    if (!ok) return;
+
+    if (partObj) {
+      partObj.deleted = true;
+      partObj.driveCleaned = false;
+      partObj.undoPendingUntil = Date.now() + 7000;
+      partObj.updatedAt = new Date().toISOString();
+      partObj.updatedBy = state.settings.operatorName || 'Operatore';
+      await PartDB.savePart(partObj);
+    } else {
+      await PartDB.softDeletePart(targetId, state.settings.operatorName);
+    }
+
+    setEditorDirty(false);
+    closeModal('editor-modal');
+    state.settings.hasPendingSync = true;
+    await Platform.setStorage('settings', state.settings);
+    updateSyncStatusUI();
+    await reloadData();
+
+    scheduleAutoSyncPush(7400);
+
+    showToast(`Scheda ${targetId} eliminata (pulizia Drive tra 7s).`, 'info', {
+      label: 'Annulla',
+      onClick: async () => {
+        if (state.autoPushTimer) {
+          clearTimeout(state.autoPushTimer);
+          state.autoPushTimer = null;
+        }
+        const rec = await PartDB.getPart(targetId);
+        if (rec) {
+          rec.deleted = false;
+          delete rec.undoPendingUntil;
+          rec.updatedAt = new Date().toISOString();
+          rec.updatedBy = state.settings.operatorName || 'Operatore';
+          await PartDB.savePart(rec);
+        }
+        await markPendingSync();
+        await reloadData();
+        showToast(`Scheda ${targetId} e relativi file ripristinati!`, 'success');
+      }
+    });
+  }
+
+  // ---------- Client View, Print PDF & WhatsApp ----------
+  async function openClientModal(partId) {
+    const part = state.parts.find((p) => p.id === partId);
+    if (!part) return;
+    state.currentClientPart = part;
+
+    $('cm-id').textContent = part.id;
+    $('cm-name').textContent = part.name;
+    $('cm-brand-model').textContent = part.model ? `${part.brand} · ${part.model}` : part.brand;
+    $('cm-price').textContent = part.price !== '' && part.price !== null ? formatMoney(part.price) : 'Su richiesta';
+
+    const statusWrap = $('cm-status-wrap');
+    statusWrap.innerHTML = '';
+    if (!state.clientMode || part.status !== 'Da sistemare') {
+      const sb = document.createElement('span');
+      sb.className = statusBadgeClass(part.status);
+      sb.textContent = displayProjectStatus(part.status);
+      statusWrap.appendChild(sb);
+    }
+
+    $('cm-spec-id').textContent = part.id;
+    $('cm-spec-brand').textContent = part.brand || '—';
+    $('cm-row-model').classList.toggle('hidden', !part.model);
+    if (part.model) $('cm-spec-model').textContent = part.model;
+
+    const mat = getPartMaterial(part);
+    $('cm-row-material').classList.toggle('hidden', !mat);
+    if (mat) $('cm-spec-material').textContent = mat;
+
+    $('cm-row-dims').classList.toggle('hidden', !part.dimensions);
+    if (part.dimensions) $('cm-spec-dims').textContent = part.dimensions;
+
+    const hasW = part.weight !== '' && part.weight !== null && part.weight !== undefined;
+    $('cm-row-weight').classList.toggle('hidden', !hasW);
+    if (hasW) $('cm-spec-weight').textContent = part.weight + ' g';
+
+    $('cm-desc-wrap').classList.toggle('hidden', !part.clientNotes);
+    if (part.clientNotes) $('cm-desc').textContent = part.clientNotes;
+
+    const ref3D = getFirst3DFileRef(part);
+    $('cm-btn-3d').classList.toggle('hidden', !ref3D);
+
+    const mainImg = $('cm-main-photo');
+    const thumbsEl = $('cm-thumbs');
+    thumbsEl.innerHTML = '';
+
+    const photoUrls = [];
+    for (const ph of part.photos || []) {
+      const url = await getPhotoUrl(ph.id);
+      if (url) photoUrls.push({ url, isCover: !!ph.isCover });
+    }
+    photoUrls.sort((a, b) => (b.isCover ? 1 : 0) - (a.isCover ? 1 : 0));
+
+    if (photoUrls.length > 0) {
+      mainImg.classList.remove('hidden');
+      mainImg.src = photoUrls[0].url;
+      mainImg.onclick = () => openLightbox(mainImg.src);
+
+      if (photoUrls.length > 1) {
+        photoUrls.forEach((item, idx) => {
+          const t = document.createElement('img');
+          t.src = item.url;
+          if (idx === 0) t.classList.add('active');
+          t.addEventListener('click', () => {
+            mainImg.src = item.url;
+            thumbsEl.querySelectorAll('img').forEach((im) => im.classList.remove('active'));
+            t.classList.add('active');
+          });
+          thumbsEl.appendChild(t);
+        });
+      }
+    } else {
+      mainImg.classList.add('hidden');
+    }
+
+    openModal('client-modal');
+  }
+
+  async function printClientPdf() {
+    const part = state.currentClientPart;
+    if (!part) return;
+
+    const sheet = $('print-sheet');
+    sheet.innerHTML = '';
+
+    const photoUrls = [];
+    for (const ph of (part.photos || []).slice(0, 4)) {
+      const url = await getPhotoUrl(ph.id);
+      if (url) photoUrls.push(url);
+    }
+
+    const company = state.settings.companyName || 'PartVault';
+    const today = new Date().toLocaleDateString('it-IT');
+
+    const header = document.createElement('div');
+    header.className = 'print-header';
+    header.innerHTML = `<div class="print-company"></div><div class="print-meta">Scheda Prodotto · ${today}<br>Rif. <strong></strong></div>`;
+    header.querySelector('.print-company').textContent = company;
+    header.querySelector('.print-meta strong').textContent = part.id;
+
+    const title = document.createElement('h1');
+    title.className = 'print-title';
+    title.textContent = part.name;
+
+    const sub = document.createElement('p');
+    sub.className = 'print-sub';
+    sub.textContent = part.model ? `${part.brand} — ${part.model}` : part.brand;
+
+    sheet.append(header, title, sub);
+
+    if (photoUrls.length > 0) {
+      const gal = document.createElement('div');
+      gal.className = 'print-gallery';
+      photoUrls.forEach((url) => {
+        const im = document.createElement('img');
+        im.src = url;
+        if (photoUrls.length === 1) im.classList.add('single');
+        gal.appendChild(im);
+      });
+      sheet.appendChild(gal);
+    }
+
+    const priceBox = document.createElement('div');
+    priceBox.className = 'print-price-card';
+    priceBox.innerHTML = `<div class="lbl">Prezzo</div><div class="val">${part.price !== '' && part.price !== null ? formatMoney(part.price) : 'Su richiesta'}</div>`;
+    sheet.appendChild(priceBox);
+
+    const tbl = document.createElement('table');
+    tbl.className = 'print-specs';
+    const rows = [
+      ['Codice Riferimento', part.id],
+      ['Marca', part.brand || '—']
+    ];
+    if (part.model) rows.push(['Modello / Linea', part.model]);
+    const mat = getPartMaterial(part);
+    if (mat) rows.push(['Materiale consigliato', mat]);
+    if (part.dimensions) rows.push(['Misure', part.dimensions]);
+    if (part.weight !== '' && part.weight !== null) rows.push(['Peso indicativo', part.weight + ' g']);
+    rows.forEach(([k, v]) => {
+      const tr = document.createElement('tr');
+      const td1 = document.createElement('td');
+      td1.textContent = k;
+      const td2 = document.createElement('td');
+      td2.textContent = v;
+      td2.style.fontWeight = '700';
+      tr.append(td1, td2);
+      tbl.appendChild(tr);
+    });
+    sheet.appendChild(tbl);
+
+    if (part.clientNotes) {
+      const desc = document.createElement('div');
+      desc.className = 'print-desc';
+      desc.textContent = part.clientNotes;
+      sheet.appendChild(desc);
+    }
+
+    const foot = document.createElement('div');
+    foot.className = 'print-footer';
+    const fLeft = document.createElement('span');
+    fLeft.textContent = company;
+    const fRight = document.createElement('span');
+    fRight.textContent = `Scheda informativa cliente — Rif. ${part.id}`;
+    foot.append(fLeft, fRight);
+    sheet.appendChild(foot);
+
+    setTimeout(() => window.print(), 120);
+  }
+
+  async function copyWhatsAppSummary() {
+    const p = state.currentClientPart;
+    if (!p) return;
+    const mat = getPartMaterial(p);
+    const lines = [
+      `*${p.name}*`,
+      `Codice: ${p.id}`,
+      `Marca: ${p.brand}${p.model ? ' — ' + p.model : ''}`
+    ];
+    if (mat) lines.push(`Materiale consigliato: ${mat}`);
+    if (p.dimensions) lines.push(`Misure: ${p.dimensions}`);
+    if (p.weight !== '' && p.weight !== null) lines.push(`Peso: ${p.weight} g`);
+    lines.push(`Prezzo: *${p.price !== '' && p.price !== null ? formatMoney(p.price) : 'Su richiesta'}*`);
+    if (p.clientNotes) lines.push('', p.clientNotes);
+
+    try {
+      await navigator.clipboard.writeText(lines.join('\n'));
+      showToast('Scheda cliente copiata negli appunti!', 'success');
+    } catch {
+      showToast('Impossibile copiare negli appunti.', 'error');
+    }
+  }
+
+  // ---------- Tab Picker ----------
+  async function openTabPicker(targetInputId) {
+    state.tabPickerTargetInputId = targetInputId;
+    const tabs = await Platform.listOpenExternalTabs();
+    const listEl = $('tab-picker-list');
+    listEl.innerHTML = '';
+
+    if (tabs.length === 0) {
+      listEl.innerHTML = '<div style="padding:16px; text-align:center; color:var(--text-muted);">Nessuna altra scheda web aperta in questo momento.</div>';
+    } else {
+      for (const t of tabs) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'tab-row';
+        const col = document.createElement('div');
+        col.style.minWidth = '0';
+        const ttl = document.createElement('div');
+        ttl.className = 'tab-row-title';
+        ttl.textContent = t.title;
+        const url = document.createElement('div');
+        url.className = 'tab-row-url';
+        url.textContent = t.url;
+        col.append(ttl, url);
+        btn.appendChild(col);
+        btn.addEventListener('click', () => {
+          $(targetInputId).value = t.url;
+          if (!$('editor-modal').classList.contains('hidden')) setEditorDirty(true);
+          closeModal('tab-picker-modal');
+          showToast('Link acquisito dalla scheda aperta.', 'success');
+        });
+        listEl.appendChild(btn);
+      }
+    }
+    openModal('tab-picker-modal');
+  }
+
+  // ---------- Two-Speed Background Auto-Sync Coordinator ----------
+  function setSyncProgress(msg, pct = null) {
+    $('drive-progress').textContent = msg;
+    const wrap = $('sync-progress-wrap');
+    if (pct === null) wrap.classList.add('hidden');
+    else {
+      wrap.classList.remove('hidden');
+      $('sync-progress-fill').style.width = Math.max(0, Math.min(100, pct)) + '%';
+    }
+  }
+
+  function setSidebarMediaQueueUI(visible, text = '', pct = 0) {
+    $('sidebar-queue-wrap').classList.toggle('hidden', !visible);
+    if (visible) {
+      $('sidebar-queue-text').textContent = text;
+      $('sidebar-queue-fill').style.width = Math.max(0, Math.min(100, pct)) + '%';
+    }
+  }
+
+  function readSyncFieldsIntoSettings() {
+    const prevFolderId = DriveSync.parseFolderId(state.settings.driveFolderUrl);
+    const prevMediaMode = DriveSync.normalizeSyncMediaMode(state.settings.syncMedia);
+    const nextFolderUrl = $('s-drive-folder-url').value.trim();
+    const nextFolderId = DriveSync.parseFolderId(nextFolderUrl);
+    const nextMediaMode = DriveSync.normalizeSyncMediaMode($('s-drive-sync-media').value);
+
+    state.settings.autoSyncEnabled = $('s-autosync-enabled').value === 'true';
+    state.settings.pollIntervalSeconds = parseInt($('s-poll-interval').value, 10) || 0;
+    state.settings.driveFolderUrl = nextFolderUrl;
+    state.settings.syncMedia = nextMediaMode;
+    state.settings.bridgeUrl = $('s-bridge-url').value.trim();
+    state.settings.bridgeSecret = $('s-bridge-secret').value.trim();
+    state.settings.driveClientId = $('s-drive-client-id').value.trim();
+    if ($('s-sheets-autosync')) state.settings.sheetsAutoSync = $('s-sheets-autosync').value === 'true';
+
+    const mediaRank = { none: 0, cover: 1, photos: 2, all: 3 };
+    if ((mediaRank[nextMediaMode] || 0) > (mediaRank[prevMediaMode] || 0)) {
+      state.settings.lastRemoteModifiedTime = '';
+      state.settings.hasPendingSync = true;
+    }
+
+    // If switched to a different Google Drive root folder, clear stale remote pointers so files & Sheets migrate cleanly
+    if (prevFolderId && nextFolderId && prevFolderId !== nextFolderId) {
+      state.settings.lastRemoteModifiedTime = '';
+      state.settings.sheetsSpreadsheetId = '';
+      state.settings.sheetsLastSyncAt = null;
+      state.settings.hasPendingSync = true;
+      state.pendingDriveDeletions = [];
+      Platform.setStorage('pendingDriveDeletions', []);
+      DriveSync.resetLocalDriveFileLinks().then(() => {
+        updateSheetsStatusUI();
+      }).catch(() => {});
+    }
+  }
+
+  function scheduleAutoSyncPush(delayMs = 900) {
+    if (state.settings.autoSyncEnabled === false) return;
+    if (!DriveSync.isConfigured(state.settings)) return;
+    if (state.autoPushTimer) clearTimeout(state.autoPushTimer);
+    state.autoPushTimer = setTimeout(() => {
+      state.autoPushTimer = null;
+      runDriveSyncFlow({ silent: true, checkMetaFirst: false });
+    }, delayMs);
+  }
+
+  function setupAutoSyncScheduler() {
+    if (state.pollTimerId) {
+      clearInterval(state.pollTimerId);
+      state.pollTimerId = null;
+    }
+    const secs = Number(state.settings.pollIntervalSeconds || 0);
+    if (state.settings.autoSyncEnabled === false || secs <= 0) return;
+
+    state.pollTimerId = setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
+      if (!$('lock-screen').classList.contains('hidden')) return;
+      if (!DriveSync.isConfigured(state.settings)) return;
+      if (state.syncInFlight || state.mediaQueueActive) return;
+      runDriveSyncFlow({ silent: true, checkMetaFirst: true });
+    }, secs * 1000);
+  }
+
+  async function runBackgroundMediaQueue(engine, tasks, oauthContext, silent) {
+    const total = (tasks.pendingUploads ? tasks.pendingUploads.length : 0) +
+                  (tasks.pendingDownloads ? tasks.pendingDownloads.length : 0);
+    if (total === 0) return;
+
+    state.mediaQueueActive = true;
+    updateSyncStatusUI();
+    setSidebarMediaQueueUI(true, `Coda media: 0/${total}`, 5);
+
+    try {
+      const mRes = await DriveSync.processMediaQueue(
+        state.settings, engine, tasks, oauthContext,
+        (msg, pct) => {
+          setSidebarMediaQueueUI(true, msg, pct);
+          if (!silent) setSyncProgress(msg, pct);
+        }
+      );
+
+      if (mRes.remoteModifiedTime) {
+        state.settings.lastRemoteModifiedTime = mRes.remoteModifiedTime;
+        state.settings.lastSyncAt = new Date().toISOString();
+        await Platform.setStorage('settings', state.settings);
+      }
+
+      if (mRes.downloaded > 0 || mRes.uploaded > 0) await reloadData();
+      if (!silent && (mRes.uploaded > 0 || mRes.downloaded > 0)) {
+        const msg = `Media sincronizzati (${mRes.uploaded} caricati, ${mRes.downloaded} scaricati).`;
+        setSyncProgress(msg, 100);
+        setTimeout(() => $('sync-progress-wrap').classList.add('hidden'), 1800);
+      }
+    } catch (err) {
+      console.warn('Errore coda media background:', err);
+      if (!silent) showToast('Alcuni file media riproveranno al prossimo sync.', 'info');
+    } finally {
+      state.mediaQueueActive = false;
+      setSidebarMediaQueueUI(false);
+      updateSyncStatusUI();
+    }
+  }
+
+  async function runDriveSyncFlow({ forcedEngine = null, silent = false, checkMetaFirst = false } = {}) {
+    const engine = forcedEngine || state.settings.syncEngine || 'bridge';
+
+    if (!navigator.onLine) {
+      if (!silent) showToast('Sei offline: le modifiche sono al sicuro in locale e saliranno appena torna la rete.', 'info');
+      return;
+    }
+
+    if (!DriveSync.parseFolderId(state.settings.driveFolderUrl)) {
+      if (!silent) {
+        switchView('settings');
+        showToast('Incolla prima il link della cartella Google Drive nelle Impostazioni.', 'info');
+      }
+      return;
+    }
+
+    if (engine === 'oauth' && !DriveSync.isOAuthConnected()) {
+      if (silent) return;
+      if (!state.settings.driveClientId) {
+        switchView('settings');
+        showToast('Inserisci il Client ID OAuth nella scheda Google Drive API.', 'error');
+        return;
+      }
+      try { await DriveSync.connectOAuth(state.settings.driveClientId); }
+      catch (err) { showToast(err.message, 'error'); return; }
+    }
+
+    if (engine === 'bridge' && (!state.settings.bridgeUrl || !state.settings.bridgeSecret)) {
+      if (!silent) {
+        switchView('settings');
+        showToast('Inserisci URL Web App e Chiave Segreta del Bridge Apps Script.', 'info');
+      }
+      return;
+    }
+
+    if (state.syncInFlight) {
+      state.syncQueuedAfterFlight = true;
+      return;
+    }
+
+    state.syncInFlight = true;
+    updateSyncStatusUI();
+
+    try {
+      if (checkMetaFirst && !state.settings.hasPendingSync) {
+        const meta = await DriveSync.checkRemoteMeta(state.settings, engine);
+        if (meta && meta.exists && meta.modifiedTime && meta.modifiedTime === state.settings.lastRemoteModifiedTime) {
+          state.syncInFlight = false;
+          updateSyncStatusUI();
+          return;
+        }
+      }
+
+      if (!silent) setSyncProgress('Sync rapido catalogo Google Drive...', 10);
+
+      const res = await DriveSync.syncCatalogFast(
+        state.settings, state.taxonomy, state.filaments, state.printers, state.printQueue, engine, state.pendingDriveDeletions,
+        (msg, pct) => { if (!silent) setSyncProgress(msg, pct); }
+      );
+
+      if (res.deletionsCleared && state.pendingDriveDeletions.length > 0) {
+        state.pendingDriveDeletions = [];
+        await Platform.setStorage('pendingDriveDeletions', []);
+      }
+
+      if (res.taxonomy) {
+        state.taxonomy = DriveSync.normalizeTaxonomy(res.taxonomy);
+        await Platform.setStorage('taxonomy_v4', state.taxonomy);
+      }
+      if (Array.isArray(res.filaments)) {
+        state.filaments = res.filaments;
+        await Platform.setStorage('filaments_v1', state.filaments);
+      }
+      if (Array.isArray(res.printers) && res.printers.length > 0) {
+        state.printers = res.printers;
+        await Platform.setStorage('printers_v1', state.printers);
+      }
+      if (Array.isArray(res.printQueue)) {
+        state.printQueue = res.printQueue;
+        await Platform.setStorage('printQueue_v1', state.printQueue);
+      }
+      if (res.sheetsSpreadsheetId && !state.settings.sheetsSpreadsheetId) {
+        state.settings.sheetsSpreadsheetId = res.sheetsSpreadsheetId;
+      }
+      state.settings.lastSyncAt = res.syncedAt;
+      if (res.remoteModifiedTime) state.settings.lastRemoteModifiedTime = res.remoteModifiedTime;
+      state.settings.hasPendingSync = false;
+      await saveSettings();
+      await reloadData();
+
+      const mediaPending = (res.pendingUploads ? res.pendingUploads.length : 0) +
+                           (res.pendingDownloads ? res.pendingDownloads.length : 0);
+
+      if (!silent) {
+        const delTxt = res.driveDeletedCount > 0 ? ` · ${res.driveDeletedCount} file eliminati da Drive` : '';
+        const summary = mediaPending > 0
+          ? `Catalogo sincronizzato (${res.total} schede${delTxt}). Coda per ${mediaPending} media in background...`
+          : `Sync Drive OK: ${res.total} schede (${res.uploadedCount} inviate, ${res.downloadedCount} ricevute${delTxt}).`;
+        setSyncProgress(summary, 100);
+        if (mediaPending === 0) setTimeout(() => $('sync-progress-wrap').classList.add('hidden'), 2000);
+        showToast(summary, 'success');
+      } else if (res.downloadedCount > 0) {
+        showToast(`Auto-Sync: ricevute ${res.downloadedCount} novità dai colleghi.`, 'success');
+      } else if (res.driveDeletedCount > 0) {
+        showToast(`Auto-Sync: ${res.driveDeletedCount} file rimossi automaticamente da Google Drive.`, 'info');
+      }
+
+      if (mediaPending > 0) {
+        runBackgroundMediaQueue(engine, res, res.oauthContext, silent);
+      }
+      if (engine === 'oauth' && state.settings.sheetsAutoSync !== false && DriveSync.hasSheetsScope()) {
+        runGoogleSheetsSync({ silent: true });
+      }
+      if (res.nextUndoExpiryMs && res.nextUndoExpiryMs > Date.now()) {
+        const waitMs = Math.max(1200, (res.nextUndoExpiryMs - Date.now()) + 500);
+        scheduleAutoSyncPush(waitMs);
+      }
+    } catch (err) {
+      if (!silent) {
+        setSyncProgress('Errore: ' + err.message, null);
+        showToast(err.message, 'error');
+      } else {
+        console.warn('Auto-Sync silenzioso rimandato:', err.message);
+      }
+    } finally {
+      state.syncInFlight = false;
+      updateSyncStatusUI();
+      if (state.syncQueuedAfterFlight) {
+        state.syncQueuedAfterFlight = false;
+        scheduleAutoSyncPush(800);
+      }
+    }
+  }
+
+
+  // ---------- GOOGLE SHEETS API LIVE GESTIONALE (v4.0) ----------
+  function updateSheetsStatusUI() {
+    const pill = $('sheets-status-pill');
+    const openBtn = $('btn-sheets-open');
+    const pullBtn = $('btn-sheets-pull');
+    if (!pill) return;
+
+    const hasSheet = !!(state.settings.sheetsSpreadsheetId);
+    if (openBtn) openBtn.classList.toggle('hidden', !hasSheet);
+    if (pullBtn) pullBtn.classList.toggle('hidden', !hasSheet);
+
+    if (state.sheetsSyncInFlight) {
+      pill.className = 'micro-tag time';
+      pill.textContent = 'Aggiornamento Sheets...';
+    } else if (hasSheet && state.settings.sheetsLastSyncAt) {
+      const t = new Date(state.settings.sheetsLastSyncAt).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
+      pill.className = 'micro-tag sync-ok';
+      pill.textContent = `Collegato · Sync ${t}`;
+    } else if (hasSheet) {
+      pill.className = 'micro-tag sync-ok';
+      pill.textContent = 'Foglio collegato';
+    } else if (DriveSync.isOAuthConnected() && !DriveSync.hasSheetsScope()) {
+      pill.className = 'micro-tag';
+      pill.textContent = 'Riaccedi per abilitare Sheets';
+    } else {
+      pill.className = 'micro-tag';
+      pill.textContent = 'Non ancora creato';
+    }
+  }
+
+  async function runGoogleSheetsSync({ silent = false, forceDashboardReset = false } = {}) {
+    if (state.sheetsSyncInFlight) return;
+    if (!navigator.onLine) {
+      if (!silent) showToast('Sei offline: impossibile aggiornare Google Sheets ora.', 'info');
+      return;
+    }
+    if (!DriveSync.parseFolderId(state.settings.driveFolderUrl)) {
+      if (!silent) {
+        switchView('settings');
+        showToast('Incolla prima il link della cartella Google Drive nelle Impostazioni.', 'info');
+      }
+      return;
+    }
+    if (!DriveSync.isOAuthConnected() || !DriveSync.hasSheetsScope()) {
+      if (silent) return;
+      if (!state.settings.driveClientId) {
+        switchView('settings');
+        showToast('Inserisci prima il Client ID Google OAuth.', 'error');
+        return;
+      }
+      try {
+        await DriveSync.connectOAuth(state.settings.driveClientId);
+      } catch (err) {
+        showToast(err.message, 'error');
+        return;
+      }
+    }
+
+    state.sheetsSyncInFlight = true;
+    updateSheetsStatusUI();
+    try {
+      const allParts = await PartDB.getAllParts(false);
+      const res = await SheetsSync.syncAll(
+        state.settings,
+        allParts,
+        state.filaments,
+        state.printers,
+        state.printQueue,
+        { forceDashboardReset }
+      );
+      const idChanged = res.spreadsheetId && res.spreadsheetId !== state.settings.sheetsSpreadsheetId;
+      state.settings.sheetsSpreadsheetId = res.spreadsheetId;
+      state.settings.sheetsLastSyncAt = res.syncedAt;
+      await saveSettings();
+      if (idChanged) markPendingSync();
+
+      if (!silent) {
+        showToast(
+          res.createdNew
+            ? 'Foglio "PartVault_Gestionale" creato su Drive con 5 schede e Dashboard KPI!'
+            : 'Foglio Google "PartVault_Gestionale" aggiornato!',
+          'success'
+        );
+      }
+    } catch (err) {
+      if (!silent) {
+        showToast(err.message, 'error');
+      } else {
+        console.warn('Auto-Sync Google Sheets saltato:', err.message);
+      }
+    } finally {
+      state.sheetsSyncInFlight = false;
+      updateSheetsStatusUI();
+    }
+  }
+
+  function openGoogleSheetInTab() {
+    if (!state.settings.sheetsSpreadsheetId) {
+      showToast('Crea prima il Foglio Google cliccando "Aggiorna Foglio Google Ora".', 'info');
+      return;
+    }
+    const url = `https://docs.google.com/spreadsheets/d/${encodeURIComponent(state.settings.sheetsSpreadsheetId)}/edit`;
+    window.open(url, '_blank', 'noopener,noreferrer');
+  }
+
+  async function pullPriceAndStockFromGoogleSheet() {
+    if (!state.settings.sheetsSpreadsheetId) {
+      showToast('Nessun Foglio Google collegato.', 'info');
+      return;
+    }
+    if (!DriveSync.isOAuthConnected() || !DriveSync.hasSheetsScope()) {
+      try { await DriveSync.connectOAuth(state.settings.driveClientId); }
+      catch (err) { showToast(err.message, 'error'); return; }
+    }
+
+    try {
+      const localParts = await PartDB.getAllParts(false);
+      const diffs = await SheetsSync.pullPriceAndStockDiff(state.settings, localParts);
+      if (diffs.length === 0) {
+        showToast('Nessuna modifica a Prezzi o Giacenze rilevata su Google Sheets.', 'info');
+        return;
+      }
+
+      const previewLines = diffs.slice(0, 6).map((d) => {
+        const ch = [];
+        if (d.priceChanged) ch.push(`Prezzo ${formatMoney(d.oldPrice)} -> ${formatMoney(d.newPrice)}`);
+        if (d.stockChanged) ch.push(`Stock ${d.oldStock === '' || d.oldStock === undefined ? '—' : d.oldStock} -> ${d.newStock}`);
+        return `• ${d.partId} (${d.name}): ${ch.join(', ')}`;
+      });
+      if (diffs.length > 6) previewLines.push(`... e altri ${diffs.length - 6} articoli.`);
+
+      const ok = await showConfirm({
+        title: `Importa ${diffs.length} modifiche da Google Sheets`,
+        message: `Trovate variazioni di Prezzo o Giacenza nel foglio "Catalogo & Margini":\n\n${previewLines.join('\n')}\n\nApplicarle al catalogo locale di PartVault?`,
+        okText: 'Applica Modifiche',
+        danger: false
+      });
+      if (!ok) return;
+
+      const partById = new Map(localParts.map((p) => [p.id, p]));
+      const now = new Date().toISOString();
+      const op = state.settings.operatorName || 'Operatore';
+      const toSave = [];
+
+      for (const d of diffs) {
+        const part = partById.get(d.partId);
+        if (!part) continue;
+        if (d.priceChanged) part.price = d.newPrice;
+        if (d.stockChanged) part.stock = d.newStock;
+        part.updatedAt = now;
+        part.updatedBy = `${op} (Sheets)`;
+        toSave.push(part);
+      }
+
+      if (toSave.length > 0) {
+        await PartDB.savePartsBatch(toSave);
+        await reloadData();
+        markPendingSync();
+        showToast(`Importate ${toSave.length} modifiche da Google Sheets!`, 'success');
+      }
+    } catch (err) {
+      showToast('Errore lettura Google Sheets: ' + err.message, 'error');
+    }
+  }
+
+  // ---------- Backup JSON Export & Import ----------
+  async function exportFullBackup() {
+    const parts = await PartDB.getAllParts(true);
+    const files = await PartDB.getAllFiles();
+    const serializedFiles = [];
+    for (const f of files) {
+      if (!f.blob) continue;
+      const dataUrl = await PartDB.blobToDataURL(f.blob);
+      serializedFiles.push({
+        id: f.id, partId: f.partId, kind: f.kind, name: f.name,
+        mime: f.mime, size: f.size, driveFileId: f.driveFileId || null,
+        driveBrandFolder: f.driveBrandFolder || '',
+        driveModelFolder: f.driveModelFolder || '',
+        driveProjectFolder: f.driveProjectFolder || '',
+        createdAt: f.createdAt, dataUrl
+      });
+    }
+    const payload = {
+      app: 'PartVault',
+      version: '4.3.5',
+      exportedAt: new Date().toISOString(),
+      taxonomy: state.taxonomy,
+      filaments: state.filaments,
+      printers: state.printers,
+      printQueue: state.printQueue,
+      parts,
+      files: serializedFiles
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `PartVault_Backup_${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    showToast('Backup completo esportato.', 'success');
+  }
+
+  async function importBackupFile(file, mode = 'merge') {
+    try {
+      const text = await file.text();
+      const data = JSON.parse(text);
+      if (!data || !Array.isArray(data.parts)) throw new Error('File JSON non valido per PartVault.');
+
+      if (mode === 'replace') {
+        await PartDB.clearAll();
+        state.photoUrlCache.forEach((u) => URL.revokeObjectURL(u));
+        state.photoUrlCache.clear();
+        state.selectedQuoteIds.clear();
+        state.pendingDriveDeletions = [];
+        await Platform.setStorage('pendingDriveDeletions', []);
+        state.filesMetaDirty = true;
+        if (data.taxonomy) {
+          state.taxonomy = DriveSync.normalizeTaxonomy(data.taxonomy);
+          await Platform.setStorage('taxonomy_v4', state.taxonomy);
+        }
+        state.filaments = Array.isArray(data.filaments) ? data.filaments : [];
+        await Platform.setStorage('filaments_v1', state.filaments);
+        state.printers = Array.isArray(data.printers) && data.printers.length > 0 ? data.printers : createDefaultPrinters();
+        await Platform.setStorage('printers_v1', state.printers);
+        state.printQueue = Array.isArray(data.printQueue) ? data.printQueue : [];
+        await Platform.setStorage('printQueue_v1', state.printQueue);
+      } else {
+        if (data.taxonomy) {
+          state.taxonomy = DriveSync.mergeTaxonomies(state.taxonomy, data.taxonomy);
+          await Platform.setStorage('taxonomy_v4', state.taxonomy);
+        }
+        if (Array.isArray(data.filaments)) {
+          state.filaments = DriveSync.mergeFilaments(state.filaments, data.filaments);
+          await Platform.setStorage('filaments_v1', state.filaments);
+        }
+        if (Array.isArray(data.printers)) {
+          state.printers = DriveSync.mergeByIdTimestamp(state.printers, data.printers);
+          await Platform.setStorage('printers_v1', state.printers);
+        }
+        if (Array.isArray(data.printQueue)) {
+          state.printQueue = DriveSync.mergeByIdTimestamp(state.printQueue, data.printQueue);
+          await Platform.setStorage('printQueue_v1', state.printQueue);
+        }
+      }
+
+      const existingPartsMap = mode === 'merge'
+        ? new Map((await PartDB.getAllParts(true)).map((p) => [p.id, p]))
+        : new Map();
+      const partsBatch = [];
+      for (const p of data.parts) {
+        if (mode === 'merge') {
+          const existing = existingPartsMap.get(p.id);
+          if (existing && (Date.parse(existing.updatedAt || 0) > Date.parse(p.updatedAt || 0))) continue;
+        }
+        partsBatch.push(p);
+      }
+      const imported = partsBatch.length;
+      if (partsBatch.length > 0) await PartDB.savePartsBatch(partsBatch);
+
+      if (Array.isArray(data.files) && data.files.length > 0) {
+        const CHUNK = 20;
+        for (let i = 0; i < data.files.length; i += CHUNK) {
+          const slice = data.files.slice(i, i + CHUNK).filter((f) => f && f.dataUrl);
+          const recs = await Promise.all(slice.map(async (f) => {
+            const blob = await PartDB.dataURLToBlob(f.dataUrl);
+            return {
+              id: f.id, partId: f.partId, kind: f.kind || 'attachment',
+              name: f.name, mime: f.mime || blob.type, size: f.size || blob.size,
+              blob, driveFileId: f.driveFileId || null,
+              driveBrandFolder: f.driveBrandFolder || '',
+              driveModelFolder: f.driveModelFolder || '',
+              driveProjectFolder: f.driveProjectFolder || '',
+              createdAt: f.createdAt || new Date().toISOString()
+            };
+          }));
+          if (recs.length > 0) await PartDB.saveFilesBatch(recs);
+        }
+      }
+      await markPendingSync();
+      await reloadData();
+      showToast(`Importazione completata (${imported} schede).`, 'success');
+    } catch (err) {
+      showToast('Errore importazione: ' + err.message, 'error');
+    }
+  }
+
+  // ---------- Panatta Demo Example (with Real Costs, Revision History & Stock) ----------
+  async function loadPanattaDemo() {
+    await ensureBrandModelMaterialInTaxonomy('Panatta', 'Monolith', 'PETG-CF');
+    const id = generateReadablePartId('Panatta', 'Monolith');
+    const now = new Date().toISOString();
+    await PartDB.savePart({
+      id,
+      revision: 'Rev. B',
+      revisionHistory: [
+        { rev: 'Rev. A', note: 'Prima stampa prototipo da rilievo calibro', date: now, by: state.settings.operatorName },
+        { rev: 'Rev. B', note: 'Foro perno allargato +0,2 mm per scorrimento fluido', date: now, by: state.settings.operatorName }
+      ],
+      name: 'Boccola finecorsa leva carico',
+      brand: 'Panatta',
+      model: 'Monolith',
+      recommendedMaterial: 'PETG-CF',
+      material: 'PETG-CF',
+      printTimeMinutes: 135,
+      printTime: '2h 15m',
+      status: 'Definitivo',
+      autodeskUrl: 'https://www.autodesk.com/products/fusion-360',
+      link3mf: '',
+      weight: 54,
+      dimensions: 'Ø 48 × 32 mm',
+      cost: 1.85,
+      powerKwh: 0.34,
+      powerCost: 0.10,
+      wearCost: 1.20,
+      hardwareCost: 0.65,
+      laborCost: 1.50,
+      price: 22.00,
+      stock: 4,
+      stockMin: 2,
+      stockLocation: 'Scaffale A2',
+      notes: '5 perimetri, infill 45% gyroid, inserto filettato M6 ottone.',
+      clientNotes: 'Ricambio tecnico rinforzato in fibra di carbonio per finecorsa leve serie Panatta Monolith.',
+      photos: [],
+      attachments: [],
+      assets: [],
+      createdAt: now,
+      updatedAt: now,
+      updatedBy: state.settings.operatorName,
+      deleted: false
+    });
+    await markPendingSync();
+    await reloadData();
+    showToast(`Esempio Panatta (${id}) caricato.`, 'success');
+  }
+
+  function openLightbox(url, isTemporaryUrl = false) {
+    if (state.tempLightboxUrl && state.tempLightboxUrl !== url) {
+      try { URL.revokeObjectURL(state.tempLightboxUrl); } catch { /* ignore */ }
+      state.tempLightboxUrl = null;
+    }
+    if (isTemporaryUrl) state.tempLightboxUrl = url;
+    $('lightbox-img').src = url;
+    $('lightbox').classList.remove('hidden');
+  }
+
+  function closeLightbox() {
+    $('lightbox').classList.add('hidden');
+    $('lightbox-img').src = '';
+    if (state.tempLightboxUrl) {
+      try { URL.revokeObjectURL(state.tempLightboxUrl); } catch { /* ignore */ }
+      state.tempLightboxUrl = null;
+    }
+  }
+
+  // ---------- COMMAND PALETTE (macOS / Linear Style — Ctrl+K) ----------
+  function buildCommandPaletteItems(queryRaw) {
+    const q = String(queryRaw || '').trim().toLowerCase();
+    const items = [];
+    const match = (text) => !q || String(text || '').toLowerCase().includes(q);
+
+    // 1. Azioni Rapide
+    const actions = [];
+    if (!state.clientMode) {
+      actions.push(
+        { id: 'act-new-part', group: 'Azioni Rapide', title: 'Nuovo Articolo', sub: 'Crea una nuova scheda nel Catalogo', badge: 'N', run: () => openEditor(null) },
+        { id: 'act-new-job', group: 'Azioni Rapide', title: 'Nuovo Ordine in Coda di Stampa', sub: 'Pianifica un pezzo da stampare per un cliente', badge: 'Coda', run: () => openQueueModal(null, null) },
+        { id: 'act-new-fil', group: 'Azioni Rapide', title: 'Nuovo Filamento in Libreria', sub: 'Registra una bobina con codice Modello-Tipo-Colore', badge: 'Bobina', run: () => openFilamentModal(null, false) },
+        { id: 'act-cat-pdf', group: 'Azioni Rapide', title: 'Esporta Listino Catalogo PDF', sub: 'Genera catalogo commerciale multi-pagina filtrato', badge: 'PDF', run: () => openCatalogPdfModal() },
+        { id: 'act-sync', group: 'Azioni Rapide', title: 'Sincronizza Google Drive Ora', sub: 'Allinea catalogo, filamenti, coda e file per marca', badge: 'Drive', run: () => runDriveSyncFlow({ silent: false, checkMetaFirst: false }) },
+        ...(Platform.isExtension ? [
+          { id: 'act-sheets-sync', group: 'Azioni Rapide', title: 'Aggiorna Foglio Google Sheets Ora', sub: 'Sincronizza PartVault_Gestionale (5 schede + Dashboard KPI)', badge: 'Sheets', run: () => runGoogleSheetsSync({ silent: false }) },
+          { id: 'act-sheets-open', group: 'Azioni Rapide', title: 'Apri Foglio Google Gestionale ↗', sub: 'Apri PartVault_Gestionale su Google Sheets', badge: 'Sheets', run: () => openGoogleSheetInTab() },
+          { id: 'act-sidepanel', group: 'Azioni Rapide', title: 'Apri Pannello Laterale Chrome', sub: 'Versione compatta accanto a WhatsApp Web, Gmail o Amazon (Alt+Shift+P)', badge: 'Panel', run: openChromeSidePanel }
+        ] : []),
+        { id: 'act-client-mode', group: 'Azioni Rapide', title: 'Attiva Vista Cliente', sub: 'Oscura costi interni, tempi e note riservate', badge: 'Showroom', run: () => { setClientMode(true); showToast('Vista Cliente attiva.', 'info'); } },
+        { id: 'act-nav-cat', group: 'Navigazione', title: 'Vai a Catalogo Articoli', sub: 'Vista principale articoli', badge: 'Alt+1', run: () => switchView('catalog') },
+        { id: 'act-nav-queue', group: 'Navigazione', title: 'Vai a Ordini & Stampa', sub: 'Registro ordini e coda di stampa', badge: 'Alt+2', run: () => switchView('queue') },
+        { id: 'act-nav-fil', group: 'Navigazione', title: 'Vai a Libreria Filamenti', sub: 'Bobine, residui in grammi e link acquisto', badge: 'Alt+3', run: () => switchView('filaments') },
+        { id: 'act-nav-assets', group: 'Navigazione', title: 'Vai a Archivio Media', sub: 'Bundle unificati e tabella DB completa', badge: 'Alt+4', run: () => switchView('assets') },
+        { id: 'act-nav-set', group: 'Navigazione', title: 'Vai a Impostazioni', sub: 'Drive, Profili Stampante, Manutenzione e PIN', badge: 'Alt+5', run: () => switchView('settings') }
+      );
+    } else {
+      actions.push(
+        { id: 'act-cat-pdf', group: 'Azioni Rapide', title: 'Esporta Listino Catalogo PDF', sub: 'Genera catalogo commerciale multi-pagina', badge: 'PDF', run: () => openCatalogPdfModal() },
+        { id: 'act-exit-cm', group: 'Azioni Rapide', title: 'Esci da Vista Cliente (PIN)', sub: 'Torna alla modalità operativa', badge: 'PIN', run: () => showLockScreen('exit-client') }
+      );
+    }
+    actions.push(
+      { id: 'act-theme', group: 'Azioni Rapide', title: state.settings.theme === 'light' ? 'Passa a Tema Scuro (Carbon Atelier)' : 'Passa a Tema Chiaro (Studio Paper)', sub: 'Alterna aspetto interfaccia', badge: 'Tema', run: async () => { state.settings.theme = state.settings.theme === 'light' ? 'dark' : 'light'; await saveSettings(); } },
+      { id: 'act-density', group: 'Azioni Rapide', title: state.settings.density === 'compact' ? 'Passa a Densità Comoda' : 'Passa a Densità Compatta', sub: 'Regola spaziatura schede e tabelle', badge: 'UI', run: async () => { state.settings.density = state.settings.density === 'compact' ? 'comfortable' : 'compact'; await saveSettings(); } }
+    );
+
+    for (const a of actions) {
+      if (match(`${a.title} ${a.sub} ${a.badge}`)) items.push(a);
+    }
+
+    // 2. Articoli del Catalogo
+    const visibleParts = state.parts.filter((p) => {
+      if (state.clientMode && state.settings.hideWipInClientMode !== false && p.status === 'Da sistemare') return false;
+      return match(`${p.id} ${p.name} ${p.brand} ${p.model} ${getPartMaterial(p)} ${p.stockLocation}`);
+    }).slice(0, q ? 12 : 5);
+
+    for (const p of visibleParts) {
+      items.push({
+        id: 'part-' + p.id,
+        group: 'Articoli Catalogo',
+        code: p.id,
+        title: p.name,
+        sub: [p.model ? `${p.brand} · ${p.model}` : p.brand, getPartMaterial(p), p.price !== '' && p.price !== null ? formatMoney(p.price) : ''].filter(Boolean).join(' · '),
+        badge: displayProjectStatus(p.status),
+        secondaryAction: !state.clientMode ? { label: '+ Coda', run: () => openQueueModal(null, p.id) } : null,
+        run: () => (state.clientMode ? openClientModal(p.id) : openEditor(p.id))
+      });
+    }
+
+    // 3. Filamenti (Staff-only)
+    if (!state.clientMode) {
+      const matchedFils = getActiveFilaments().filter((f) => {
+        const st = normalizeFilamentAvailability(f.availability);
+        return match(`${f.code} ${f.model} ${f.type} ${f.colorName} ${st} ${f.location}`);
+      }).slice(0, q ? 8 : 4);
+
+      for (const f of matchedFils) {
+        const sp = getFilamentSpoolMetrics(f);
+        const st = normalizeFilamentAvailability(f.availability);
+        items.push({
+          id: 'fil-' + f.id,
+          group: 'Libreria Filamenti',
+          code: f.code,
+          colorHex: f.colorHex || '#6b7280',
+          title: `${f.model}${f.type ? ' · ' + f.type : ''} — ${f.colorName}`,
+          sub: `${sp.remaining} / ${sp.initial} g (${sp.pct}%) · ${f.location}`,
+          badge: st,
+          secondaryAction: { label: 'Pesa Bobina', run: () => openWeighSpoolModal({ mode: 'direct', filId: f.id }) },
+          run: () => openFilamentModal(f.id, false)
+        });
+      }
+
+      // 4. Ordini in Coda (Attivi)
+      const matchedJobs = getActiveQueueJobs()
+        .filter((j) => j.status !== 'Completato')
+        .filter((j) => match(`${j.partId} ${j.partName} ${j.client} ${j.status} ${j.notes}`))
+        .slice(0, q ? 6 : 3);
+
+      for (const j of matchedJobs) {
+        items.push({
+          id: 'job-' + j.id,
+          group: 'Ordini & Stampa',
+          code: j.partId,
+          title: `${j.partName || j.partId} (×${j.qty || 1})`,
+          sub: [j.client ? `Cliente: ${j.client}` : '', j.status].filter(Boolean).join(' · '),
+          badge: j.status,
+          run: () => { switchView('queue'); openQueueModal(j.id); }
+        });
+      }
+    }
+
+    return items;
+  }
+
+  function renderCommandPalette() {
+    const query = $('cmd-palette-input').value;
+    const list = buildCommandPaletteItems(query);
+    state.cmdPaletteItems = list;
+    if (state.cmdPaletteIndex >= list.length) state.cmdPaletteIndex = 0;
+
+    const box = $('cmd-palette-list');
+    box.innerHTML = '';
+    $('cmd-palette-count').textContent = `${list.length} ${list.length === 1 ? 'risultato' : 'risultati'}`;
+
+    if (list.length === 0) {
+      const em = document.createElement('div');
+      em.className = 'cmd-empty';
+      em.textContent = `Nessun comando o elemento trovato per "${query}".`;
+      box.appendChild(em);
+      return;
+    }
+
+    let lastGroup = '';
+    list.forEach((item, idx) => {
+      if (item.group !== lastGroup) {
+        lastGroup = item.group;
+        const gl = document.createElement('div');
+        gl.className = 'cmd-group-label';
+        gl.textContent = lastGroup;
+        box.appendChild(gl);
+      }
+
+      const row = document.createElement('div');
+      row.className = 'cmd-item' + (idx === state.cmdPaletteIndex ? ' active' : '');
+      row.dataset.cmdIdx = String(idx);
+      row.setAttribute('role', 'option');
+
+      const left = document.createElement('div');
+      left.className = 'cmd-item-left';
+
+      if (item.colorHex) {
+        const sw = document.createElement('span');
+        sw.className = 'spool-swatch-sm';
+        sw.style.background = item.colorHex;
+        left.appendChild(sw);
+      }
+      if (item.code) {
+        const cd = document.createElement('span');
+        cd.className = 'id-chip';
+        cd.textContent = item.code;
+        left.appendChild(cd);
+      }
+
+      const txtCol = document.createElement('div');
+      txtCol.style.minWidth = '0';
+      const tEl = document.createElement('div');
+      tEl.className = 'cmd-item-title';
+      tEl.textContent = item.title;
+      const sEl = document.createElement('div');
+      sEl.className = 'cmd-item-sub';
+      sEl.textContent = item.sub || '';
+      txtCol.append(tEl, sEl);
+      left.appendChild(txtCol);
+
+      const right = document.createElement('div');
+      right.className = 'cmd-item-right';
+
+      if (item.secondaryAction) {
+        const secBtn = document.createElement('button');
+        secBtn.type = 'button';
+        secBtn.className = 'btn btn-xs btn-copper';
+        secBtn.textContent = item.secondaryAction.label;
+        secBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          closeCommandPalette();
+          item.secondaryAction.run();
+        });
+        right.appendChild(secBtn);
+      }
+
+      if (item.badge) {
+        const bd = document.createElement('span');
+        bd.className = 'rev-pill';
+        bd.textContent = item.badge;
+        right.appendChild(bd);
+      }
+
+      row.addEventListener('mouseenter', () => {
+        state.cmdPaletteIndex = idx;
+        box.querySelectorAll('.cmd-item').forEach((el) => el.classList.toggle('active', Number(el.dataset.cmdIdx) === idx));
+      });
+      row.addEventListener('click', () => executeCommandPaletteItem(idx));
+
+      row.append(left, right);
+      box.appendChild(row);
+    });
+  }
+
+  function executeCommandPaletteItem(idx) {
+    const item = state.cmdPaletteItems[idx];
+    if (!item) return;
+    closeCommandPalette();
+    if (typeof item.run === 'function') item.run();
+  }
+
+  function openCommandPalette() {
+    if (!$('lock-screen').classList.contains('hidden')) return;
+    $('cmd-palette-input').value = '';
+    state.cmdPaletteIndex = 0;
+    renderCommandPalette();
+    openModal('cmd-palette-modal');
+    setTimeout(() => $('cmd-palette-input').focus(), 25);
+  }
+
+  function closeCommandPalette() {
+    closeModal('cmd-palette-modal');
+  }
+
+
+  // ---------- Event Binding ----------
+  function bindEvents() {
+    $('confirm-ok-btn').addEventListener('click', () => resolveConfirm(true));
+    $('confirm-cancel-btn').addEventListener('click', () => resolveConfirm(false));
+    $('confirm-modal').addEventListener('click', (e) => { if (e.target === $('confirm-modal')) resolveConfirm(false); });
+
+    $('lock-form').addEventListener('submit', handlePinSubmit);
+    $('lock-cancel-btn').addEventListener('click', hideLockScreen);
+    $('btn-lock-now').addEventListener('click', () => showLockScreen('startup'));
+
+    $('btn-showroom-enter').addEventListener('click', () => {
+      setClientMode(true);
+      showToast('Modalità Cliente attiva: tutti i dati sensibili sono oscurati.', 'info');
+    });
+    $('btn-exit-showroom').addEventListener('click', () => showLockScreen('exit-client'));
+
+    $('btn-theme-toggle').addEventListener('click', async () => {
+      state.settings.theme = state.settings.theme === 'light' ? 'dark' : 'light';
+      await saveSettings();
+      if (state.activeView === 'settings') $('s-theme').value = state.settings.theme;
+    });
+
+    $('btn-sidebar-collapse').addEventListener('click', async () => {
+      state.settings.sidebarCollapsed = !state.settings.sidebarCollapsed;
+      await saveSettings();
+    });
+
+    $('btn-density-toggle').addEventListener('click', async () => {
+      state.settings.density = state.settings.density === 'compact' ? 'comfortable' : 'compact';
+      await saveSettings();
+    });
+
+    $('btn-open-shortcuts').addEventListener('click', () => openModal('shortcuts-modal'));
+    $('shortcuts-modal').addEventListener('click', (e) => { if (e.target === $('shortcuts-modal')) closeModal('shortcuts-modal'); });
+
+    $('btn-search-clear').addEventListener('click', () => {
+      state.search = '';
+      $('search-input').value = '';
+      $('btn-search-clear').classList.add('hidden');
+      updateResetFiltersVisibility();
+      if (state.activeView === 'catalog') renderCatalog();
+      else if (state.activeView === 'queue') renderQueueView();
+      else if (state.activeView === 'filaments') renderFilamentsView();
+      else if (state.activeView === 'assets') renderAssetsView();
+      $('search-input').focus();
+    });
+
+    $('btn-empty-reset-filters').addEventListener('click', resetActiveFilters);
+    $('btn-fil-empty-reset').addEventListener('click', resetActiveFilters);
+    $('btn-save-and-new').addEventListener('click', () => saveEditorForm(null, true));
+
+    $('main-nav-tabs').addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-view]');
+      if (btn) switchView(btn.dataset.view);
+    });
+
+    $('btn-new-part').addEventListener('click', () => openEditor(null));
+    $('btn-empty-new').addEventListener('click', () => openEditor(null));
+    $('btn-load-demo').addEventListener('click', loadPanattaDemo);
+    $('btn-sync-now').addEventListener('click', () => runDriveSyncFlow({ silent: false, checkMetaFirst: false }));
+    $('btn-reset-filters').addEventListener('click', resetActiveFilters);
+
+    const dispatchSearchRender = debounce(() => {
+      if (state.activeView === 'catalog') renderCatalog();
+      else if (state.activeView === 'queue') renderQueueView();
+      else if (state.activeView === 'filaments') renderFilamentsView();
+      else if (state.activeView === 'assets') renderAssetsView();
+    }, 100);
+
+    $('search-input').addEventListener('input', (e) => {
+      state.search = e.target.value;
+      $('btn-search-clear').classList.toggle('hidden', !state.search.trim());
+      updateResetFiltersVisibility();
+      dispatchSearchRender();
+    });
+
+    // QR Scanner / Instant Open on Enter in Search Bar (Parts + Filaments)
+    $('search-input').addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter') return;
+      const q = $('search-input').value.trim();
+      if (!q) return;
+      if (state.activeView === 'filaments') {
+        const exactFil = getActiveFilaments().find((f) => (f.code || '').toLowerCase() === q.toLowerCase());
+        if (exactFil) { e.preventDefault(); openFilamentModal(exactFil.id, false); return; }
+        const listF = getFilteredFilaments();
+        if (listF.length === 1) { e.preventDefault(); openFilamentModal(listF[0].id, false); return; }
+      }
+      const exact = state.parts.find((p) => p.id.toLowerCase() === q.toLowerCase());
+      if (exact) {
+        e.preventDefault();
+        if (state.clientMode) openClientModal(exact.id);
+        else openEditor(exact.id);
+        return;
+      }
+      if (state.activeView === 'catalog') {
+        const filtered = getFilteredParts();
+        if (filtered.length === 1) {
+          e.preventDefault();
+          if (state.clientMode) openClientModal(filtered[0].id);
+          else openEditor(filtered[0].id);
+        }
+      }
+    });
+
+    // Interactive Clickable KPI Cards
+    $('catalog-kpi-row').addEventListener('click', (e) => {
+      const card = e.target.closest('button[data-kpi-filter]');
+      if (!card) return;
+      const f = card.dataset.kpiFilter;
+      state.statusFilter = f;
+      $('status-filters').querySelectorAll('.seg-btn').forEach((b) => {
+        b.classList.toggle('active', b.dataset.status === f);
+      });
+      renderCatalog();
+    });
+
+    // Select All Visible Toggle (for quick batch Quote or QR Labels)
+    $('btn-select-all-visible').addEventListener('click', () => {
+      const visible = getFilteredParts();
+      if (visible.length === 0) return;
+      const allSelected = visible.every((p) => state.selectedQuoteIds.has(p.id));
+      if (allSelected) {
+        for (const p of visible) state.selectedQuoteIds.delete(p.id);
+      } else {
+        for (const p of visible) state.selectedQuoteIds.add(p.id);
+      }
+      updateQuoteDockUI();
+      renderCatalog();
+    });
+
+    $('status-filters').addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-status]');
+      if (!btn) return;
+      state.statusFilter = btn.dataset.status;
+      $('status-filters').querySelectorAll('.seg-btn').forEach((p) => p.classList.remove('active'));
+      btn.classList.add('active');
+      renderCatalog();
+    });
+
+    $('brand-filter').addEventListener('change', (e) => {
+      state.brandFilter = e.target.value;
+      state.modelFilter = '';
+      refreshCatalogModelFilter();
+      renderCatalog();
+    });
+    $('model-filter').addEventListener('change', (e) => { state.modelFilter = e.target.value; renderCatalog(); });
+    $('sort-select').addEventListener('change', async (e) => {
+      state.sortBy = e.target.value;
+      state.settings.preferredSortBy = state.sortBy;
+      await Platform.setStorage('settings', state.settings);
+      renderCatalog();
+    });
+
+    $('btn-view-grid').addEventListener('click', async () => {
+      state.viewMode = 'grid';
+      state.settings.preferredCatalogView = 'grid';
+      await Platform.setStorage('settings', state.settings);
+      $('btn-view-grid').classList.add('active');
+      $('btn-view-table').classList.remove('active');
+      renderCatalog();
+    });
+    $('btn-view-table').addEventListener('click', async () => {
+      state.viewMode = 'table';
+      state.settings.preferredCatalogView = 'table';
+      await Platform.setStorage('settings', state.settings);
+      $('btn-view-table').classList.add('active');
+      $('btn-view-grid').classList.remove('active');
+      renderCatalog();
+    });
+
+    const handleCatalogClick = async (e) => {
+      const actionEl = e.target.closest('[data-action]');
+      if (actionEl) {
+        e.stopPropagation();
+        const pid = actionEl.dataset.partId;
+        const act = actionEl.dataset.action;
+        if (act === 'client-view') openClientModal(pid);
+        else if (act === 'edit') openEditor(pid);
+        else if (act === 'open-filament') openFilamentModal(actionEl.dataset.filId, false);
+        else if (act === 'add-queue') openQueueModal(null, pid);
+        else if (act === 'duplicate') openEditor(null, pid);
+        else if (act === 'toggle-quote') toggleQuoteSelect(pid);
+        else if (act === 'stock-inc') await adjustPartStock(pid, 1);
+        else if (act === 'stock-dec') await adjustPartStock(pid, -1);
+        else if (act === 'print-qr') {
+          const p = state.parts.find((x) => x.id === pid);
+          if (p) printWarehouseQrLabels([p]);
+        } else if (act === 'view-3d') {
+          const p = state.parts.find((x) => x.id === pid);
+          const ref3D = p ? getFirst3DFileRef(p) : null;
+          if (ref3D) await open3DViewerForFileId(ref3D.id, ref3D.name, typeof p !== 'undefined' && p ? p.id : (state.currentClientPart ? state.currentClientPart.id : null));
+        } else if (act === 'view-f3d') {
+          const p = state.parts.find((x) => x.id === pid);
+          const refF3d = p ? getPartF3DRef(p) : null;
+          if (refF3d) await openF3DPreviewForFileId(refF3d.id, refF3d.name);
+        } else if (act === 'copy-code') {
+          try {
+            await navigator.clipboard.writeText(pid);
+            showToast(`Codice ${pid} copiato!`, 'success');
+          } catch { /* ignore */ }
+        }
+        return;
+      }
+      const item = e.target.closest('[data-part-id]');
+      if (!item) return;
+      const pid = item.dataset.partId;
+      if (state.clientMode) openClientModal(pid);
+      else openEditor(pid);
+    };
+    $('catalog-grid').addEventListener('click', handleCatalogClick);
+    $('catalog-table-body').addEventListener('click', handleCatalogClick);
+
+    // Floating Multi-Select Dock (Quote Builder + Batch QR Labels)
+    $('btn-open-quote-builder').addEventListener('click', openQuoteBuilderModal);
+    $('btn-print-qr-batch').addEventListener('click', () => {
+      const selected = state.parts.filter((p) => state.selectedQuoteIds.has(p.id));
+      printWarehouseQrLabels(selected);
+    });
+    $('btn-quote-clear').addEventListener('click', () => {
+      state.selectedQuoteIds.clear();
+      updateQuoteDockUI();
+      renderCatalog();
+    });
+
+    // Quote Builder Modal controls
+    $('q-discount').addEventListener('input', updateQuoteBuilderSummaryUI);
+    $('btn-qm-to-queue').addEventListener('click', sendQuoteDraftToPrintQueue);
+    $('btn-qm-whatsapp').addEventListener('click', copyQuoteBuilderWhatsApp);
+    $('btn-qm-pdf').addEventListener('click', printQuoteBuilderPdf);
+
+    // Multi-Page Commercial Catalog PDF Generator Controls
+    $('btn-open-catalog-pdf').addEventListener('click', openCatalogPdfModal);
+    $('cpdf-brand').addEventListener('change', () => { refreshCatalogPdfModelFilter(); updateCatalogPdfPreviewCount(); });
+    $('cpdf-model').addEventListener('change', updateCatalogPdfPreviewCount);
+    $('cpdf-status').addEventListener('change', updateCatalogPdfPreviewCount);
+    $('btn-generate-catalog-pdf').addEventListener('click', generateCatalogPdf);
+    $('catalog-pdf-modal').addEventListener('click', (e) => { if (e.target === $('catalog-pdf-modal')) closeModal('catalog-pdf-modal'); });
+
+    // Print Job Queue View & Modal Controls
+    $('btn-new-job').addEventListener('click', () => openQueueModal(null, null));
+    $('btn-queue-empty-new').addEventListener('click', () => openQueueModal(null, null));
+    $('btn-queue-empty-reset').addEventListener('click', resetActiveFilters);
+    $('queue-kpi-row').addEventListener('click', (e) => {
+      const card = e.target.closest('button[data-q-kpi]');
+      if (!card) return;
+      state.queueStatusFilter = card.dataset.qKpi;
+      $('queue-status-filters').querySelectorAll('.seg-btn').forEach((b) => {
+        b.classList.toggle('active', b.dataset.qstatus === state.queueStatusFilter);
+      });
+      renderQueueView();
+    });
+    $('jq-filament-id').addEventListener('change', (e) => renderFilamentAvailabilityAlert($('jq-filament-alert'), e.target.value));
+    $('btn-clear-done-jobs').addEventListener('click', archiveCompletedJobs);
+    $('queue-status-filters').addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-qstatus]');
+      if (!btn) return;
+      state.queueStatusFilter = btn.dataset.qstatus;
+      $('queue-status-filters').querySelectorAll('.seg-btn').forEach((b) => b.classList.remove('active'));
+      btn.classList.add('active');
+      renderQueueView();
+    });
+    $('queue-printer-filter').addEventListener('change', (e) => { state.queuePrinterFilter = e.target.value; renderQueueView(); });
+    $('jq-part-id').addEventListener('change', () => {
+      const part = state.parts.find((p) => p.id === $('jq-part-id').value);
+      if (part) {
+        if (part.filamentId) {
+          state.queueFilColorFilter = '';
+          refreshQueueFilamentPickerOptions(part.filamentId, { autoSelectSingle: false });
+        }
+        if (part.printerId) $('jq-printer-id').value = part.printerId;
+      }
+      renderFilamentAvailabilityAlert($('jq-filament-alert'), $('jq-filament-id').value);
+      updateQueueModalEstimate();
+    });
+    $('jq-qty').addEventListener('input', updateQueueModalEstimate);
+    $('jq-status').addEventListener('change', () => {
+      const st = $('jq-status').value;
+      $('jqm-status-chip').className = jobStatusBadgeClass(st);
+      $('jqm-status-chip').textContent = st;
+    });
+    $('queue-form').addEventListener('submit', saveQueueForm);
+    $('btn-jq-delete').addEventListener('click', deleteCurrentJob);
+    $('queue-modal').addEventListener('click', (e) => { if (e.target === $('queue-modal')) closeModal('queue-modal'); });
+
+    // Multi-Printer Profiles Controls (Settings + Editor)
+    $('btn-add-printer').addEventListener('click', addPrinterFromSettings);
+    $('f-printer-id').addEventListener('change', (e) => applySelectedPrinterToEditor(e.target.value, true));
+    $('btn-open-printer-settings').addEventListener('click', async () => {
+      await requestCloseEditor();
+      if ($('editor-modal').classList.contains('hidden')) switchView('settings');
+    });
+
+    // Revision Comparison & Archived Attachments Toggle
+    $('rev-cmp-a').addEventListener('change', renderRevisionComparison);
+    $('rev-cmp-b').addEventListener('change', renderRevisionComparison);
+    $('f-show-archived-files').addEventListener('change', (e) => {
+      state.showArchivedFiles = !!e.target.checked;
+      renderEditorFileList('attachment', state.editorAttachments, $('editor-attach-list'));
+    });
+
+    // 3D Viewer Modal controls
+    $('btn-close-v3d').addEventListener('click', close3DViewer);
+    $('viewer3d-modal').addEventListener('click', (e) => { if (e.target === $('viewer3d-modal')) close3DViewer(); });
+    $('v3d-shot-bg').addEventListener('change', (e) => applyViewer3DBackground(e.target.value, true));
+    $('btn-v3d-grid').addEventListener('click', () => {
+      const visible = Viewer3D.toggleGrid();
+      $('btn-v3d-grid').classList.toggle('active', visible);
+    });
+    $('btn-v3d-reset').addEventListener('click', () => {
+      Viewer3D.resetCamera();
+      setViewer3DActivePresetButton('iso');
+    });
+    $('btn-v3d-download-png').addEventListener('click', download3DViewerSnapshotPng);
+    $('btn-v3d-snapshot').addEventListener('click', capture3DViewerSnapshotAsCover);
+
+    // Command Palette (Ctrl+K) Controls
+    $('btn-open-cmd-palette').addEventListener('click', openCommandPalette);
+    $('cmd-palette-modal').addEventListener('click', (e) => { if (e.target === $('cmd-palette-modal')) closeCommandPalette(); });
+    const debouncedCmdRender = debounce(() => { state.cmdPaletteIndex = 0; renderCommandPalette(); }, 55);
+    $('cmd-palette-input').addEventListener('input', debouncedCmdRender);
+    $('cmd-palette-input').addEventListener('keydown', (e) => {
+      const len = state.cmdPaletteItems.length;
+      if (e.key === 'ArrowDown' && len > 0) {
+        e.preventDefault();
+        state.cmdPaletteIndex = (state.cmdPaletteIndex + 1) % len;
+        const rows = $('cmd-palette-list').querySelectorAll('.cmd-item');
+        rows.forEach((el) => {
+          const act = Number(el.dataset.cmdIdx) === state.cmdPaletteIndex;
+          el.classList.toggle('active', act);
+          if (act) el.scrollIntoView({ block: 'nearest' });
+        });
+      } else if (e.key === 'ArrowUp' && len > 0) {
+        e.preventDefault();
+        state.cmdPaletteIndex = (state.cmdPaletteIndex - 1 + len) % len;
+        const rows = $('cmd-palette-list').querySelectorAll('.cmd-item');
+        rows.forEach((el) => {
+          const act = Number(el.dataset.cmdIdx) === state.cmdPaletteIndex;
+          el.classList.toggle('active', act);
+          if (act) el.scrollIntoView({ block: 'nearest' });
+        });
+      } else if (e.key === 'Enter' && len > 0) {
+        e.preventDefault();
+        executeCommandPaletteItem(state.cmdPaletteIndex);
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        closeCommandPalette();
+      }
+    });
+
+    // Printer Maintenance Reminder Banner Controls
+    $('btn-maint-banner-open').addEventListener('click', () => switchView('settings'));
+    $('btn-maint-banner-dismiss').addEventListener('click', () => {
+      state.maintBannerDismissed = true;
+      $('maint-reminder-banner').classList.add('hidden');
+    });
+
+    // Filament Spool Quick 100% Refill Button
+    $('btn-fil-refill').addEventListener('click', () => {
+      const initG = Math.max(50, parseFloat($('fil-initial-g').value) || 1000);
+      $('fil-remaining-g').value = String(initG);
+      $('fil-availability').value = 'Disponibile';
+      showToast(`Bobina ricaricata a ${initG} g (Disponibile).`, 'success');
+    });
+
+    // SpoolmanDB Search & Refresh Controls inside #filament-modal
+    const debouncedSmdbSearch = debounce(renderSpoolmanSearchResults, 60);
+    $('smdb-search-input').addEventListener('input', debouncedSmdbSearch);
+    $('btn-smdb-clear').addEventListener('click', () => {
+      $('smdb-search-input').value = '';
+      renderSpoolmanSearchResults();
+      $('smdb-search-input').focus();
+    });
+    $('btn-smdb-clear-color').addEventListener('click', () => {
+      setSpoolmanColorFilter(null, null, true);
+    });
+    $('btn-smdb-refresh').addEventListener('click', () => initSpoolmanDbInModal(true));
+
+    // Pesa Bobina Calculator Controls (#weigh-spool-modal)
+    $('btn-fil-open-weigh').addEventListener('click', () => openWeighSpoolModal({ mode: 'form' }));
+    $('ws-gross-g').addEventListener('input', updateWeighSpoolPreview);
+    $('ws-tare-g').addEventListener('input', () => {
+      renderWeighTarePresets($('ws-tare-g').value);
+      updateWeighSpoolPreview();
+    });
+    $('weigh-spool-form').addEventListener('submit', submitWeighSpoolForm);
+    $('weigh-spool-modal').addEventListener('click', (e) => {
+      if (e.target === $('weigh-spool-modal')) closeModal('weigh-spool-modal');
+    });
+    $('btn-v3d-rotate').addEventListener('click', () => {
+      const active = Viewer3D.toggleAutoRotate();
+      $('btn-v3d-rotate').textContent = active ? 'Pausa' : 'Riprendi';
+    });
+    $('btn-v3d-wire').addEventListener('click', () => {
+      const wf = Viewer3D.toggleWireframe();
+      $('btn-v3d-wire').textContent = wf ? 'Solido' : 'Wireframe';
+      $('btn-v3d-wire').classList.toggle('active', wf);
+    });
+    $('v3d-view-presets').addEventListener('click', (e) => {
+      const vBtn = e.target.closest('button[data-v3d-view]');
+      if (vBtn) {
+        Viewer3D.setPresetView(vBtn.dataset.v3dView);
+        setViewer3DActivePresetButton(vBtn.dataset.v3dView);
+        $('btn-v3d-rotate').textContent = 'Riprendi';
+        return;
+      }
+      const mBtn = e.target.closest('button[data-v3d-mat]');
+      if (mBtn) {
+        Viewer3D.setMaterial(mBtn.dataset.v3dMat);
+        $('v3d-view-presets').querySelectorAll('.v3d-swatch').forEach((s) => s.classList.toggle('active', s === mBtn));
+      }
+    });
+    $('btn-v3d-apply-dims').addEventListener('click', () => {
+      const dims = Viewer3D.getCurrentDimensionsText();
+      if (dims) {
+        $('f-dimensions').value = dims;
+        setEditorDirty(true);
+        showToast(`Misure applicate alla scheda: ${dims}`, 'success');
+      }
+    });
+    $('btn-qm-reset').addEventListener('click', () => {
+      $('q-client-name').value = '';
+      $('q-discount').value = '0';
+      $('q-delivery').value = '';
+      $('q-notes').value = '';
+      updateQuoteBuilderSummaryUI();
+    });
+
+    // Asset DB controls
+    $('asset-mode-tabs').addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-amode]');
+      if (!btn) return;
+      state.assetMode = btn.dataset.amode;
+      $('asset-mode-tabs').querySelectorAll('.seg-btn').forEach((p) => p.classList.remove('active'));
+      btn.classList.add('active');
+      renderAssetsView();
+    });
+    $('asset-type-filter').addEventListener('change', (e) => { state.assetTypeFilter = e.target.value; renderAssetsView(); });
+    $('asset-brand-filter').addEventListener('change', (e) => { state.assetBrandFilter = e.target.value; renderAssetsView(); });
+    $('asset-sync-filter').addEventListener('change', (e) => { state.assetSyncFilter = e.target.value; renderAssetsView(); });
+    $('btn-assets-gallery').addEventListener('click', () => {
+      state.assetView = 'gallery';
+      $('btn-assets-gallery').classList.add('active');
+      $('btn-assets-list').classList.remove('active');
+      renderAssetsView();
+    });
+    $('btn-assets-list').addEventListener('click', () => {
+      state.assetView = 'list';
+      $('btn-assets-list').classList.add('active');
+      $('btn-assets-gallery').classList.remove('active');
+      renderAssetsView();
+    });
+    $('btn-clean-orphans').addEventListener('click', cleanOrphanFiles);
+    $('btn-export-csv').addEventListener('click', exportPartsCsv);
+
+    // Bundle Inspector Modal controls
+    $('bundle-modal-tabs').addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-bmtab]');
+      if (btn) switchBundleModalTab(btn.dataset.bmtab);
+    });
+    $('bm-btn-open-editor').addEventListener('click', () => {
+      const pid = state.currentBundlePartId;
+      closeModal('bundle-modal');
+      if (pid) openEditor(pid);
+    });
+    $('bm-btn-print-qr').addEventListener('click', () => {
+      const p = state.parts.find((x) => x.id === state.currentBundlePartId);
+      if (p) printWarehouseQrLabels([p]);
+    });
+    $('bm-btn-download-all').addEventListener('click', downloadAllBundleFiles);
+
+    // Modals close
+    document.querySelectorAll('[data-close-modal]').forEach((btn) => {
+      btn.addEventListener('click', () => closeModal(btn.dataset.closeModal));
+    });
+    ['client-modal', 'tab-picker-modal', 'bundle-modal', 'quote-modal'].forEach((mid) => {
+      $(mid).addEventListener('click', (e) => { if (e.target === $(mid)) closeModal(mid); });
+    });
+
+    // Editor Drawer controls
+    $('btn-editor-close-top').addEventListener('click', requestCloseEditor);
+    $('btn-editor-cancel').addEventListener('click', requestCloseEditor);
+    $('editor-modal').addEventListener('click', (e) => { if (e.target === $('editor-modal')) requestCloseEditor(); });
+
+    $('btn-editor-print-qr').addEventListener('click', () => {
+      const p = state.parts.find((x) => x.id === state.editingPartId);
+      if (p) printWarehouseQrLabels([p]);
+    });
+
+    const debouncedRecomputeFilenames = debounce(() => recomputeEditorFilenames(), 120);
+    $('f-name').addEventListener('input', debouncedRecomputeFilenames);
+    $('btn-regen-id').addEventListener('click', () => {
+      updateCodeBreakdownAndAutoId(true);
+      setEditorDirty(true);
+      showToast(`Codice aggiornato a ${$('f-id').value}`, 'info');
+    });
+    $('btn-copy-id').addEventListener('click', async () => {
+      await navigator.clipboard.writeText($('f-id').value);
+      showToast('Codice copiato negli appunti!', 'success');
+    });
+
+    // Print Time + Real Production Cost listeners (Materiale + Corrente + Usura + Ferramenta + Manodopera)
+    ['f-print-h', 'f-print-m', 'f-cost', 'f-power-cost', 'f-wear-cost', 'f-hardware-cost', 'f-labor-cost', 'f-price'].forEach((id) => {
+      $(id).addEventListener('input', updateEditorEconomics);
+    });
+    $('f-power-kwh').addEventListener('input', updatePowerCostFromKwh);
+    $('f-energy-rate').addEventListener('input', () => {
+      if ($('f-power-kwh').value !== '') updatePowerCostFromKwh();
+    });
+    $('btn-reset-wear-default').addEventListener('click', () => {
+      const defWear = state.settings.defaultPrinterWear ?? 1.2;
+      $('f-wear-cost').value = defWear.toFixed(2);
+      setEditorDirty(true);
+      updateEditorEconomics();
+      showToast(`Usura stampante ripristinata a ${formatMoney(defWear)}.`, 'info');
+    });
+
+    // Filament Picker inside Part Editor
+    $('f-filament-id').addEventListener('change', (e) => applySelectedFilamentToEditor(e.target.value));
+    $('btn-quick-add-filament').addEventListener('click', () => openFilamentModal(null, true));
+
+    // Filament Library View & Modal Controls (v3.5)
+    $('btn-new-filament').addEventListener('click', () => openFilamentModal(null, false));
+    $('btn-fil-empty-new').addEventListener('click', () => openFilamentModal(null, false));
+    $('btn-fil-load-demo').addEventListener('click', loadDemoFilaments);
+    $('btn-export-filaments-csv').addEventListener('click', exportFilamentsCsv);
+    $('btn-print-filaments-qr').addEventListener('click', () => printFilamentQrLabels(getFilteredFilaments()));
+
+    $('fil-kpi-row').addEventListener('click', (e) => {
+      const card = e.target.closest('button[data-fil-kpi]');
+      if (!card) return;
+      state.filAvailabilityFilter = card.dataset.filKpi;
+      $('fil-availability-filters').querySelectorAll('.seg-btn').forEach((b) => {
+        b.classList.toggle('active', b.dataset.favail === state.filAvailabilityFilter);
+      });
+      renderFilamentsView();
+    });
+    $('fil-availability-filters').addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-favail]');
+      if (!btn) return;
+      state.filAvailabilityFilter = btn.dataset.favail;
+      $('fil-availability-filters').querySelectorAll('.seg-btn').forEach((b) => b.classList.remove('active'));
+      btn.classList.add('active');
+      renderFilamentsView();
+    });
+    $('fil-type-filter').addEventListener('change', (e) => { state.filTypeFilter = e.target.value; renderFilamentsView(); });
+    $('fil-model-filter').addEventListener('change', (e) => { state.filModelFilter = e.target.value; renderFilamentsView(); });
+    $('fil-color-filter').addEventListener('change', (e) => { state.filColorFilter = e.target.value; renderFilamentsView(); });
+    $('fil-grade-filter').addEventListener('change', (e) => { state.filGradeFilter = e.target.value; renderFilamentsView(); });
+    $('fil-grade-selector').addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-grade]');
+      if (btn) syncFilamentGradeSelectorUI(btn.dataset.grade);
+    });
+    $('btn-open-sidepanel').addEventListener('click', openChromeSidePanel);
+
+    // Thermal & A4 Label Print Modal Controls
+    $('lp-format-grid').addEventListener('click', (e) => {
+      const b = e.target.closest('button[data-fmt]');
+      if (!b || !state.pendingLabelPrint) return;
+      state.pendingLabelPrint.format = b.dataset.fmt;
+      updateLabelPrintModalPreview();
+    });
+    $('btn-lp-print-now').addEventListener('click', executePendingLabelPrint);
+    $('label-print-modal').addEventListener('click', (e) => {
+      if (e.target === $('label-print-modal')) closeModal('label-print-modal');
+    });
+
+    // Audit Fix 6: Consistent backdrop click close on remaining modals
+    for (const mid of ['quote-modal', 'bundle-modal', 'client-modal', 'tab-picker-modal']) {
+      $(mid).addEventListener('click', (e) => { if (e.target === $(mid)) closeModal(mid); });
+    }
+
+    // Audit Fix 8: Real-time Cross-Tab Sync (Side Panel <-> Full Studio)
+    const handleExternalDataSync = debounce(async () => {
+      if (state.syncInFlight) return;
+      await loadFilaments();
+      await loadPrinters();
+      await loadPrintQueue();
+      await reloadData();
+    }, 150);
+
+    if (pvBroadcast) {
+      pvBroadcast.onmessage = (ev) => {
+        if (ev && ev.data && ev.data.type === 'pv-data-changed') {
+          if (ev.data.reason === 'unlock') {
+            $('lock-screen').classList.add('hidden');
+          } else {
+            handleExternalDataSync();
+          }
+        }
+      };
+    }
+    if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.onChanged) {
+      chrome.storage.onChanged.addListener((changes, area) => {
+        if (area === 'local' && (changes.filaments_v1 || changes.printQueue_v1 || changes.printers_v1)) {
+          handleExternalDataSync();
+        }
+      });
+    }
+    $('fil-location-filter').addEventListener('change', (e) => { state.filLocationFilter = e.target.value; renderFilamentsView(); });
+    $('fil-sort-select').addEventListener('change', (e) => { state.filSortBy = e.target.value; renderFilamentsView(); });
+    $('btn-fil-view-grid').addEventListener('click', () => {
+      state.filViewMode = 'grid';
+      $('btn-fil-view-grid').classList.add('active');
+      $('btn-fil-view-table').classList.remove('active');
+      renderFilamentsView();
+    });
+    $('btn-fil-view-table').addEventListener('click', () => {
+      state.filViewMode = 'table';
+      $('btn-fil-view-table').classList.add('active');
+      $('btn-fil-view-grid').classList.remove('active');
+      renderFilamentsView();
+    });
+
+    // Live Modello - Tipo - Colore Auto-Code Generation
+    ['fil-model', 'fil-type', 'fil-color-name'].forEach((fid) => {
+      $(fid).addEventListener('input', () => updateFilamentAutoCode(false));
+    });
+    $('fil-code').addEventListener('input', () => {
+      state.filCodeManuallyEdited = true;
+      $('fm-code-badge').textContent = $('fil-code').value.trim().toUpperCase() || 'MOD-TIP-COL';
+    });
+    $('btn-fil-regen-code').addEventListener('click', () => {
+      updateFilamentAutoCode(true);
+      showToast(`Codice rigenerato: ${$('fil-code').value}`, 'info');
+    });
+    $('fil-color-presets').addEventListener('click', (e) => {
+      const dot = e.target.closest('button[data-hex]');
+      if (!dot) return;
+      $('fil-color-hex').value = dot.dataset.hex;
+      $('fil-color-name').value = dot.dataset.name;
+      syncFilamentColorPresetHighlight();
+      updateFilamentAutoCode(false);
+      setSpoolmanColorFilter(dot.dataset.hex, dot.dataset.name, true);
+    });
+    const debouncedHexSmdbFilter = debounce(() => {
+      setSpoolmanColorFilter($('fil-color-hex').value, $('fil-color-name').value.trim() || $('fil-color-hex').value, true);
+    }, 120);
+    $('fil-color-hex').addEventListener('input', () => {
+      syncFilamentColorPresetHighlight();
+      debouncedHexSmdbFilter();
+    });
+    $('fil-color-name').addEventListener('input', syncFilamentColorPresetHighlight);
+    $('btn-pick-tab-fil-url').addEventListener('click', () => openTabPicker('fil-purchase-url'));
+    $('btn-open-fil-url').addEventListener('click', () => {
+      const u = sanitizeExternalUrl($('fil-purchase-url').value);
+      if (u) { $('fil-purchase-url').value = u; window.open(u, '_blank', 'noopener,noreferrer'); }
+      else showToast('Inserisci un link d\'acquisto valido (es. https://...).', 'info');
+    });
+    $('filament-form').addEventListener('submit', saveFilamentForm);
+    $('btn-fil-delete').addEventListener('click', deleteCurrentFilament);
+    $('btn-fil-print-qr').addEventListener('click', () => {
+      const f = findFilamentById(state.editingFilamentId);
+      if (f) printFilamentQrLabels([f]);
+    });
+    $('filament-modal').addEventListener('click', (e) => { if (e.target === $('filament-modal')) closeModal('filament-modal'); });
+
+    $('status-selector').addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-val]');
+      if (!btn) return;
+      setEditorStatus(btn.dataset.val);
+      setEditorDirty(true);
+    });
+
+    // Notes, Revisions & Stock tabs
+    $('notes-tabs').addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-ntab]');
+      if (btn) switchNotesTab(btn.dataset.ntab);
+    });
+    ['f-notes', 'f-client-notes', 'f-stock', 'f-stock-min', 'f-stock-loc'].forEach((id) => {
+      $(id).addEventListener('input', updateNotesTabDots);
+    });
+    $('btn-bump-revision').addEventListener('click', bumpEditorRevision);
+
+    // 3-Tab Media Dock switcher
+    $('media-dock-tabs').addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-mtab]');
+      if (btn) switchMediaDockTab(btn.dataset.mtab);
+    });
+
+    // Auto-calculator & multiplier chips (multiplies total production cost!)
+    $('btn-toggle-calc').addEventListener('click', () => $('filament-calc-box').classList.toggle('hidden'));
+    $('btn-calc-cost').addEventListener('click', () => {
+      $('btn-calc-cost').classList.remove('btn-calc-stale');
+      computeAutoFilamentAndEnergyCost(false);
+    });
+    $('f-weight').addEventListener('input', () => {
+      if ($('f-weight').value !== '' && $('f-cost').value !== '') {
+        $('btn-calc-cost').classList.add('btn-calc-stale');
+      }
+    });
+    $('price-mult-chips').addEventListener('click', (e) => {
+      const chip = e.target.closest('button[data-mult]');
+      if (!chip) return;
+      const tot = getEditorTotalProductionCost();
+      if (tot === null || tot <= 0) {
+        showToast('Inserisci prima almeno un costo di produzione.', 'info');
+        return;
+      }
+      $('f-price').value = (tot * parseFloat(chip.dataset.mult)).toFixed(2);
+      setEditorDirty(true);
+      updateEditorEconomics();
+    });
+
+    $('part-form').addEventListener('input', () => setEditorDirty(true));
+    $('part-form').addEventListener('change', () => setEditorDirty(true));
+    $('part-form').addEventListener('submit', saveEditorForm);
+
+    $('btn-delete-part').addEventListener('click', deleteCurrentPart);
+    $('btn-duplicate-part').addEventListener('click', async () => {
+      if (!state.editingPartId) return;
+      const srcId = state.editingPartId;
+      if (state.editorDirty) {
+        const ok = await showConfirm({
+          title: 'Duplica Scheda',
+          message: 'Duplicare l\'ultima versione salvata scartando le modifiche correnti?',
+          okText: 'Duplica',
+          danger: false
+        });
+        if (!ok) return;
+      }
+      openEditor(null, srcId);
+    });
+    $('btn-preview-client').addEventListener('click', () => {
+      if (state.editingPartId) openClientModal(state.editingPartId);
+    });
+
+    $('btn-pick-tab-autodesk').addEventListener('click', () => openTabPicker('f-autodesk'));
+    $('btn-pick-tab-3mf').addEventListener('click', () => openTabPicker('f-link3mf'));
+    $('btn-open-autodesk').addEventListener('click', () => {
+      const u = sanitizeExternalUrl($('f-autodesk').value);
+      if (u) { $('f-autodesk').value = u; window.open(u, '_blank', 'noopener,noreferrer'); }
+      else showToast('Inserisci un link Autodesk valido (es. https://a360.co/...).', 'info');
+    });
+    $('btn-open-3mf').addEventListener('click', () => {
+      const u = sanitizeExternalUrl($('f-link3mf').value);
+      if (u) { $('f-link3mf').value = u; window.open(u, '_blank', 'noopener,noreferrer'); }
+      else showToast('Inserisci un link 3mf valido.', 'info');
+    });
+
+    const bindDropzone = (dropEl, inputEl, handler) => {
+      dropEl.addEventListener('click', () => inputEl.click());
+      inputEl.addEventListener('change', (e) => { handler(e.target.files); inputEl.value = ''; });
+      dropEl.addEventListener('dragover', (e) => { e.preventDefault(); dropEl.classList.add('dragover'); });
+      dropEl.addEventListener('dragleave', () => dropEl.classList.remove('dragover'));
+      dropEl.addEventListener('drop', (e) => { e.preventDefault(); dropEl.classList.remove('dragover'); handler(e.dataTransfer.files); });
+    };
+
+    const autoPowerOnTimeBlur = () => {
+      normalizePrintTimeInputs();
+      const mins = parseEditorPrintMinutes();
+      if (mins > 0 && $('f-power-kwh').value === '' && $('f-power-cost').value === '') {
+        const watts = parseFloat($('f-printer-watts').value) || (state.settings.defaultPrinterWatts ?? 150);
+        const eRate = parseFloat($('f-energy-rate').value) || (state.settings.defaultEnergyRate ?? 0.30);
+        const kwh = (mins / 60) * (watts / 1000);
+        $('f-power-kwh').value = kwh.toFixed(2);
+        $('f-power-cost').value = (kwh * eRate).toFixed(2);
+      }
+      updateEditorEconomics();
+    };
+    $('f-print-m').addEventListener('blur', autoPowerOnTimeBlur);
+    $('f-print-h').addEventListener('blur', autoPowerOnTimeBlur);
+
+    bindDropzone($('photo-dropzone'), $('photo-input'), (files) => addPhotosToEditor(files));
+    bindDropzone($('attach-dropzone'), $('attach-input'), (files) => addGenericFilesToEditor('attachment', files));
+    bindDropzone($('asset-dropzone'), $('asset-input'), (files) => addGenericFilesToEditor('asset', files));
+
+    // Global Smart Drag & Drop anywhere inside the Editor Drawer!
+    let globalDragDepth = 0;
+    const drawerSheet = $('editor-drawer-sheet');
+    const globalOverlay = $('editor-global-drop');
+    drawerSheet.addEventListener('dragenter', (e) => {
+      if (!e.dataTransfer || !Array.from(e.dataTransfer.types || []).includes('Files')) return;
+      e.preventDefault();
+      globalDragDepth++;
+      globalOverlay.classList.remove('hidden');
+    });
+    drawerSheet.addEventListener('dragover', (e) => {
+      if (!e.dataTransfer || !Array.from(e.dataTransfer.types || []).includes('Files')) return;
+      e.preventDefault();
+    });
+    drawerSheet.addEventListener('dragleave', () => {
+      globalDragDepth = Math.max(0, globalDragDepth - 1);
+      if (globalDragDepth === 0) globalOverlay.classList.add('hidden');
+    });
+    drawerSheet.addEventListener('drop', async (e) => {
+      if (!e.dataTransfer || !e.dataTransfer.files || e.dataTransfer.files.length === 0) return;
+      // Avoid double handling if dropped directly onto a specific dropzone
+      if (e.target.closest('.dropzone')) {
+        globalDragDepth = 0;
+        globalOverlay.classList.add('hidden');
+        return;
+      }
+      e.preventDefault();
+      globalDragDepth = 0;
+      globalOverlay.classList.add('hidden');
+
+      const dropped = Array.from(e.dataTransfer.files);
+      const imgs = [];
+      const cad3d = [];
+      const docs = [];
+      for (const f of dropped) {
+        if (f.type && f.type.startsWith('image/')) imgs.push(f);
+        else if (/\.(3mf|stl|step|stp|f3d|f3z|obj|gcode|iges|igs)$/i.test(f.name)) cad3d.push(f);
+        else docs.push(f);
+      }
+      if (imgs.length > 0) await addPhotosToEditor(imgs);
+      if (cad3d.length > 0) {
+        switchMediaDockTab('attachment');
+        await addGenericFilesToEditor('attachment', cad3d);
+      }
+      if (docs.length > 0) {
+        if (cad3d.length === 0 && imgs.length === 0) switchMediaDockTab('asset');
+        await addGenericFilesToEditor('asset', docs);
+      }
+    });
+
+    window.addEventListener('paste', (e) => {
+      if ($('editor-modal').classList.contains('hidden')) return;
+      if (!e.clipboardData || !e.clipboardData.items) return;
+      const imageFiles = [];
+      for (const item of e.clipboardData.items) {
+        if (item.type && item.type.startsWith('image/')) {
+          const f = item.getAsFile();
+          if (f) imageFiles.push(f);
+        }
+      }
+      if (imageFiles.length > 0) {
+        e.preventDefault();
+        addPhotosToEditor(imageFiles, 'paste');
+      }
+    });
+
+    // Client Modal
+    $('cm-btn-3d').addEventListener('click', async () => {
+      const ref3D = state.currentClientPart ? getFirst3DFileRef(state.currentClientPart) : null;
+      if (ref3D) await open3DViewerForFileId(ref3D.id, ref3D.name, typeof p !== 'undefined' && p ? p.id : (state.currentClientPart ? state.currentClientPart.id : null));
+    });
+    $('btn-print-pdf').addEventListener('click', printClientPdf);
+    $('btn-copy-whatsapp').addEventListener('click', copyWhatsAppSummary);
+    $('lightbox').addEventListener('click', closeLightbox);
+    $('btn-lightbox-close').addEventListener('click', (e) => { e.stopPropagation(); closeLightbox(); });
+
+    // Settings: Google Drive Link Sync
+    $('s-drive-folder-url').addEventListener('input', validateFolderUrlField);
+    $('btn-open-drive-folder').addEventListener('click', () => {
+      const fid = DriveSync.parseFolderId($('s-drive-folder-url').value.trim());
+      if (fid) window.open(`https://drive.google.com/drive/folders/${fid}`, '_blank', 'noopener');
+      else showToast('Incolla prima un link valido di una cartella Google Drive.', 'info');
+    });
+
+    $('sync-engine-tabs').addEventListener('click', async (e) => {
+      const btn = e.target.closest('button[data-engine]');
+      if (!btn) return;
+      state.settings.syncEngine = btn.dataset.engine;
+      switchSyncEngineUI(btn.dataset.engine);
+      await saveSettings();
+    });
+
+    $('btn-copy-apps-script').addEventListener('click', async () => {
+      await navigator.clipboard.writeText(DriveSync.APPS_SCRIPT_TEMPLATE);
+      showToast('Script v4.3.5 copiato! Incollalo su script.google.com.', 'success');
+    });
+
+    const onAutoSyncSettingChange = async () => {
+      state.settings.autoSyncEnabled = $('s-autosync-enabled').value === 'true';
+      state.settings.pollIntervalSeconds = parseInt($('s-poll-interval').value, 10) || 0;
+      await saveSettings();
+      setupAutoSyncScheduler();
+      showToast(state.settings.autoSyncEnabled ? 'Auto-Sync in background attivato.' : 'Auto-Sync disattivato (solo manuale).', 'info');
+    };
+    $('s-autosync-enabled').addEventListener('change', onAutoSyncSettingChange);
+    $('s-poll-interval').addEventListener('change', onAutoSyncSettingChange);
+
+    $('btn-copy-invite').addEventListener('click', async () => {
+      readSyncFieldsIntoSettings();
+      await saveSettings();
+      try {
+        const code = DriveSync.encodeTeamInvite(state.settings);
+        await navigator.clipboard.writeText(code);
+        showToast('Codice Invito Team copiato! Invialo ai colleghi.', 'success');
+      } catch (err) { showToast(err.message, 'error'); }
+    });
+
+    $('btn-export-team-config').addEventListener('click', async () => {
+      readSyncFieldsIntoSettings();
+      await saveSettings();
+      if (!DriveSync.parseFolderId(state.settings.driveFolderUrl)) {
+        showToast('Inserisci prima il link della cartella Google Drive.', 'error');
+        return;
+      }
+      const src = DriveSync.generateTeamConfigSource(state.settings);
+      const blob = new Blob([src], { type: 'application/javascript;charset=utf-8' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'team_config.js';
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+      showToast('team_config.js scaricato! Sostituiscilo nella cartella estensione per i colleghi.', 'success');
+    });
+
+    $('btn-apply-invite').addEventListener('click', async () => {
+      const code = $('s-invite-code-input').value.trim();
+      if (!code) { showToast('Incolla prima un Codice Invito Team (PVTEAM-1-...).', 'info'); return; }
+      try {
+        const cfg = DriveSync.decodeTeamInvite(code);
+        if (!Platform.isExtension && cfg.syncEngine === 'oauth') {
+          showToast('Questo codice usa Google OAuth (solo estensione PC). Dal PC passa a Bridge Apps Script e genera un nuovo Codice Invito Team.', 'error');
+          return;
+        }
+        const prevFolderId = DriveSync.parseFolderId(state.settings.driveFolderUrl);
+        const nextFolderId = DriveSync.parseFolderId(cfg.driveFolderUrl);
+        Object.assign(state.settings, cfg);
+        if (!Platform.isExtension && DriveSync.normalizeSyncMediaMode(state.settings.syncMedia) === 'all') {
+          // Su PWA/mobile evita di scaricare automaticamente GB di .3mf/.stl/.f3d: usa Solo Copertine (modificabile in Impostazioni)
+          state.settings.syncMedia = 'cover';
+        }
+        if (prevFolderId && nextFolderId && prevFolderId !== nextFolderId) {
+          state.settings.lastRemoteModifiedTime = '';
+          state.settings.sheetsSpreadsheetId = '';
+          state.settings.sheetsLastSyncAt = null;
+          state.pendingDriveDeletions = [];
+          await Platform.setStorage('pendingDriveDeletions', []);
+          await DriveSync.resetLocalDriveFileLinks().catch(() => {});
+        }
+        await saveSettings();
+        populateSettingsForm();
+        setupAutoSyncScheduler();
+        $('s-invite-code-input').value = '';
+        showToast('Codice Invito applicato! Sincronizzazione immediata in corso...', 'success');
+        await runDriveSyncFlow({ forcedEngine: cfg.syncEngine, silent: false, checkMetaFirst: false });
+      } catch (err) { showToast(err.message, 'error'); }
+    });
+
+    $('btn-save-sync-config').addEventListener('click', async () => {
+      readSyncFieldsIntoSettings();
+      state.settings.syncEngine = 'bridge';
+      await saveSettings();
+      setupAutoSyncScheduler();
+      showToast('Configurazione Drive Bridge salvata.', 'success');
+    });
+
+    $('btn-test-bridge').addEventListener('click', async () => {
+      readSyncFieldsIntoSettings();
+      state.settings.syncEngine = 'bridge';
+      await saveSettings();
+      try {
+        setSyncProgress('Test connessione alla cartella Google Drive...', 40);
+        const res = await DriveSync.testBridge(state.settings);
+        setSyncProgress(`✓ Connesso alla cartella "${res.folderName}"!`, 100);
+        setTimeout(() => $('sync-progress-wrap').classList.add('hidden'), 1800);
+        showToast(`Connessione riuscita! Cartella Drive: "${res.folderName}"`, 'success');
+      } catch (err) {
+        setSyncProgress('Errore: ' + err.message, null);
+        showToast(err.message, 'error');
+      }
+    });
+
+    $('btn-run-bridge-sync').addEventListener('click', async () => {
+      readSyncFieldsIntoSettings();
+      state.settings.syncEngine = 'bridge';
+      await saveSettings();
+      await runDriveSyncFlow({ forcedEngine: 'bridge', silent: false, checkMetaFirst: false });
+    });
+
+    $('btn-copy-redirect').addEventListener('click', async () => {
+      await navigator.clipboard.writeText(Platform.getRedirectUri());
+      showToast('Redirect URI copiato!', 'success');
+    });
+
+    $('btn-save-oauth').addEventListener('click', async () => {
+      readSyncFieldsIntoSettings();
+      state.settings.syncEngine = 'oauth';
+      await saveSettings();
+      showToast('Configurazione Drive API salvata.', 'success');
+    });
+
+    $('btn-oauth-connect').addEventListener('click', async () => {
+      readSyncFieldsIntoSettings();
+      state.settings.syncEngine = 'oauth';
+      await saveSettings();
+      try {
+        await DriveSync.connectOAuth(state.settings.driveClientId);
+        updateSyncStatusUI();
+        showToast('Accesso Google Drive effettuato!', 'success');
+      } catch (err) { showToast(err.message, 'error'); }
+    });
+
+    $('btn-run-oauth-sync').addEventListener('click', async () => {
+      readSyncFieldsIntoSettings();
+      state.settings.syncEngine = 'oauth';
+      await saveSettings();
+      await runDriveSyncFlow({ forcedEngine: 'oauth', silent: false, checkMetaFirst: false });
+    });
+
+    $('btn-oauth-disconnect').addEventListener('click', async () => {
+      await DriveSync.disconnectOAuth();
+      updateSyncStatusUI();
+      showToast('Account Google disconnesso.', 'info');
+    });
+
+    // Google Sheets Live Gestionale controls
+    $('s-sheets-autosync').addEventListener('change', async () => {
+      readSyncFieldsIntoSettings();
+      await saveSettings();
+      showToast(state.settings.sheetsAutoSync ? 'Auto-Sync Google Sheets attivato.' : 'Sync Google Sheets impostato su manuale.', 'info');
+    });
+    $('btn-sheets-sync-now').addEventListener('click', async () => {
+      readSyncFieldsIntoSettings();
+      state.settings.syncEngine = 'oauth';
+      await saveSettings();
+      await runGoogleSheetsSync({ silent: false });
+    });
+    $('btn-sheets-open').addEventListener('click', openGoogleSheetInTab);
+    $('btn-sheets-pull').addEventListener('click', pullPriceAndStockFromGoogleSheet);
+
+    // Settings: General, Security, Backup
+    $('btn-save-general').addEventListener('click', async () => {
+      state.settings.companyName = $('s-company').value.trim() || 'PartVault Studio';
+      state.settings.operatorName = $('s-operator').value.trim() || 'Operatore';
+      state.settings.idFormat = $('s-id-format').value;
+      const wearVal = parseFloat($('s-printer-wear').value);
+      const wattsVal = parseFloat($('s-printer-watts').value);
+      const energyVal = parseFloat($('s-energy-rate').value);
+      state.settings.defaultFilamentRate = parseFloat($('s-default-rate').value) || 22;
+      state.settings.defaultPrinterWear = !isNaN(wearVal) && wearVal >= 0 ? wearVal : 1.2;
+      state.settings.defaultPrinterWatts = !isNaN(wattsVal) && wattsVal >= 0 ? wattsVal : 150;
+      state.settings.defaultEnergyRate = !isNaN(energyVal) && energyVal >= 0 ? energyVal : 0.30;
+      state.settings.theme = $('s-theme').value;
+      if ($('s-qr-label-format')) state.settings.qrLabelFormat = $('s-qr-label-format').value || '50x30';
+      state.settings.compressPhotos = $('s-compress-photos').value === 'true';
+      state.settings.hideWipInClientMode = $('s-hide-wip-client').value === 'true';
+      await saveSettings();
+      showToast('Preferenze e tariffe salvate.', 'success');
+    });
+
+    $('btn-save-security').addEventListener('click', async () => {
+      const np = $('s-new-pin').value.trim();
+      const np2 = $('s-new-pin-confirm').value.trim();
+      if (np) {
+        if (np.length < 4) { showToast('Il PIN deve avere almeno 4 caratteri.', 'error'); return; }
+        if (np !== np2) { showToast('I due PIN non coincidono.', 'error'); return; }
+        state.settings.pinHash = await Platform.sha256(np);
+      }
+      state.settings.lockOnStartup = $('s-lock-startup').value === 'true';
+      state.settings.autoLockMinutes = parseInt($('s-autolock').value, 10) || 0;
+      await saveSettings();
+      $('s-new-pin').value = '';
+      $('s-new-pin-confirm').value = '';
+      showToast('Sicurezza aggiornata.', 'success');
+    });
+
+    $('btn-export-json').addEventListener('click', exportFullBackup);
+    $('btn-import-merge').addEventListener('click', () => { state.importMode = 'merge'; $('import-file-input').click(); });
+    $('btn-import-replace').addEventListener('click', async () => {
+      const ok = await showConfirm({
+        title: 'Sostituisci tutto l\'archivio',
+        message: 'Cancellare schede, foto, file e documenti locali per sostituirli con il file di backup?',
+        okText: 'Scegli File e Sostituisci',
+        danger: true
+      });
+      if (!ok) return;
+      state.importMode = 'replace';
+      $('import-file-input').click();
+    });
+    $('import-file-input').addEventListener('change', (e) => {
+      const f = e.target.files && e.target.files[0];
+      if (f) importBackupFile(f, state.importMode);
+      e.target.value = '';
+    });
+
+    $('btn-reset-panatta-only').addEventListener('click', async () => {
+      const ok = await showConfirm({
+        title: 'Reset Lista Marche (Solo Panatta [PAN])',
+        message: 'Ripristinare i menu a tendina con la sola marca Panatta [PAN] senza modelli? Le schede già salvate non verranno cancellate.',
+        okText: 'Ripristina Solo Panatta',
+        danger: true
+      });
+      if (!ok) return;
+      state.taxonomy = createPanattaOnlyTaxonomy();
+      await saveTaxonomy(true);
+      showToast('Lista marche azzerata: presente solo Panatta [PAN].', 'success');
+    });
+
+    $('btn-wipe-all').addEventListener('click', async () => {
+      const ok = await showConfirm({
+        title: 'Svuota Archivio Locale',
+        message: 'Cancellare tutte le schede, foto, file e documenti salvati in locale?',
+        okText: 'Svuota Tutto',
+        danger: true
+      });
+      if (!ok) return;
+      await PartDB.clearAll();
+      state.photoUrlCache.forEach((u) => URL.revokeObjectURL(u));
+      state.photoUrlCache.clear();
+      state.selectedQuoteIds.clear();
+      state.pendingDriveDeletions = [];
+      await Platform.setStorage('pendingDriveDeletions', []);
+      state.filesMetaDirty = true;
+      await reloadData();
+      broadcastDataChanged('clear');
+      showToast('Archivio locale svuotato.', 'info');
+    });
+
+    // Global Keyboard Shortcuts (v3.3 Ergonomic Power Controls)
+    window.addEventListener('keydown', (e) => {
+      const tag = (e.target && e.target.tagName || '').toLowerCase();
+      const typing = tag === 'input' || tag === 'textarea' || tag === 'select';
+      const lockOpen = !$('lock-screen').classList.contains('hidden');
+      const editorOpen = !$('editor-modal').classList.contains('hidden');
+
+      if (lockOpen) return;
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        if (!$('cmd-palette-modal').classList.contains('hidden')) closeCommandPalette();
+        else openCommandPalette();
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+        if (editorOpen) {
+          e.preventDefault();
+          saveEditorForm(null, false);
+        } else if (!$('filament-modal').classList.contains('hidden')) {
+          e.preventDefault();
+          saveFilamentForm(null);
+        } else if (!$('queue-modal').classList.contains('hidden')) {
+          e.preventDefault();
+          saveQueueForm(null);
+        }
+      } else if (!typing && !e.ctrlKey && !e.metaKey && e.altKey && !state.clientMode) {
+        const viewMap = { '1': 'catalog', '2': 'queue', '3': 'filaments', '4': 'assets', '5': 'settings' };
+        if (viewMap[e.key]) {
+          e.preventDefault();
+          switchView(viewMap[e.key]);
+        }
+      } else if (!typing && !e.ctrlKey && !e.metaKey && !e.altKey && !state.clientMode && e.key !== 'Escape') {
+        if (e.key.toLowerCase() === 'n' && !editorOpen && $('filament-modal').classList.contains('hidden') && $('queue-modal').classList.contains('hidden')) {
+          e.preventDefault();
+          if (state.activeView === 'queue') openQueueModal(null, null);
+          else if (state.activeView === 'filaments') openFilamentModal(null, false);
+          else openEditor(null);
+        } else if (e.key === '[' && !editorOpen) {
+          e.preventDefault();
+          state.settings.sidebarCollapsed = !state.settings.sidebarCollapsed;
+          saveSettings();
+        } else if (e.key === '?') {
+          e.preventDefault();
+          openModal('shortcuts-modal');
+        }
+      } else if (e.key === 'Escape') {
+        if (!$('lightbox').classList.contains('hidden')) closeLightbox();
+        else if (!$('confirm-modal').classList.contains('hidden')) resolveConfirm(false);
+        else if (!$('cmd-palette-modal').classList.contains('hidden')) closeCommandPalette();
+        else if (!$('tab-picker-modal').classList.contains('hidden')) closeModal('tab-picker-modal');
+        else if (!$('viewer3d-modal').classList.contains('hidden')) close3DViewer();
+        else if (!$('weigh-spool-modal').classList.contains('hidden')) closeModal('weigh-spool-modal');
+        else if (!$('label-print-modal').classList.contains('hidden')) closeModal('label-print-modal');
+        else if (!$('shortcuts-modal').classList.contains('hidden')) closeModal('shortcuts-modal');
+        else if (!$('catalog-pdf-modal').classList.contains('hidden')) closeModal('catalog-pdf-modal');
+        else if (!$('queue-modal').classList.contains('hidden')) closeModal('queue-modal');
+        else if (!$('filament-modal').classList.contains('hidden')) closeModal('filament-modal');
+        else if (!$('quote-modal').classList.contains('hidden')) closeModal('quote-modal');
+        else if (!$('bundle-modal').classList.contains('hidden')) closeModal('bundle-modal');
+        else if (!$('client-modal').classList.contains('hidden')) closeModal('client-modal');
+        else if (editorOpen) requestCloseEditor();
+        else if (document.activeElement === $('search-input')) {
+          if (state.search.trim()) {
+            state.search = '';
+            $('search-input').value = '';
+            $('btn-search-clear').classList.add('hidden');
+            updateResetFiltersVisibility();
+            if (state.activeView === 'catalog') renderCatalog();
+            else if (state.activeView === 'queue') renderQueueView();
+            else if (state.activeView === 'filaments') renderFilamentsView();
+            else if (state.activeView === 'assets') renderAssetsView();
+          } else {
+            $('search-input').blur();
+          }
+        }
+      }
+    });
+  }
+
+  function bindAutoSyncLifecycle() {
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState !== 'visible') return;
+      if (state.settings.autoSyncEnabled === false) return;
+      if (!$('lock-screen').classList.contains('hidden')) return;
+      if (!DriveSync.isConfigured(state.settings)) return;
+      const now = Date.now();
+      if (now - state.lastVisibilityCheckAt < 15000) return;
+      state.lastVisibilityCheckAt = now;
+      runDriveSyncFlow({ silent: true, checkMetaFirst: true });
+    });
+
+    window.addEventListener('online', () => {
+      if (state.settings.autoSyncEnabled === false) return;
+      if (!DriveSync.isConfigured(state.settings)) return;
+      if (state.settings.hasPendingSync) {
+        showToast('Connessione ripristinata: sincronizzazione automatica in corso...', 'info');
+        runDriveSyncFlow({ silent: true, checkMetaFirst: false });
+      }
+    });
+  }
+
+  async function init() {
+    await PartDB.open();
+    await loadSettings();
+    await loadTaxonomy();
+    await loadFilaments();
+    await loadPrinters();
+    await loadPrintQueue();
+    initComboboxes();
+    bindEvents();
+    bindAutoSyncLifecycle();
+    setupAutoLockMonitor();
+    setupAutoSyncScheduler();
+    $('sort-select').value = state.sortBy;
+    $('btn-view-grid').classList.toggle('active', state.viewMode === 'grid');
+    $('btn-view-table').classList.toggle('active', state.viewMode === 'table');
+    await reloadData();
+
+    if (state.settings.lockOnStartup !== false) {
+      showLockScreen('startup');
+    } else if (state.settings.autoSyncEnabled !== false && DriveSync.isConfigured(state.settings)) {
+      runDriveSyncFlow({ silent: true, checkMetaFirst: false });
+    }
+  }
+
+  document.addEventListener('DOMContentLoaded', init);
+})();

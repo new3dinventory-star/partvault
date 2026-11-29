@@ -1,12 +1,11 @@
 {
-  "name": "PartVault – Officina 3D",
+  "name": "PartVault Studio – Officina 3D",
   "short_name": "PartVault",
   "description": "Catalogo ricambi, bobine e coda di stampa dell'officina, sincronizzati con Google Drive.",
   "id": "./",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
-  "orientation": "portrait",
   "lang": "it",
   "background_color": "#1B1F25",
   "theme_color": "#15191E",

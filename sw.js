@@ -1,29 +1,37 @@
 // PartVault mobile — service worker: l'app si apre anche senza rete.
 // Per pubblicare un aggiornamento basta cambiare VERSION.
-const VERSION = 'pv-mobile-1.0.1';
+const VERSION = 'pv-studio-4.3.5';
 const ASSETS = [
   './',
-  './index.html',
-  './manifest.webmanifest',
-  './sidepanel.css',
-  './mobile.css',
-  './platform.js',
+  './app.js',
+  './combobox.js',
   './db.js',
-  './spoolmandb.js',
   './drive_sync.js',
-  './mobile.js',
-  './sidepanel.js',
-  './fonts/FiraSans-Light.woff',
-  './fonts/FiraSans-Regular.woff',
-  './fonts/FiraSans-Medium.woff',
-  './fonts/FiraSans-SemiBold.woff',
   './fonts/FiraSans-Bold.woff',
-  './icons/icon48.png',
+  './fonts/FiraSans-Light.woff',
+  './fonts/FiraSans-Medium.woff',
+  './fonts/FiraSans-Regular.woff',
+  './fonts/FiraSans-SemiBold.woff',
+  './icons/apple-touch-icon.png',
+  './icons/favicon-32.png',
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/icon-maskable-512.png',
-  './icons/apple-touch-icon.png',
-  './icons/favicon-32.png'
+  './icons/icon128.png',
+  './icons/icon16.png',
+  './icons/icon48.png',
+  './index.html',
+  './manifest.webmanifest',
+  './parser3mf.js',
+  './platform.js',
+  './pwa.css',
+  './pwa.js',
+  './qrcode.js',
+  './sheets_sync.js',
+  './spoolmandb.js',
+  './styles.css',
+  './team_config.js',
+  './viewer3d.js'
 ];
 
 self.addEventListener('install', (event) => {

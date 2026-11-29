@@ -1,11 +1,11 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="it" data-theme="dark">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>PartVault</title>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>PartVault Studio v4.3.5</title>
   <meta name="theme-color" content="#15191E">
-  <meta name="description" content="PartVault mobile: catalogo ricambi, bobine e coda di stampa dell'officina.">
+  <meta name="description" content="PartVault Studio: catalogo ricambi, bobine e coda di stampa dell'officina 3D, sincronizzati con Google Drive.">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
@@ -13,281 +13,2219 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="PartVault">
-  <link rel="stylesheet" href="sidepanel.css">
-  <link rel="stylesheet" href="mobile.css">
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="pwa.css">
 </head>
-<body class="pv-mobile">
-  <!-- Blocco PIN (stessi ID del pannello laterale) -->
-  <div id="sp-lock" class="sp-lock hidden">
-    <div class="sp-lock-card">
-      <img src="icons/icon48.png" alt="" class="sp-lock-logo">
-      <h2>PartVault protetto</h2>
-      <p>Inserisci il PIN di questo telefono.</p>
-      <form id="sp-lock-form" autocomplete="off">
-        <input id="sp-lock-pin" type="password" inputmode="numeric" class="sp-input" placeholder="PIN" required>
-        <div id="sp-lock-err" class="sp-lock-err hidden">PIN errato.</div>
-        <button type="submit" class="sp-btn sp-btn-primary" style="width:100%; margin-top:8px;">Sblocca</button>
+<body>
+
+  <!-- Lock / PIN Screen -->
+  <div id="lock-screen" class="lock-screen hidden" role="dialog" aria-modal="true">
+    <div class="lock-card">
+      <img src="icons/icon128.png" alt="PartVault">
+      <h2 id="lock-title">Accesso Protetto</h2>
+      <p id="lock-subtitle">Inserisci il PIN per accedere all'archivio PartVault.</p>
+      <form id="lock-form" autocomplete="off">
+        <input id="lock-pin-input" class="pin-input" type="password" inputmode="numeric" maxlength="12" placeholder="••••" required>
+        <div id="lock-error" class="lock-error"></div>
+        <button type="submit" class="btn btn-primary" style="width:100%; padding:11px; font-size:14px;">Sblocca Studio</button>
+        <button type="button" id="lock-cancel-btn" class="btn hidden" style="width:100%; margin-top:8px;">Annulla</button>
       </form>
+      <div class="lock-hint">PIN predefinito al primo avvio: <strong>1234</strong> (modificabile in Impostazioni)</div>
     </div>
   </div>
 
-  <!-- Prima configurazione -->
-  <div id="m-setup" class="m-sheet-screen hidden" role="dialog" aria-modal="true" aria-labelledby="m-setup-title">
-    <div class="m-setup-card">
-      <img src="icons/icon-192.png" alt="" class="m-setup-logo">
-      <h1 id="m-setup-title">Collega questo telefono</h1>
-      <p class="m-setup-lead">Incolla il Codice Invito Team generato dal PC: PartVault Studio → Impostazioni → <strong>Copia Codice Invito Team</strong>.</p>
+  <!-- APP SHELL -->
+  <div class="app-shell">
 
-      <form id="m-setup-form" autocomplete="off">
-        <label class="sp-lbl" for="m-invite">Codice Invito Team</label>
-        <textarea id="m-invite" class="sp-input m-invite" rows="3" placeholder="PVTEAM-1-..." spellcheck="false" autocapitalize="off"></textarea>
-
-        <details class="m-manual">
-          <summary>Non ho il codice: configura a mano</summary>
-          <div class="sp-field">
-            <label class="sp-lbl" for="m-folder">Link cartella Google Drive</label>
-            <input id="m-folder" class="sp-input" type="url" placeholder="https://drive.google.com/drive/folders/...">
-          </div>
-          <div class="sp-field">
-            <label class="sp-lbl" for="m-bridge-url">URL Web App Apps Script</label>
-            <input id="m-bridge-url" class="sp-input" type="url" placeholder="https://script.google.com/macros/s/.../exec">
-          </div>
-          <div class="sp-field">
-            <label class="sp-lbl" for="m-bridge-secret">Chiave segreta</label>
-            <input id="m-bridge-secret" class="sp-input" type="password" autocapitalize="off">
-          </div>
-        </details>
-
-        <div class="sp-field">
-          <label class="sp-lbl" for="m-operator">Il tuo nome (compare nello storico modifiche)</label>
-          <input id="m-operator" class="sp-input" type="text" placeholder="Es. Marco – telefono">
+    <!-- LEFT SIDEBAR -->
+    <aside class="sidebar staff-only" aria-label="Menu principale">
+      <div class="sidebar-brand">
+        <div class="brand-logo-wrap">
+          <img src="icons/icon48.png" alt="PartVault">
         </div>
-        <div class="sp-field">
-          <label class="sp-lbl" for="m-pin">PIN di questo telefono <span class="m-opt">(facoltativo, min. 4 cifre)</span></label>
-          <input id="m-pin" class="sp-input" type="password" inputmode="numeric" placeholder="Lascia vuoto per non usarlo">
+        <div class="sidebar-brand-text" style="min-width:0; flex:1;">
+          <div class="brand-name" id="brand-name-display">PartVault Studio</div>
+          <div class="brand-meta">
+            <span class="ver-pill">v4.3.5</span>
+            <span id="sidebar-operator-label" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">Operatore</span>
+          </div>
+        </div>
+        <button type="button" id="btn-sidebar-collapse" class="sidebar-collapse-btn" title="Modalità barra compatta (solo icone) / estesa ([)">
+          <svg class="ico ico-sm" viewBox="0 0 24 24"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="14" y2="12"/><line x1="4" y1="17" x2="18" y2="17"/></svg>
+        </button>
+      </div>
+
+      <button type="button" id="btn-new-part" class="btn-cta-new" title="Crea nuova scheda articolo (N)">
+        <span class="cta-left">
+          <svg class="ico" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+          <span>Nuovo Articolo</span>
+        </span>
+        <span class="cta-kbd">N</span>
+      </button>
+
+      <div class="sidebar-section-label">Workspace</div>
+      <nav class="sidebar-nav" id="main-nav-tabs">
+        <button type="button" class="nav-item active" data-view="catalog" title="Catalogo Articoli (Alt+1)">
+          <span class="nav-item-left">
+            <svg class="ico" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+            <span>Catalogo</span>
+          </span>
+          <span class="nav-badge" id="nav-count-parts">0</span>
+        </button>
+
+        <button type="button" class="nav-item" data-view="queue" title="Registro Ordini &amp; Coda Stampa (Alt+2)">
+          <span class="nav-item-left">
+            <svg class="ico" viewBox="0 0 24 24"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+            <span>Ordini</span>
+          </span>
+          <span class="nav-badge" id="nav-count-queue">0</span>
+        </button>
+
+        <button type="button" class="nav-item" data-view="filaments" title="Libreria Filamenti (Alt+3)">
+          <span class="nav-item-left">
+            <svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/></svg>
+            <span>Filamenti</span>
+          </span>
+          <span class="nav-badge" id="nav-count-filaments">0</span>
+        </button>
+
+        <button type="button" class="nav-item" data-view="assets" title="Archivio Media &amp; Database (Alt+4)">
+          <span class="nav-item-left">
+            <svg class="ico" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14c0 1.66 4.03 3 9 3s9-1.34 9-3V5"/><path d="M3 12c0 1.66 4.03 3 9 3s9-1.34 9-3"/></svg>
+            <span>Archivio</span>
+          </span>
+          <span class="nav-badge" id="nav-count-assets">0</span>
+        </button>
+
+        <button type="button" class="nav-item" data-view="settings" title="Impostazioni &amp; Sincronizzazione Drive (Alt+5)">
+          <span class="nav-item-left">
+            <svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+            <span>Impostazioni</span>
+          </span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <button type="button" id="btn-open-sidepanel" class="showroom-trigger" style="margin-bottom:6px;" title="Apri la versione compatta nel Pannello Laterale di Chrome (Alt+Shift+P)">
+          <span style="display:flex; align-items:center; gap:8px;">
+            <svg class="ico" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="15" y1="3" x2="15" y2="21"/></svg>
+            <span>Pannello Laterale</span>
+          </span>
+          <span style="font-family:var(--mono); font-size:10px; opacity:0.75;">Alt+⇧+P</span>
+        </button>
+
+        <button type="button" id="btn-showroom-enter" class="showroom-trigger" title="Attiva la Modalità Presentazione Cliente oscurando tutti i dati interni">
+          <span style="display:flex; align-items:center; gap:8px;">
+            <svg class="ico" viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+            <span>Vista Cliente</span>
+          </span>
+          <svg class="ico ico-sm" viewBox="0 0 24 24"><path d="M9 18l6-6-6-6"/></svg>
+        </button>
+
+        <div class="sync-card">
+          <div class="sync-card-head">
+            <div class="sync-status-line">
+              <span class="sync-dot" id="sync-dot"></span>
+              <span id="sync-status-text">Archivio Locale</span>
+            </div>
+            <span id="sync-auto-badge" class="sync-auto-pill hidden" title="Auto-Sync in background attivo">AUTO</span>
+          </div>
+          <div id="sidebar-queue-wrap" class="sync-queue-wrap hidden">
+            <div id="sidebar-queue-text" class="sync-queue-label">Coda media...</div>
+            <div class="sync-queue-bar"><div id="sidebar-queue-fill" class="sync-queue-fill"></div></div>
+          </div>
+          <button type="button" id="btn-sync-now" class="btn btn-sm" style="width:100%;" title="Sincronizza con Google Drive">
+            <svg class="ico ico-sm" viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
+            <span id="btn-sync-label">Sync Google Drive</span>
+          </button>
         </div>
 
-        <div id="m-setup-err" class="m-error hidden" role="alert"></div>
-        <button type="submit" id="m-setup-submit" class="sp-btn sp-btn-primary m-btn-block">Collega e scarica il catalogo</button>
-        <button type="button" id="m-setup-offline" class="sp-btn m-btn-block">Usa senza Drive (solo questo telefono)</button>
+        <div class="sidebar-util-row">
+          <button type="button" id="btn-theme-toggle" class="btn" title="Cambia tema Piano di Stampa (Scuro) / Officina di Giorno (Chiaro)">
+            <svg class="ico ico-sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+            <span id="theme-toggle-label">Chiaro</span>
+          </button>
+          <button type="button" id="btn-lock-now" class="btn" title="Blocca schermata con PIN">
+            <svg class="ico ico-sm" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+            <span>Blocca</span>
+          </button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- MAIN STAGE -->
+    <div class="main-stage">
+
+      <!-- Showroom Banner -->
+      <div id="client-banner" class="client-banner hidden">
+        <div class="client-banner-left">
+          <svg class="ico" style="color:#e88d5a;" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+          <div><strong>MODALITÀ PRESENTAZIONE CLIENTE</strong> — Costi di produzione, tempi macchina, giacenze, link CAD/3MF, revisioni e note interne sono oscurati.</div>
+        </div>
+        <button type="button" id="btn-exit-showroom" class="btn btn-sm" style="background:rgba(255,255,255,0.14); border-color:rgba(255,255,255,0.28); color:#fff;">Esci con PIN</button>
+      </div>
+
+      <!-- Sticky Command Bar -->
+      <header class="command-bar">
+        <div class="client-brand-inline">
+          <img src="icons/icon48.png" alt="Logo">
+          <div class="brand-name" id="client-brand-display">PartVault Studio</div>
+        </div>
+
+        <div class="search-wrap">
+          <svg class="ico search-ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
+          <input type="search" id="search-input" placeholder="Cerca per codice, denominazione, marca, modello, materiale, ubicazione o QR...">
+          <button type="button" id="btn-search-clear" class="search-clear-btn hidden" title="Pulisci ricerca (Esc)" aria-label="Pulisci ricerca">×</button>
+          <button type="button" id="btn-open-cmd-palette" class="search-kbd-btn" title="Apri Command Palette rapida (Ctrl+K)">Ctrl+K</button>
+        </div>
+
+        <div class="command-bar-right">
+          <button type="button" id="btn-reset-filters" class="btn btn-xs btn-ghost hidden">Azzera filtri</button>
+          <button type="button" id="btn-density-toggle" class="btn btn-xs" title="Alterna densità Comoda / Compatta">Compatta</button>
+          <button type="button" id="btn-open-shortcuts" class="btn btn-xs staff-only" title="Scorciatoie da tastiera (?)">?</button>
+          <span class="operator-chip staff-only" id="topbar-view-label">Catalogo</span>
+        </div>
+      </header>
+
+      <!-- Printer Maintenance Reminder Banner (Staff-only, shown when a printer reaches its configured hours) -->
+      <div id="maint-reminder-banner" class="maint-banner hidden staff-only" role="status">
+        <div class="maint-banner-left">
+          <span class="maint-banner-dot"></span>
+          <span id="maint-banner-text">Promemoria manutenzione stampante.</span>
+        </div>
+        <div class="maint-banner-actions">
+          <button type="button" id="btn-maint-banner-open" class="btn btn-xs btn-copper">Gestisci Stampanti</button>
+          <button type="button" id="btn-maint-banner-dismiss" class="btn btn-xs btn-ghost">Nascondi</button>
+        </div>
+      </div>
+
+      <!-- =========================================================
+           VIEW 1: CATALOGO PEZZI
+      ========================================================== -->
+      <main id="view-catalog" class="workspace view-section">
+        <section class="metrics-row staff-only" id="catalog-kpi-row" aria-label="Statistiche catalogo">
+          <button type="button" class="metric-card kpi-clickable kpi-active" data-kpi-filter="all" title="Mostra tutti i pezzi">
+            <div class="metric-icon cobalt"><svg class="ico" viewBox="0 0 24 24"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg></div>
+            <div class="metric-body"><div class="metric-top">Articoli Totali</div><div class="metric-val" id="stat-total">0</div></div>
+          </button>
+          <button type="button" class="metric-card kpi-clickable" data-kpi-filter="Definitivo" title="Filtra i pezzi Definitivi">
+            <div class="metric-icon emerald"><svg class="ico" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg></div>
+            <div class="metric-body"><div class="metric-top">Definitivi</div><div class="metric-val ok" id="stat-definitivo">0</div></div>
+          </button>
+          <button type="button" class="metric-card kpi-clickable" data-kpi-filter="Adattabile" title="Filtra i pezzi Adattabili">
+            <div class="metric-icon amber"><svg class="ico" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg></div>
+            <div class="metric-body"><div class="metric-top">Adattabili</div><div class="metric-val warn" id="stat-adattabile">0</div></div>
+          </button>
+          <button type="button" class="metric-card kpi-clickable" data-kpi-filter="alerts" title="Filtra pezzi Sotto Scorta o Da sistemare">
+            <div class="metric-icon rose"><svg class="ico" viewBox="0 0 24 24"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg></div>
+            <div class="metric-body"><div class="metric-top">Criticità / Revisioni</div><div class="metric-val err" id="stat-alerts">0</div></div>
+          </button>
+          <div class="metric-card">
+            <div class="metric-icon copper"><svg class="ico" viewBox="0 0 24 24"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/></svg></div>
+            <div class="metric-body"><div class="metric-top">Margine Netto</div><div class="metric-val" id="stat-margin">—</div></div>
+          </div>
+        </section>
+
+        <section class="toolbar">
+          <div class="segmented" id="status-filters">
+            <button type="button" class="seg-btn active" data-status="all">Tutti</button>
+            <button type="button" class="seg-btn" data-status="Definitivo">Definitivo</button>
+            <button type="button" class="seg-btn" data-status="Adattabile">Adattabile</button>
+            <button type="button" class="seg-btn staff-only" data-status="Da sistemare">In revisione</button>
+            <button type="button" class="seg-btn staff-only" data-status="low-stock">Sotto Scorta</button>
+          </div>
+
+          <div class="toolbar-controls">
+            <select id="brand-filter" class="select-pill" aria-label="Filtra per marca">
+              <option value="">Tutte le marche</option>
+            </select>
+            <select id="model-filter" class="select-pill hidden" aria-label="Filtra per modello">
+              <option value="">Tutti i modelli</option>
+            </select>
+            <select id="sort-select" class="select-pill" aria-label="Ordina schede">
+              <option value="updated-desc">Più recenti</option>
+              <option value="id-asc">Codice (PAN-...)</option>
+              <option value="name-asc">Nome (A-Z)</option>
+              <option value="price-desc">Prezzo decrescente</option>
+              <option value="price-asc">Prezzo crescente</option>
+              <option value="stock-asc" id="opt-sort-stock" class="staff-only">Giacenza crescente</option>
+            </select>
+            <span id="catalog-results-count" class="results-meta-pill">0 pezzi</span>
+            <button type="button" id="btn-select-all-visible" class="btn btn-xs" title="Seleziona tutti i pezzi visibili per Preventivo o Etichette QR">Seleziona tutti</button>
+            <button type="button" id="btn-open-catalog-pdf" class="btn btn-xs btn-copper" title="Esporta catalogo commerciale PDF filtrato per marca, modello e stato">Listino PDF</button>
+            <div class="segmented">
+              <button type="button" id="btn-view-grid" class="seg-btn active" title="Vista Griglia">
+                <svg class="ico ico-sm" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+              </button>
+              <button type="button" id="btn-view-table" class="seg-btn" title="Vista Tabella">
+                <svg class="ico ico-sm" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <div id="active-filters-bar" class="active-filters-bar hidden"></div>
+        <div id="catalog-grid" class="parts-grid"></div>
+
+        <div id="catalog-table-wrap" class="table-wrap hidden">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Foto</th>
+                <th>Codice / Rev</th>
+                <th>Denominazione</th>
+                <th>Marca / Modello</th>
+                <th>Stato</th>
+                <th>Materiale &amp; Stampa</th>
+                <th class="staff-only">Stock</th>
+                <th class="staff-only">Costo Prod.</th>
+                <th>Prezzo</th>
+                <th>Azioni</th>
+              </tr>
+            </thead>
+            <tbody id="catalog-table-body"></tbody>
+          </table>
+        </div>
+
+        <div id="empty-state" class="empty-state hidden">
+          <svg class="ico" style="width:42px; height:42px; color:var(--copper); opacity:0.85;" viewBox="0 0 24 24"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>
+          <h3>Nessun articolo trovato</h3>
+          <p id="empty-state-msg">Crea la prima scheda pezzo: trascina un file <code>.3mf</code> per autocompilare peso, tempo di stampa, materiale e anteprima, oppure carica l'esempio Panatta.</p>
+          <div class="empty-actions">
+            <button type="button" id="btn-empty-reset-filters" class="btn btn-copper hidden">Rimuovi Filtri</button>
+            <button type="button" id="btn-empty-new" class="btn btn-primary staff-only">+ Nuovo Articolo</button>
+            <button type="button" id="btn-load-demo" class="btn staff-only">Carica Esempio Panatta</button>
+          </div>
+        </div>
+      </main>
+
+
+
+      <!-- =========================================================
+           VIEW 1A: REGISTRO ORDINI & CODA DI STAMPA (JOB QUEUE)
+      ========================================================== -->
+      <section id="view-queue" class="workspace view-section hidden staff-only">
+        <div class="view-header">
+          <div>
+            <h2>Registro Ordini &amp; Coda di Stampa</h2>
+            <p>Pianifica gli ordini di produzione con <strong>cliente, quantità, filamento e stampante</strong>. Gestisci l'avanzamento da <em>In coda &rarr; In stampa &rarr; Pronto</em> fino alla chiusura ordine o carico a magazzino.</p>
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button type="button" id="btn-clear-done-jobs" class="btn btn-sm">Archivia Completati</button>
+            <button type="button" id="btn-new-job" class="btn btn-primary btn-sm">+ Nuovo Ordine</button>
+          </div>
+        </div>
+
+        <section class="metrics-row" id="queue-kpi-row" aria-label="Indicatori coda di stampa">
+          <button type="button" class="metric-card kpi-clickable" data-q-kpi="In coda" title="Filtra ordini In coda">
+            <div class="metric-icon amber"><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg></div>
+            <div class="metric-body"><div class="metric-top">In Coda</div><div class="metric-val warn" id="q-stat-queued">0</div></div>
+          </button>
+          <button type="button" class="metric-card kpi-clickable" data-q-kpi="In stampa" title="Filtra ordini In stampa">
+            <div class="metric-icon cobalt"><svg class="ico" viewBox="0 0 24 24"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg></div>
+            <div class="metric-body"><div class="metric-top">In Stampa</div><div class="metric-val" id="q-stat-printing">0</div></div>
+          </button>
+          <button type="button" class="metric-card kpi-clickable" data-q-kpi="Pronto" title="Filtra ordini Pronti">
+            <div class="metric-icon emerald"><svg class="ico" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg></div>
+            <div class="metric-body"><div class="metric-top">Pronti</div><div class="metric-val ok" id="q-stat-ready">0</div></div>
+          </button>
+          <div class="metric-card">
+            <div class="metric-icon copper"><svg class="ico" viewBox="0 0 24 24"><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4"/></svg></div>
+            <div class="metric-body"><div class="metric-top">Carico Stimato</div><div class="metric-val" id="q-stat-time">0m</div></div>
+          </div>
+          <button type="button" class="metric-card kpi-clickable" data-q-kpi="Completato" title="Filtra ordini Completati">
+            <div class="metric-icon cobalt"><svg class="ico" viewBox="0 0 24 24"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg></div>
+            <div class="metric-body"><div class="metric-top">Completati</div><div class="metric-val" id="q-stat-done">0</div></div>
+          </button>
+        </section>
+
+        <section class="toolbar">
+          <div class="segmented" id="queue-status-filters">
+            <button type="button" class="seg-btn active" data-qstatus="active">Da completare</button>
+            <button type="button" class="seg-btn" data-qstatus="In coda">In coda</button>
+            <button type="button" class="seg-btn" data-qstatus="In stampa">In stampa</button>
+            <button type="button" class="seg-btn" data-qstatus="Pronto">Pronto</button>
+            <button type="button" class="seg-btn" data-qstatus="Completato">Completati</button>
+            <button type="button" class="seg-btn" data-qstatus="all">Tutti</button>
+          </div>
+
+          <div class="toolbar-controls">
+            <select id="queue-printer-filter" class="select-pill" aria-label="Filtra per stampante">
+              <option value="">Tutte le stampanti</option>
+            </select>
+            <span id="queue-results-count" class="results-meta-pill">0 ordini</span>
+          </div>
+        </section>
+
+        <div id="queue-active-filters-bar" class="active-filters-bar hidden"></div>
+        <div id="queue-list" class="queue-list"></div>
+
+        <div id="queue-empty" class="empty-state hidden">
+          <svg class="ico" style="width:42px; height:42px; color:var(--copper); opacity:0.85;" viewBox="0 0 24 24"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+          <h3>Nessuna stampa in coda</h3>
+          <p id="queue-empty-msg">Aggiungi un ordine cliente qui oppure premi <strong>+ Coda</strong> direttamente da qualsiasi scheda del Catalogo o dal Preventivatore.</p>
+          <div class="empty-actions">
+            <button type="button" id="btn-queue-empty-reset" class="btn btn-copper hidden">Rimuovi Filtri</button>
+            <button type="button" id="btn-queue-empty-new" class="btn btn-primary">+ Crea Primo Ordine</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- =========================================================
+           VIEW 1B: LIBRERIA FILAMENTI (Modello-Tipo-Colore, Stati, Link Acquisto)
+      ========================================================== -->
+      <section id="view-filaments" class="workspace view-section hidden staff-only">
+        <div class="view-header">
+          <div>
+            <h2>Libreria Filamenti</h2>
+            <p>Gestione materiali e bobine con codifica automatica <strong>Modello-Tipo-Colore</strong>, <strong>stato di disponibilità</strong>, ubicazione e <strong>link d'acquisto</strong> diretto.</p>
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button type="button" id="btn-print-filaments-qr" class="btn btn-sm btn-copper">Etichette QR</button>
+            <button type="button" id="btn-export-filaments-csv" class="btn btn-sm">Esporta CSV</button>
+            <button type="button" id="btn-new-filament" class="btn btn-primary btn-sm">+ Nuovo Filamento</button>
+          </div>
+        </div>
+
+        <section class="metrics-row" id="fil-kpi-row" aria-label="Indicatori disponibilità filamenti">
+          <button type="button" class="metric-card kpi-clickable kpi-active" data-fil-kpi="all" title="Mostra tutti i filamenti">
+            <div class="metric-icon cobalt"><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/></svg></div>
+            <div class="metric-body"><div class="metric-top">Totale Bobine</div><div class="metric-val" id="fil-stat-total">0</div></div>
+          </button>
+          <button type="button" class="metric-card kpi-clickable" data-fil-kpi="Disponibile" title="Filtra filamenti Disponibili">
+            <div class="metric-icon emerald"><svg class="ico" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg></div>
+            <div class="metric-body"><div class="metric-top">Disponibili</div><div class="metric-val ok" id="fil-stat-avail">0</div></div>
+          </button>
+          <button type="button" class="metric-card kpi-clickable" data-fil-kpi="In esaurimento" title="Filtra filamenti In esaurimento">
+            <div class="metric-icon amber"><svg class="ico" viewBox="0 0 24 24"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg></div>
+            <div class="metric-body"><div class="metric-top">In Esaurimento</div><div class="metric-val warn" id="fil-stat-low">0</div></div>
+          </button>
+          <button type="button" class="metric-card kpi-clickable" data-fil-kpi="Esaurito" title="Filtra filamenti Esauriti">
+            <div class="metric-icon rose"><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg></div>
+            <div class="metric-body"><div class="metric-top">Esauriti</div><div class="metric-val err" id="fil-stat-out">0</div></div>
+          </button>
+          <div class="metric-card">
+            <div class="metric-icon copper"><svg class="ico" viewBox="0 0 24 24"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg></div>
+            <div class="metric-body"><div class="metric-top">Costo Medio / kg</div><div class="metric-val" id="fil-stat-avgprice">—</div></div>
+          </div>
+        </section>
+
+        <!-- Pannello Affidabilità per Marca (Target A–F) -->
+        <section id="fil-reliability-panel" class="reliability-panel hidden" aria-label="Affidabilità per marca di filamento">
+          <div class="reliability-panel-head">
+            <div class="reliability-panel-title">
+              <span>Indice Affidabilità per Marca</span>
+              <span class="micro-tag">Target A – F</span>
+            </div>
+            <span id="fil-reliability-summary" style="font-size:11.5px; color:var(--text-muted);">Clicca una marca per filtrare le sue bobine · Valuta ogni bobina da A (Eccellente) a F (Sconsigliato)</span>
+          </div>
+          <div id="fil-reliability-brands" class="reliability-brand-grid"></div>
+        </section>
+
+        <section class="toolbar">
+          <div class="segmented" id="fil-availability-filters">
+            <button type="button" class="seg-btn active" data-favail="all">Tutti</button>
+            <button type="button" class="seg-btn" data-favail="Disponibile">Disponibile</button>
+            <button type="button" class="seg-btn" data-favail="In esaurimento">In esaurimento</button>
+            <button type="button" class="seg-btn" data-favail="Esaurito">Esaurito</button>
+            <button type="button" class="seg-btn" data-favail="In ordine">In ordine</button>
+          </div>
+
+          <div class="toolbar-controls">
+            <select id="fil-type-filter" class="select-pill" aria-label="Filtra per tipo materiale">
+              <option value="">Tutti i tipi</option>
+            </select>
+            <select id="fil-model-filter" class="select-pill" aria-label="Filtra per modello / marca">
+              <option value="">Tutti i modelli</option>
+            </select>
+            <select id="fil-color-filter" class="select-pill" aria-label="Filtra per colore">
+              <option value="">Tutti i colori</option>
+            </select>
+            <select id="fil-grade-filter" class="select-pill" aria-label="Filtra per affidabilità A-F">
+              <option value="">Affidabilità: Tutti</option>
+              <option value="A">Target A — Eccellente</option>
+              <option value="B">Target B — Ottimo</option>
+              <option value="C">Target C — Discreto</option>
+              <option value="D">Target D — Mediocre</option>
+              <option value="E">Target E — Scarso</option>
+              <option value="F">Target F — Sconsigliato</option>
+              <option value="UNRATED">Non valutato</option>
+            </select>
+            <select id="fil-location-filter" class="select-pill" aria-label="Filtra per ubicazione">
+              <option value="">Tutte le ubicazioni</option>
+            </select>
+            <select id="fil-sort-select" class="select-pill" aria-label="Ordina filamenti">
+              <option value="code-asc">Codice (A-Z)</option>
+              <option value="avail-asc">Disponibilità</option>
+              <option value="grade-desc">Affidabilità (A → F)</option>
+              <option value="model-asc">Modello (A-Z)</option>
+              <option value="type-asc">Tipo Materiale</option>
+              <option value="color-asc">Colore (A-Z)</option>
+              <option value="location-asc">Ubicazione (A-Z)</option>
+              <option value="updated-desc">Più recenti</option>
+            </select>
+            <span id="fil-results-count" class="results-meta-pill">0 filamenti</span>
+            <div class="segmented">
+              <button type="button" id="btn-fil-view-grid" class="seg-btn active" title="Vista Schede">Schede</button>
+              <button type="button" id="btn-fil-view-table" class="seg-btn" title="Vista Tabella">Tabella</button>
+            </div>
+          </div>
+        </section>
+
+        <div id="fil-active-filters-bar" class="active-filters-bar hidden"></div>
+        <div id="filaments-grid" class="filaments-grid"></div>
+
+        <div id="filaments-table-wrap" class="table-wrap hidden">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Codice</th>
+                <th>Stato</th>
+                <th>Target</th>
+                <th>Modello &amp; Tipo</th>
+                <th>Colore</th>
+                <th>Residuo Bobina</th>
+                <th>Ubicazione</th>
+                <th>Costo €/kg</th>
+                <th>Acquisto</th>
+                <th>Azioni</th>
+              </tr>
+            </thead>
+            <tbody id="filaments-table-body"></tbody>
+          </table>
+        </div>
+
+        <div id="filaments-empty" class="empty-state hidden">
+          <svg class="ico" style="width:42px; height:42px; color:var(--copper); opacity:0.85;" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/></svg>
+          <h3>Nessun filamento in libreria</h3>
+          <p id="filaments-empty-msg">Registra le tue bobine con colore, modello, codice e ubicazione per trovarle subito in officina e collegarle alle schede pezzo.</p>
+          <div class="empty-actions">
+            <button type="button" id="btn-fil-empty-reset" class="btn btn-copper hidden">Rimuovi Filtri</button>
+            <button type="button" id="btn-fil-empty-new" class="btn btn-primary">+ Aggiungi Primo Filamento</button>
+            <button type="button" id="btn-fil-load-demo" class="btn">Carica Filamenti Esempio</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- =========================================================
+           VIEW 2: ARCHIVIO DB — ELEMENTI UNIFICATI (1 PEZZO = 1 BUNDLE)
+      ========================================================== -->
+      <section id="view-assets" class="workspace view-section hidden staff-only">
+        <div class="view-header">
+          <div>
+            <h2>Archivio Media &amp; Database</h2>
+            <p>Ogni articolo corrisponde alla propria cartella progetto su Drive (<code>/Progetti/[Marca]/[Modello]/[Codice_Nome]/</code>) con Foto, File 3D/CAD e Documenti riuniti.</p>
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button type="button" id="btn-clean-orphans" class="btn btn-sm">Rimuovi Orfani (<span id="orphan-count-btn">0</span>)</button>
+            <button type="button" id="btn-export-csv" class="btn btn-primary btn-sm">Esporta Database (.csv)</button>
+          </div>
+        </div>
+
+        <section class="metrics-row">
+          <div class="metric-card">
+            <div class="metric-icon cobalt"><svg class="ico" viewBox="0 0 24 24"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg></div>
+            <div class="metric-body"><div class="metric-top">Elementi in DB</div><div class="metric-val" id="asset-stat-total">0</div></div>
+          </div>
+          <div class="metric-card">
+            <div class="metric-icon cobalt"><svg class="ico" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg></div>
+            <div class="metric-body"><div class="metric-top">Drive / Foto</div><div class="metric-val" id="asset-stat-photos">0</div></div>
+          </div>
+          <div class="metric-card">
+            <div class="metric-icon copper"><svg class="ico" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg></div>
+            <div class="metric-body"><div class="metric-top">Drive / File</div><div class="metric-val" id="asset-stat-files">0</div></div>
+          </div>
+          <div class="metric-card">
+            <div class="metric-icon emerald"><svg class="ico" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14c0 1.66 4.03 3 9 3s9-1.34 9-3V5"/></svg></div>
+            <div class="metric-body"><div class="metric-top">Drive / Doc Extra</div><div class="metric-val" id="asset-stat-assets">0</div></div>
+          </div>
+          <div class="metric-card">
+            <div class="metric-icon amber"><svg class="ico" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg></div>
+            <div class="metric-body"><div class="metric-top">Spazio Totale</div><div class="metric-val ok" id="asset-stat-size">0 B</div></div>
+          </div>
+        </section>
+
+        <div class="storage-bar-card">
+          <div class="storage-bar-head">
+            <strong>Ripartizione spazio per categoria file nei progetti</strong>
+            <div class="storage-legend">
+              <span><span class="legend-dot" style="background:#3b82f6;"></span>Foto/: <strong id="leg-photo-size">0 B</strong></span>
+              <span><span class="legend-dot" style="background:#e88d5a;"></span>File/: <strong id="leg-file-size">0 B</strong></span>
+              <span><span class="legend-dot" style="background:#34d399;"></span>Asset/ (Doc Extra): <strong id="leg-asset-size">0 B</strong></span>
+              <span>File Sync Drive: <strong id="leg-synced-ratio">0 / 0</strong></span>
+            </div>
+          </div>
+          <div class="storage-track">
+            <div class="st-seg photo" id="bar-seg-photo" style="width:0%"></div>
+            <div class="st-seg file" id="bar-seg-file" style="width:0%"></div>
+            <div class="st-seg asset" id="bar-seg-asset" style="width:0%"></div>
+          </div>
+        </div>
+
+        <section class="toolbar">
+          <div class="segmented" id="asset-mode-tabs">
+            <button type="button" class="seg-btn active" data-amode="bundles">Elementi Unificati (1 per Pezzo)</button>
+            <button type="button" class="seg-btn" data-amode="dbtable">Tabella Completa Schede DB</button>
+          </div>
+
+          <div class="toolbar-controls" id="asset-files-controls">
+            <select id="asset-type-filter" class="select-pill">
+              <option value="all">Tutti gli elementi</option>
+              <option value="has-media">Solo con media allegati</option>
+              <option value="photo">Con Foto (/Foto/)</option>
+              <option value="attachment">Con File 3D/CAD (/File/)</option>
+              <option value="asset">Con Doc Extra (/Asset/)</option>
+              <option value="no-media">Senza media allegati</option>
+            </select>
+            <select id="asset-brand-filter" class="select-pill">
+              <option value="">Tutte le marche</option>
+            </select>
+            <select id="asset-sync-filter" class="select-pill">
+              <option value="all">Tutti gli stati Drive</option>
+              <option value="synced">Completamente su Drive</option>
+              <option value="local">Con file locali da inviare</option>
+            </select>
+            <div class="segmented">
+              <button type="button" id="btn-assets-gallery" class="seg-btn active">Schede</button>
+              <button type="button" id="btn-assets-list" class="seg-btn">Lista</button>
+            </div>
+          </div>
+        </section>
+
+        <div id="assets-files-wrap">
+          <div id="assets-gallery" class="bundles-grid"></div>
+          <div id="assets-list-wrap" class="table-wrap hidden">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Anteprima</th>
+                  <th>Codice</th>
+                  <th>Elemento / Pezzo</th>
+                  <th>Marca / Modello</th>
+                  <th>Contenuto Unificato</th>
+                  <th>Peso Totale</th>
+                  <th>Stato Drive</th>
+                  <th>Azioni</th>
+                </tr>
+              </thead>
+              <tbody id="assets-list-body"></tbody>
+            </table>
+          </div>
+          <div id="assets-empty" class="empty-state hidden">
+            <h3>Nessun elemento trovato</h3>
+            <p>Aggiungi una scheda pezzo nel Catalogo: tutti i suoi file e foto appariranno qui raggruppati in un unico elemento.</p>
+          </div>
+        </div>
+
+        <div id="assets-dbtable-wrap" class="table-wrap hidden">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Codice / Rev</th>
+                <th>Nome</th>
+                <th>Marca / Modello</th>
+                <th>Materiale / Stampa</th>
+                <th>Giacenza</th>
+                <th>Stato</th>
+                <th>Costo Prod. (€)</th>
+                <th>Prezzo (€)</th>
+                <th>Margine</th>
+                <th>Foto / File / Doc</th>
+                <th>Azioni</th>
+              </tr>
+            </thead>
+            <tbody id="assets-dbtable-body"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- =========================================================
+           VIEW 3: IMPOSTAZIONI & SYNC GOOGLE DRIVE
+      ========================================================== -->
+      <section id="view-settings" class="workspace view-section hidden staff-only">
+        <div class="view-header">
+          <div>
+            <h2>Impostazioni, Parametri Officina &amp; Sync Drive</h2>
+            <p>Auto-Sync con eliminazione automatica dei file su Drive, tariffe di produzione predefinite, distribuzione Zero-Setup e sicurezza PIN.</p>
+          </div>
+        </div>
+
+        <div class="settings-grid">
+          <div class="studio-panel" style="grid-column: 1 / -1;">
+            <div class="panel-heading">
+              <span class="panel-step"><span class="step-num">SYNC</span>Auto-Sync Google Drive via Link Cartella</span>
+              <span id="team-config-active-badge" class="micro-tag sync-ok hidden">Preconfigurato da team_config.js</span>
+            </div>
+
+            <div class="autosync-strip">
+              <div class="autosync-strip-left">
+                <span>Auto-Sync in background:</span>
+                <select id="s-autosync-enabled" class="select-pill">
+                  <option value="true">Attivo — salva &amp; elimina su Drive automaticamente</option>
+                  <option value="false">Solo manuale (su clic)</option>
+                </select>
+              </div>
+              <div class="autosync-strip-left">
+                <span>Controllo novità colleghi:</span>
+                <select id="s-poll-interval" class="select-pill">
+                  <option value="30">Ogni 30 secondi</option>
+                  <option value="60">Ogni 60 secondi (Consigliato)</option>
+                  <option value="300">Ogni 5 minuti</option>
+                  <option value="0">Solo all'apertura e al rientro</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="form-group" style="margin-bottom:12px;">
+              <label for="s-drive-folder-url">Link della Cartella Google Drive Condivisa *</label>
+              <div class="input-row">
+                <input id="s-drive-folder-url" class="form-control" type="url" placeholder="Incolla qui: https://drive.google.com/drive/folders/1AbCdEfGhIjKlMnOp...">
+                <button type="button" id="btn-open-drive-folder" class="btn btn-sm" title="Apri cartella su Google Drive">Apri su Drive &#8599;</button>
+              </div>
+              <div id="folder-url-validation" class="link-status-badge"></div>
+            </div>
+
+            <div class="drive-tree-preview">
+              <div class="tree-box">
+                <div class="tree-box-title">/Progetti/[Marca]/[Modello]/[Progetto]/</div>
+                <span>Es. <code>/Progetti/Panatta/Monolith/PAN-MON-001_Boccola/</code> — foto, .3mf, .stl, .f3d e doc insieme</span>
+              </div>
+              <div class="tree-box">
+                <div class="tree-box-title">/Progetti/[Marca]/Universale/[Progetto]/</div>
+                <span>Ricambi senza modello specifico (<code>[UNI]</code>) raggruppati per progetto</span>
+              </div>
+              <div class="tree-box">
+                <div class="tree-box-title">/Asset/ (Centrale)</div>
+                <span>Database sincronizzato <code>partvault_catalog.json</code> e <code>catalogo_partvault.csv</code></span>
+              </div>
+            </div>
+
+            <div class="toolbar" style="margin-bottom:10px;">
+              <div class="segmented" id="sync-engine-tabs">
+                <button type="button" class="seg-btn active" data-engine="bridge">Bridge Apps Script (Zero Google Cloud)</button>
+                <button type="button" class="seg-btn" data-engine="oauth">Google Drive API (Accedi con Google)</button>
+              </div>
+              <div class="form-group" style="flex-direction:row; align-items:center; gap:8px;">
+                <label for="s-drive-sync-media" style="margin:0;">Includi Foto/File/Doc:</label>
+                <select id="s-drive-sync-media" class="select-pill">
+                  <option value="all">Tutti (Foto + 3D/CAD + Doc)</option>
+                  <option value="photos">Solo Foto (esclusi file 3D)</option>
+                  <option value="cover">Solo Copertine (ideale mobile)</option>
+                  <option value="none">Solo DB &amp; CSV</option>
+                </select>
+              </div>
+            </div>
+
+            <div id="sync-panel-bridge">
+              <div class="info-banner success">
+                <strong>Zero Google Cloud Console e Zero Drive Desktop:</strong> 1) Clicca <em>Copia Script v4.3.5 (.gs)</em> &rarr; 2) Incollalo su <strong>script.google.com</strong> (imposta <code>SECRET_KEY</code>) &rarr; 3) <em>Deployment &rarr; App Web</em> &rarr; 4) Incolla URL e chiave qui sotto.
+              </div>
+              <div class="form-grid">
+                <div class="form-group">
+                  <label for="s-bridge-url">URL Web App Google Apps Script</label>
+                  <input id="s-bridge-url" class="form-control" type="url" placeholder="https://script.google.com/macros/s/.../exec">
+                </div>
+                <div class="form-group">
+                  <label for="s-bridge-secret">Chiave Segreta (la stessa impostata nello script)</label>
+                  <input id="s-bridge-secret" class="form-control" type="password" placeholder="Es. ChiaveTeamStudio2026">
+                </div>
+              </div>
+              <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:11px;">
+                <button type="button" id="btn-copy-apps-script" class="btn btn-sm">Copia Script v4.3.5 (.gs)</button>
+                <button type="button" id="btn-save-sync-config" class="btn btn-sm">Salva Configurazione</button>
+                <button type="button" id="btn-test-bridge" class="btn btn-sm">Testa Connessione</button>
+                <button type="button" id="btn-run-bridge-sync" class="btn btn-sm btn-primary">Sincronizza Ora</button>
+              </div>
+            </div>
+
+            <div id="sync-panel-oauth" class="hidden">
+              <div class="info-banner">
+                <strong>Accesso tramite Permessi Cartella Google:</strong> ogni collaboratore clicca <em>Accedi con Google</em>.
+                <div style="margin-top:5px;">Redirect URI: <span id="drive-redirect-uri" class="code-inline"></span> <button type="button" id="btn-copy-redirect" class="btn btn-xs">Copia</button></div>
+              </div>
+              <div class="form-group">
+                <label for="s-drive-client-id">Google OAuth Client ID</label>
+                <input id="s-drive-client-id" class="form-control" type="text" placeholder="1234567890-xxxxx.apps.googleusercontent.com">
+              </div>
+              <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:11px;">
+                <button type="button" id="btn-save-oauth" class="btn btn-sm">Salva Configurazione</button>
+                <button type="button" id="btn-oauth-connect" class="btn btn-sm btn-primary">Accedi con Google</button>
+                <button type="button" id="btn-run-oauth-sync" class="btn btn-sm">Sincronizza Ora</button>
+                <button type="button" id="btn-oauth-disconnect" class="btn btn-sm btn-danger hidden">Disconnetti</button>
+              </div>
+
+              <!-- Google Sheets Live Gestionale (5 Schede + Dashboard KPI) -->
+              <div class="sheets-live-box">
+                <div class="sheets-live-head">
+                  <div class="sheets-live-title">
+                    <span class="sheets-badge">SHEETS API</span>
+                    <span>Google Sheets Gestionale Live (<code>PartVault_Gestionale</code>)</span>
+                  </div>
+                  <span id="sheets-status-pill" class="micro-tag">Non ancora sincronizzato</span>
+                </div>
+                <p class="sheets-live-desc">
+                  Crea e mantiene aggiornato un Foglio Google nella tua cartella Drive con 5 schede: <strong>Dashboard KPI</strong> (formule native), <strong>Catalogo &amp; Margini</strong>, <strong>Filamenti &amp; Bobine</strong>, <strong>Ordini &amp; Coda</strong> e <strong>Stampanti</strong>.
+                </p>
+                <div class="sheets-live-row">
+                  <div class="autosync-strip-left">
+                    <span>Aggiornamento automatico Sheets:</span>
+                    <select id="s-sheets-autosync" class="select-pill">
+                      <option value="true">Attivo ad ogni Sync Drive</option>
+                      <option value="false">Solo manuale (su clic)</option>
+                    </select>
+                  </div>
+                  <div style="display:flex; gap:7px; flex-wrap:wrap;">
+                    <button type="button" id="btn-sheets-sync-now" class="btn btn-xs btn-primary">Aggiorna Foglio Google Ora</button>
+                    <button type="button" id="btn-sheets-open" class="btn btn-xs btn-copper hidden">Apri Foglio Google &#8599;</button>
+                    <button type="button" id="btn-sheets-pull" class="btn btn-xs hidden" title="Legge eventuali modifiche a Prezzo e Giacenza fatte su Google Sheets da smartphone">Importa Prezzi &amp; Stock</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div id="sync-progress-wrap" class="sync-progress-wrap hidden">
+              <div class="sync-progress-track"><div id="sync-progress-fill" class="sync-progress-fill"></div></div>
+            </div>
+            <div id="drive-progress" style="margin-top:8px; font-size:11.5px; color:var(--text-muted);"></div>
+
+            <div class="team-setup-box">
+              <div class="team-subcard">
+                <div class="team-subcard-title">Distribuisci al Team (Zero-Setup)</div>
+                <p>Genera un <strong>Codice Invito</strong> da inviare su WhatsApp/Email oppure esporta <code>team_config.js</code> da inserire nella cartella dell'estensione.</p>
+                <div style="display:flex; gap:7px; flex-wrap:wrap;">
+                  <button type="button" id="btn-copy-invite" class="btn btn-xs btn-primary">Copia Codice Invito Team</button>
+                  <button type="button" id="btn-export-team-config" class="btn btn-xs">Esporta team_config.js</button>
+                </div>
+              </div>
+              <div class="team-subcard">
+                <div class="team-subcard-title">Hai ricevuto un Codice Invito Team?</div>
+                <p>Incolla il codice <code>PVTEAM-1-...</code> qui sotto per collegare e sincronizzare questo PC in 1 secondo.</p>
+                <div class="input-row">
+                  <input id="s-invite-code-input" class="form-control" type="text" placeholder="PVTEAM-1-...">
+                  <button type="button" id="btn-apply-invite" class="btn btn-xs btn-primary">Applica &amp; Sync</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- GENERAL & PRODUCTION RATES -->
+          <div class="studio-panel">
+            <div class="panel-heading"><span class="panel-step"><span class="step-num">LAB</span>Generale &amp; Tariffe Produzione</span></div>
+            <div class="form-grid">
+              <div class="form-group">
+                <label for="s-company">Nome Azienda / Studio (PDF &amp; QR)</label>
+                <input id="s-company" class="form-control" type="text" placeholder="Es. Officina 3D Studio">
+              </div>
+              <div class="form-group">
+                <label for="s-operator">Nome Operatore (log &amp; revisioni)</label>
+                <input id="s-operator" class="form-control" type="text" placeholder="Es. Marco / Laboratorio">
+              </div>
+              <div class="form-group full">
+                <label for="s-id-format">Formato Codifica Articoli ([MARCA]-[MODELLO]-...)</label>
+                <select id="s-id-format" class="form-control">
+                  <option value="dec-seq">Progressivo Leggibile (es. PAN-MON-001, PAN-UNI-002)</option>
+                  <option value="alnum-rand">Alfanumerico Anti-collisione (es. PAN-MON-A4F2)</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="s-default-rate">Tariffa filamento base (€/kg)</label>
+                <input id="s-default-rate" class="form-control" type="number" step="0.5" min="0" value="22">
+              </div>
+              <div class="form-group">
+                <label for="s-printer-wear">Usura stampante fissa (€/stampa)</label>
+                <input id="s-printer-wear" class="form-control" type="number" step="0.05" min="0" value="1.20">
+              </div>
+              <div class="form-group">
+                <label for="s-printer-watts">Potenza media stampante (Watt)</label>
+                <input id="s-printer-watts" class="form-control" type="number" step="10" min="0" value="150">
+              </div>
+              <div class="form-group">
+                <label for="s-energy-rate">Tariffa corrente elettrica (€/kWh)</label>
+                <input id="s-energy-rate" class="form-control" type="number" step="0.01" min="0" value="0.30">
+              </div>
+              <div class="form-group">
+                <label for="s-theme">Tema Interfaccia</label>
+                <select id="s-theme" class="form-control">
+                  <option value="dark">Scuro — Piano di Stampa (Gunmetal &amp; Teal)</option>
+                  <option value="light">Chiaro — Officina di Giorno (Alluminio)</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="s-qr-label-format">Formato Etichette QR Predefinito</label>
+                <select id="s-qr-label-format" class="form-control">
+                  <option value="50x30">Termica 50 × 30 mm (Phomemo / Zebra)</option>
+                  <option value="62x29">Termica 62 × 29 mm (Brother QL)</option>
+                  <option value="57x32">Termica 57 × 32 mm (Dymo)</option>
+                  <option value="a4">Foglio A4 (Griglia 2 colonne)</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="s-compress-photos">Ottimizza Foto (max 1600px)</label>
+                <select id="s-compress-photos" class="form-control">
+                  <option value="true">Attivo (Consigliato)</option>
+                  <option value="false">Disattivo (Originale)</option>
+                </select>
+              </div>
+              <div class="form-group full">
+                <label for="s-hide-wip-client">Vista Cliente: nascondi articoli "In revisione"</label>
+                <select id="s-hide-wip-client" class="form-control">
+                  <option value="true">Sì (Consigliato)</option>
+                  <option value="false">No</option>
+                </select>
+              </div>
+            </div>
+            <div style="margin-top:12px;">
+              <button type="button" id="btn-save-general" class="btn btn-primary btn-sm">Salva Preferenze</button>
+            </div>
+          </div>
+
+          <!-- SECURITY & BACKUP -->
+          <div class="studio-panel">
+            <div class="panel-heading"><span class="panel-step"><span class="step-num">SEC</span>Sicurezza PIN &amp; Backup Locale</span></div>
+            <div class="form-grid">
+              <div class="form-group">
+                <label for="s-lock-startup">Richiedi PIN all'apertura</label>
+                <select id="s-lock-startup" class="form-control">
+                  <option value="true">Attivo (Consigliato)</option>
+                  <option value="false">Disattivo (solo uscita Modalità Cliente)</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="s-autolock">Blocco automatico inattività</label>
+                <select id="s-autolock" class="form-control">
+                  <option value="0">Mai</option>
+                  <option value="5">Dopo 5 minuti</option>
+                  <option value="15">Dopo 15 minuti</option>
+                  <option value="30">Dopo 30 minuti</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="s-new-pin">Nuovo PIN (min. 4 caratteri)</label>
+                <input id="s-new-pin" class="form-control" type="password" placeholder="Vuoto = invariato">
+              </div>
+              <div class="form-group">
+                <label for="s-new-pin-confirm">Conferma Nuovo PIN</label>
+                <input id="s-new-pin-confirm" class="form-control" type="password" placeholder="Ripeti PIN">
+              </div>
+            </div>
+            <div style="margin-top:11px;">
+              <button type="button" id="btn-save-security" class="btn btn-primary btn-sm">Aggiorna Sicurezza</button>
+            </div>
+            <hr style="border:none; border-top:1px solid var(--border); margin:14px 0;">
+            <div style="display:flex; gap:7px; flex-wrap:wrap;">
+              <button type="button" id="btn-export-json" class="btn btn-sm">Esporta Backup (.json)</button>
+              <button type="button" id="btn-import-merge" class="btn btn-sm">Importa e Unisci</button>
+              <button type="button" id="btn-import-replace" class="btn btn-sm btn-danger">Sostituisci Tutto</button>
+              <input id="import-file-input" type="file" accept=".json,application/json" class="hidden">
+            </div>
+            <div style="display:flex; gap:7px; flex-wrap:wrap; margin-top:8px;">
+              <button type="button" id="btn-reset-panatta-only" class="btn btn-xs">Reset Marche (Solo Panatta [PAN])</button>
+              <button type="button" id="btn-wipe-all" class="btn btn-xs btn-danger">Svuota Archivio Locale</button>
+            </div>
+          </div>
+
+          <!-- MULTI-PRINTER PROFILES -->
+          <div class="studio-panel" style="grid-column: 1 / -1;">
+            <div class="panel-heading">
+              <span class="panel-step"><span class="step-num">PRN</span>Profili Stampante Multipli &amp; Promemoria Manutenzione</span>
+              <span class="panel-heading-sub">Potenza (W), usura (€/stampa) e promemoria manutenzione ugello/cinghie ogni tot ore di stampa</span>
+            </div>
+
+            <div id="printers-settings-list" class="printers-list"></div>
+
+            <div class="form-grid-costs-5" style="align-items:end;">
+              <div class="form-group">
+                <label for="s-prn-name">Nome Stampante *</label>
+                <input id="s-prn-name" class="form-control" type="text" placeholder="Es. Bambu Lab X1C / Prusa MK4">
+              </div>
+              <div class="form-group">
+                <label for="s-prn-watts">Potenza (W) *</label>
+                <input id="s-prn-watts" class="form-control" type="number" step="5" min="0" placeholder="150">
+              </div>
+              <div class="form-group">
+                <label for="s-prn-wear">Usura (€/stampa) *</label>
+                <input id="s-prn-wear" class="form-control" type="number" step="0.05" min="0" placeholder="1.20">
+              </div>
+              <div class="form-group">
+                <label for="s-prn-maint-hours">Promemoria ogni (h) <span class="opt">0 = off</span></label>
+                <input id="s-prn-maint-hours" class="form-control" type="number" step="10" min="0" value="300" placeholder="300">
+              </div>
+              <div class="form-group">
+                <button type="button" id="btn-add-printer" class="btn btn-primary btn-sm" style="width:100%;">+ Aggiungi Stampante</button>
+              </div>
+            </div>
+          </div>
+
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <!-- FLOATING MULTI-SELECT DOCK (QUOTE BUILDER + QR LABELS) -->
+  <div id="quote-dock" class="quote-dock hidden">
+    <span class="quote-dock-count" id="quote-dock-label">0 selezionati</span>
+    <button type="button" id="btn-open-quote-builder" class="btn btn-sm btn-primary">Preventivo (Qty &amp; Sconto)</button>
+    <button type="button" id="btn-print-qr-batch" class="btn btn-sm btn-copper staff-only">Stampa Etichette QR</button>
+    <button type="button" id="btn-quote-clear" class="btn btn-xs btn-ghost" style="color:#cbd2dc;">Deseleziona</button>
+  </div>
+
+  <!-- =========================================================
+       SLIDE-OVER EDITOR DRAWER (v3.0 FULL ENGINEERING SUITE)
+  ========================================================== -->
+  <div id="editor-modal" class="drawer-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="drawer-sheet" id="editor-drawer-sheet">
+      <div id="editor-global-drop" class="editor-global-drop-overlay hidden">
+        <svg class="ico" style="width:38px; height:38px; color:#e88d5a;" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+        <strong>Rilascia qui per allegare automaticamente</strong>
+        <span>Immagini, file .3mf/.stl/.f3d/.step e PDF vengono smistati nei tab corretti e salvati nella cartella Progetto su Drive</span>
+      </div>
+      <div class="drawer-header">
+        <div class="drawer-title-group">
+          <h3 id="editor-title">Nuova Scheda</h3>
+          <span id="editor-header-code" class="id-chip">PAN-UNI-001</span>
+          <span id="editor-header-rev" class="rev-pill">Rev. A</span>
+          <span id="editor-dirty-badge" class="micro-tag sync-local hidden">Non salvato</span>
+        </div>
+        <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+          <span id="editor-header-econ" class="editor-live-econ-pill hidden"></span>
+          <button type="button" id="btn-editor-print-qr" class="btn btn-xs btn-copper hidden" title="Stampa etichetta magazzino con QR Code">Etichetta QR</button>
+          <span style="font-size:10.5px; color:var(--text-muted); font-family:var(--mono);">Ctrl+S · Ctrl+V</span>
+          <button type="button" id="btn-editor-close-top" class="btn btn-sm">Chiudi</button>
+        </div>
+      </div>
+
+      <form id="part-form" class="drawer-body" autocomplete="off">
+        <div class="editor-split">
+          <!-- LEFT COLUMN -->
+          <div>
+            <!-- 01. Identità, Codice & Revisione -->
+            <div class="studio-panel">
+              <div class="panel-heading">
+                <span class="panel-step"><span class="step-num">01</span>Identità, Codice &amp; Revisione</span>
+                <span class="panel-heading-sub" id="code-breakdown-hint">Panatta [PAN] · Universale [UNI]</span>
+              </div>
+
+              <div class="form-grid-id">
+                <div class="form-group">
+                  <label for="f-id">ID Univoco</label>
+                  <div class="input-row">
+                    <input id="f-id" class="form-control" type="text" readonly>
+                    <button type="button" id="btn-regen-id" class="btn btn-xs hidden" title="Aggiorna codice per Marca/Modello">&#8635;</button>
+                    <button type="button" id="btn-copy-id" class="btn btn-xs" title="Copia codice">Copia</button>
+                  </div>
+                </div>
+                <div class="form-group">
+                  <label for="f-name">Denominazione Articolo *</label>
+                  <input id="f-name" class="form-control" type="text" placeholder="Es. Boccola finecorsa / Puleggia cavo Ø 90" required>
+                </div>
+              </div>
+
+              <div class="form-grid" style="margin-top:8px;">
+                <div class="form-group">
+                  <label for="f-brand">Marca * <span class="opt">(aggiungi o elimina × dal menu)</span></label>
+                  <div class="combobox">
+                    <div class="combobox-input-wrap">
+                      <input id="f-brand" class="form-control" type="text" placeholder="Seleziona Panatta o digita nuova..." required>
+                      <button type="button" id="f-brand-toggle" class="combobox-toggle" aria-label="Menu marche">
+                        <svg class="ico ico-sm" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>
+                      </button>
+                    </div>
+                    <div id="f-brand-menu" class="combobox-menu hidden"></div>
+                  </div>
+                </div>
+
+                <div class="form-group">
+                  <label for="f-model">Modello <span class="opt">(opzionale — [UNI] se vuoto)</span></label>
+                  <div class="combobox">
+                    <div class="combobox-input-wrap">
+                      <input id="f-model" class="form-control" type="text" placeholder="Seleziona o digita nuovo modello...">
+                      <button type="button" id="f-model-toggle" class="combobox-toggle" aria-label="Menu modelli">
+                        <svg class="ico ico-sm" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>
+                      </button>
+                    </div>
+                    <div id="f-model-menu" class="combobox-menu hidden"></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- 02. Specifiche di Stampa & Link CAD -->
+            <div class="studio-panel">
+              <div class="panel-heading">
+                <span class="panel-step"><span class="step-num">02</span>Specifiche di Stampa &amp; Link CAD</span>
+                <span class="panel-heading-sub">Trascina un file <code>.3mf</code> per estrazione automatica parametri</span>
+              </div>
+              <div class="form-grid-4">
+                <div class="form-group">
+                  <label for="f-material">Materiale consigliato</label>
+                  <div class="combobox">
+                    <div class="combobox-input-wrap">
+                      <input id="f-material" class="form-control" type="text" placeholder="Es. PETG, ASA, TPU...">
+                      <button type="button" id="f-material-toggle" class="combobox-toggle" aria-label="Menu materiali">
+                        <svg class="ico ico-sm" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>
+                      </button>
+                    </div>
+                    <div id="f-material-menu" class="combobox-menu hidden"></div>
+                  </div>
+                </div>
+
+                <div class="form-group">
+                  <label>Tempo di stampa</label>
+                  <div class="time-pair">
+                    <div class="unit-wrap">
+                      <input id="f-print-h" class="form-control" type="number" min="0" max="999" step="1" placeholder="0">
+                      <span class="unit-lbl">h</span>
+                    </div>
+                    <div class="unit-wrap">
+                      <input id="f-print-m" class="form-control" type="number" min="0" max="9999" step="1" placeholder="0">
+                      <span class="unit-lbl">m</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="form-group">
+                  <label for="f-weight">Peso (g)</label>
+                  <input id="f-weight" class="form-control" type="number" step="0.1" min="0" placeholder="Es. 85">
+                </div>
+
+                <div class="form-group">
+                  <label for="f-dimensions">Misure <span class="opt">(opz.)</span></label>
+                  <input id="f-dimensions" class="form-control" type="text" placeholder="Ø 90×24 mm">
+                </div>
+              </div>
+
+              <div class="form-group" style="margin-top:8px;">
+                <label for="f-filament-id">
+                  <span>Filamento da Libreria <span class="opt">(colore · modello · codice · ubicazione)</span></span>
+                  <span id="editor-filament-badge" class="filament-chip hidden"></span>
+                </label>
+                <div id="editor-fil-color-bar" class="fil-color-filter-bar hidden" aria-label="Filtra filamenti per colore"></div>
+                <div class="input-row">
+                  <select id="f-filament-id" class="form-control">
+                    <option value="">— Nessun filamento specifico collegato —</option>
+                  </select>
+                  <button type="button" id="btn-quick-add-filament" class="btn btn-xs btn-copper" title="Registra un nuovo filamento in libreria">+ Nuovo</button>
+                </div>
+                <div id="editor-filament-alert" class="fil-avail-alert hidden"></div>
+              </div>
+
+              <div class="form-grid" style="margin-top:8px;">
+                <div class="form-group">
+                  <label for="f-autodesk">Link Autodesk</label>
+                  <div class="input-row">
+                    <input id="f-autodesk" class="form-control" type="text" inputmode="url" placeholder="https://a360.co/...">
+                    <button type="button" id="btn-pick-tab-autodesk" class="btn btn-xs" title="Cattura da scheda Chrome">Tab</button>
+                    <button type="button" id="btn-open-autodesk" class="btn btn-xs" title="Apri link">Apri</button>
+                  </div>
+                </div>
+                <div class="form-group">
+                  <label for="f-link3mf">Link 3mf</label>
+                  <div class="input-row">
+                    <input id="f-link3mf" class="form-control" type="text" inputmode="url" placeholder="https://drive.google.com/...">
+                    <button type="button" id="btn-pick-tab-3mf" class="btn btn-xs" title="Cattura da scheda Chrome">Tab</button>
+                    <button type="button" id="btn-open-3mf" class="btn btn-xs" title="Apri link">Apri</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- 03. Costo Produzione Reale: Materiale + Corrente + Usura (1,20€) + Ferramenta + Manodopera -->
+            <div class="studio-panel">
+              <div class="panel-heading">
+                <span class="panel-step"><span class="step-num">03</span>Costo Produzione Reale &amp; Prezzo</span>
+                <button type="button" id="btn-toggle-calc" class="btn btn-xs btn-ghost" style="text-transform:none;">Tariffe €/kg · W · €/kWh &#9662;</button>
+              </div>
+
+              <div class="printer-picker-row">
+                <div class="form-group">
+                  <label for="f-printer-id">Profilo Stampante <span class="opt">(aggiorna automaticamente Watt, Corrente e Usura)</span></label>
+                  <select id="f-printer-id" class="form-control">
+                    <option value="">— Profilo base Impostazioni —</option>
+                  </select>
+                </div>
+                <button type="button" id="btn-open-printer-settings" class="btn btn-xs" style="align-self:end; height:32px;" title="Gestisci profili stampante nelle Impostazioni">Gestisci</button>
+              </div>
+
+              <div class="form-grid-costs-5">
+                <div class="form-group">
+                  <label for="f-cost">Materiale (€)</label>
+                  <input id="f-cost" class="form-control cost-input-mat" type="number" step="0.01" min="0" placeholder="0.00">
+                </div>
+                <div class="form-group">
+                  <label for="f-power-cost">Corrente (€)</label>
+                  <input id="f-power-cost" class="form-control cost-input-pow" type="number" step="0.01" min="0" placeholder="0.00">
+                </div>
+                <div class="form-group">
+                  <label for="f-wear-cost">Usura (€) <span class="opt">1,20</span></label>
+                  <input id="f-wear-cost" class="form-control cost-input-wear" type="number" step="0.01" min="0" placeholder="1.20">
+                </div>
+                <div class="form-group">
+                  <label for="f-hardware-cost">Ferramenta (€)</label>
+                  <input id="f-hardware-cost" class="form-control cost-input-hw" type="number" step="0.01" min="0" placeholder="0.00">
+                </div>
+                <div class="form-group">
+                  <label for="f-labor-cost">Manodopera (€)</label>
+                  <input id="f-labor-cost" class="form-control cost-input-lab" type="number" step="0.01" min="0" placeholder="0.00">
+                </div>
+              </div>
+
+              <div class="energy-strip">
+                <div class="energy-strip-left">
+                  <label for="f-power-kwh" style="font-weight:800; color:var(--text); margin:0;">Corrente utilizzata:</label>
+                  <div class="kwh-input-group">
+                    <input id="f-power-kwh" class="form-control kwh-mini" type="number" step="0.01" min="0" placeholder="0.00">
+                    <span class="kwh-unit-badge">kWh</span>
+                  </div>
+                  <button type="button" id="btn-calc-cost" class="btn btn-xs btn-primary" title="Calcola Materiale da Peso (g) e Corrente (kWh/€) da Tempo di stampa">Calcola Mat. + Corrente</button>
+                </div>
+                <span class="wear-default-tag" id="editor-wear-info-tag">Usura base: € 1,20 / stampa</span>
+              </div>
+
+              <div id="filament-calc-box" class="inline-calc-box hidden">
+                <span>Filamento €/kg:</span>
+                <input id="f-filament-rate" class="form-control" type="number" step="0.5" min="0" value="22">
+                <span>Potenza (W):</span>
+                <input id="f-printer-watts" class="form-control" type="number" step="10" min="0" value="150">
+                <span>Corrente €/kWh:</span>
+                <input id="f-energy-rate" class="form-control" type="number" step="0.01" min="0" value="0.30">
+                <button type="button" id="btn-reset-wear-default" class="btn btn-xs">Ripristina Usura</button>
+              </div>
+
+              <div class="form-grid" style="margin-top:8px; align-items:end;">
+                <div class="form-group">
+                  <label for="f-price">
+                    <span>Prezzo (€)</span>
+                    <span class="mult-chips" id="price-mult-chips" title="Moltiplica il Costo Produzione Totale">
+                      <button type="button" class="mult-chip" data-mult="2.5">×2.5</button>
+                      <button type="button" class="mult-chip" data-mult="4">×4</button>
+                      <button type="button" class="mult-chip" data-mult="6">×6</button>
+                    </span>
+                  </label>
+                  <input id="f-price" class="form-control" type="number" step="0.01" min="0" placeholder="0.00">
+                </div>
+                <div class="econ-bottom-row" style="margin-top:0;">
+                  <span id="editor-total-cost-display" class="total-cost-pill">Tot. Prod: —</span>
+                  <span id="editor-margin-display" class="margin-val">—</span>
+                  <span id="editor-hourly-display" class="hourly-pill hidden"></span>
+                </div>
+              </div>
+
+              <div id="cost-breakdown-wrap" class="cost-breakdown-wrap hidden">
+                <div class="cost-breakdown-bar">
+                  <div id="cb-seg-mat" class="cb-seg mat" style="width:0%"></div>
+                  <div id="cb-seg-pow" class="cb-seg pow" style="width:0%"></div>
+                  <div id="cb-seg-wear" class="cb-seg wear" style="width:0%"></div>
+                  <div id="cb-seg-hw" class="cb-seg hw" style="width:0%"></div>
+                  <div id="cb-seg-lab" class="cb-seg lab" style="width:0%"></div>
+                </div>
+                <div id="cost-breakdown-legend" class="cost-breakdown-legend"></div>
+              </div>
+            </div>
+
+            <!-- 04. Note, Descrizione Cliente, Storico Revisioni & Stock Magazzino (Tabbed Panel) -->
+            <div class="studio-panel">
+              <div class="notes-tabs" id="notes-tabs">
+                <button type="button" class="notes-tab-btn active" id="tab-btn-internal" data-ntab="internal">
+                  <span class="note-dot"></span>Note Interne
+                </button>
+                <button type="button" class="notes-tab-btn" id="tab-btn-client" data-ntab="client">
+                  <span class="note-dot"></span>Descrizione Cliente
+                </button>
+                <button type="button" class="notes-tab-btn" id="tab-btn-revisions" data-ntab="revisions">
+                  <span class="note-dot"></span>Revisioni (<span id="rev-tab-badge">Rev. A</span>)
+                </button>
+                <button type="button" class="notes-tab-btn" id="tab-btn-stock" data-ntab="stock">
+                  <span class="note-dot"></span>Magazzino / Stock
+                </button>
+              </div>
+
+              <!-- Tab A: Note Interne -->
+              <textarea id="f-notes" class="form-control" placeholder="Supporti, perimetri, infill, tolleranze, viti/inserti (nascoste ai clienti)..."></textarea>
+
+              <!-- Tab B: Descrizione Cliente -->
+              <textarea id="f-client-notes" class="form-control hidden" placeholder="Descrizione pulita visibile nello Showroom Cliente e nei PDF..."></textarea>
+
+              <!-- Tab C: Storico Revisioni & Confronto Rapido -->
+              <div id="f-revisions-panel" class="hidden">
+                <div class="input-row">
+                  <input id="f-rev-current" class="form-control" type="text" style="max-width:92px;" readonly value="Rev. A">
+                  <input id="f-rev-note-input" class="form-control" type="text" placeholder="Es. Foro aumentato +0,2 mm (archivia i vecchi file 3D)...">
+                  <button type="button" id="btn-bump-revision" class="btn btn-xs btn-copper">+ Nuova Rev.</button>
+                </div>
+                <div id="editor-rev-list" class="rev-list"></div>
+
+                <div id="rev-compare-box" class="rev-compare-box hidden">
+                  <div class="rev-compare-head">
+                    <span>Confronto Rapido Revisioni</span>
+                    <div class="rev-compare-selects">
+                      <select id="rev-cmp-a" class="form-control" aria-label="Revisione A"></select>
+                      <span>vs</span>
+                      <select id="rev-cmp-b" class="form-control" aria-label="Revisione B"></select>
+                    </div>
+                  </div>
+                  <div id="rev-cmp-result"></div>
+                </div>
+              </div>
+
+              <!-- Tab D: Stock Magazzino -->
+              <div id="f-stock-panel" class="hidden">
+                <div class="form-grid-3">
+                  <div class="form-group">
+                    <label for="f-stock">Pezzi pronti a scaffale</label>
+                    <input id="f-stock" class="form-control" type="number" min="0" step="1" placeholder="Es. 4">
+                  </div>
+                  <div class="form-group">
+                    <label for="f-stock-min">Soglia scorta minima</label>
+                    <input id="f-stock-min" class="form-control" type="number" min="0" step="1" placeholder="Es. 2">
+                  </div>
+                  <div class="form-group">
+                    <label for="f-stock-loc">Posizione / Cassetto</label>
+                    <input id="f-stock-loc" class="form-control" type="text" placeholder="Es. Scaffale B2">
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- 05. CONDIZIONE PROGETTO IN FONDO -->
+            <div class="status-footer-panel">
+              <span class="status-footer-label">Stato Progetto *</span>
+              <input id="f-status" type="hidden" value="Definitivo">
+              <div class="status-selector" id="status-selector">
+                <button type="button" class="status-opt active" data-val="Definitivo"><span class="dot"></span>Definitivo</button>
+                <button type="button" class="status-opt" data-val="Adattabile"><span class="dot"></span>Adattabile</button>
+                <button type="button" class="status-opt" data-val="Da sistemare"><span class="dot"></span>In revisione</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- RIGHT COLUMN: 3-TAB MEDIA DOCK (Foto | File 3D/.3mf | Doc/Extra) -->
+          <div class="editor-side">
+            <div class="studio-panel">
+              <div class="media-dock-tabs" id="media-dock-tabs">
+                <button type="button" class="media-tab-btn active" data-mtab="photo">
+                  <span>Foto</span>
+                  <span class="media-tab-cnt" id="cnt-tab-photo">0</span>
+                </button>
+                <button type="button" class="media-tab-btn" data-mtab="attachment">
+                  <span>File 3D</span>
+                  <span class="media-tab-cnt" id="cnt-tab-file">0</span>
+                </button>
+                <button type="button" class="media-tab-btn" data-mtab="asset">
+                  <span>Doc / Extra</span>
+                  <span class="media-tab-cnt" id="cnt-tab-asset">0</span>
+                </button>
+              </div>
+
+              <div id="mpanel-photo" class="media-panel">
+                <div class="drive-dest-pill">
+                  <span>Drive: <strong id="editor-drive-path-photo">/Panatta/Universale/PAN-UNI-001/</strong></span>
+                  <span>Ctrl+V screenshot</span>
+                </div>
+                <div id="photo-dropzone" class="dropzone">
+                  <svg class="ico ico-lg" style="color:var(--primary);" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+                  <div>Trascina foto qui o <strong>clicca per selezionare</strong></div>
+                  <div class="dropzone-hint">Rinomina auto: <code>[CODICE]_[Nome]_foto01</code></div>
+                  <input id="photo-input" type="file" accept="image/*" multiple class="hidden">
+                </div>
+                <div id="editor-photo-list" class="photo-list"></div>
+                <div id="photo-rename-preview" class="photo-filename-strip hidden"></div>
+              </div>
+
+              <div id="mpanel-attachment" class="media-panel hidden">
+                <div class="drive-dest-pill">
+                  <span>Drive: <strong id="editor-drive-path-file">/Panatta/Universale/PAN-UNI-001/</strong></span>
+                  <span>Auto-lettura .3mf/.f3d &amp; Viewer 3D</span>
+                </div>
+                <div id="attach-dropzone" class="dropzone">
+                  <svg class="ico ico-lg" style="color:var(--copper);" viewBox="0 0 24 24"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>
+                  <div>Trascina <strong>.3mf / .stl / .f3d / .step</strong> qui</div>
+                  <div class="dropzone-hint">I <code>.3mf</code> estraggono peso, tempo, materiale e 3D; i <code>.f3d</code> estraggono nome e anteprima Fusion.</div>
+                  <input id="attach-input" type="file" multiple class="hidden">
+                </div>
+                <div id="attach-archive-bar" class="archive-filter-bar hidden">
+                  <span id="attach-rev-summary">File attivi</span>
+                  <label style="display:inline-flex; align-items:center; gap:5px; cursor:pointer; margin:0; font-weight:600;">
+                    <input type="checkbox" id="f-show-archived-files" checked> Mostra archiviati
+                  </label>
+                </div>
+                <div id="editor-attach-list" class="attach-list"></div>
+              </div>
+
+              <div id="mpanel-asset" class="media-panel hidden">
+                <div class="drive-dest-pill">
+                  <span>Drive: <strong id="editor-drive-path-asset">/Panatta/Universale/PAN-UNI-001/</strong></span>
+                  <span>Esplosi, foto pezzo rotto, PDF</span>
+                </div>
+                <div id="asset-dropzone" class="dropzone">
+                  <svg class="ico ico-lg" style="color:var(--success);" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+                  <div>Trascina <strong>Documenti &amp; Extra</strong> qui</div>
+                  <div class="dropzone-hint">Riferimenti interni (nascosti ai clienti): <code>_asset01.ext</code></div>
+                  <input id="asset-input" type="file" multiple class="hidden">
+                </div>
+                <div id="editor-asset-list" class="attach-list"></div>
+              </div>
+            </div>
+          </div>
+        </div>
       </form>
+
+      <div class="drawer-footer">
+        <div style="display:flex; gap:7px; flex-wrap:wrap;">
+          <button type="button" id="btn-delete-part" class="btn btn-sm btn-danger hidden">Elimina Scheda &amp; File Drive</button>
+          <button type="button" id="btn-duplicate-part" class="btn btn-sm hidden">Duplica</button>
+          <button type="button" id="btn-preview-client" class="btn btn-sm hidden">Anteprima Cliente</button>
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button type="button" id="btn-editor-cancel" class="btn btn-sm">Annulla</button>
+          <button type="button" id="btn-save-and-new" class="btn btn-sm btn-copper" title="Salva la scheda corrente e aprine una nuova">Salva e Nuovo</button>
+          <button type="submit" form="part-form" class="btn btn-primary" style="padding:8px 20px;">Salva Scheda</button>
+        </div>
+      </div>
     </div>
   </div>
 
-  <header class="sp-header">
-    <div class="sp-brand">
-      <img src="icons/icon48.png" alt="">
-      <div>
-        <div class="sp-brand-title">PartVault <span class="sp-ver">mobile</span></div>
-        <div class="sp-brand-sub"><span id="sp-company">Officina</span> · <span id="m-sync-status">Locale</span></div>
+  <!-- =========================================================
+       INTERACTIVE 3D STUDIO VIEWER MODAL (.STL / .3MF OFFLINE)
+  ========================================================== -->
+  <div id="viewer3d-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal">
+      <div class="modal-header">
+        <h3 class="modal-title">
+          <span>Anteprima 3D Interattiva</span>
+          <span id="v3d-filename" class="id-chip"></span>
+        </h3>
+        <button type="button" class="btn btn-sm" id="btn-close-v3d">Chiudi</button>
+      </div>
+      <div class="modal-body">
+        <div class="viewer3d-stage" id="viewer3d-stage" data-bg="studio-dark">
+          <canvas id="viewer3d-canvas"></canvas>
+          <div class="viewer3d-hint">Trascina ruota · Rotella zoom · Doppio clic reset</div>
+          <div class="viewer3d-hud">
+            <span id="v3d-dims-badge" class="viewer3d-badge">Caricamento modello 3D...</span>
+            <span id="v3d-tris-badge" class="viewer3d-badge hidden">0 triangoli</span>
+          </div>
+          <div class="viewer3d-controls">
+            <div class="v3d-tool-group" id="v3d-view-presets">
+              <button type="button" class="btn btn-xs active" data-v3d-view="iso">Iso</button>
+              <button type="button" class="btn btn-xs" data-v3d-view="front">Fronte</button>
+              <button type="button" class="btn btn-xs" data-v3d-view="side">Lato</button>
+              <button type="button" class="btn btn-xs" data-v3d-view="top">Alto</button>
+              <button type="button" class="v3d-swatch cobalt active" data-v3d-mat="cobalt" title="Colore Verde-acqua (filamento)" aria-label="Verde-acqua"></button>
+              <button type="button" class="v3d-swatch copper" data-v3d-mat="copper" title="Colore Giallo (etichetta)" aria-label="Giallo"></button>
+              <button type="button" class="v3d-swatch graphite" data-v3d-mat="graphite" title="Colore Grafite" aria-label="Grafite"></button>
+            </div>
+            <div class="v3d-tool-group">
+              <button type="button" id="btn-v3d-apply-dims" class="btn btn-xs btn-copper hidden" title="Copia X × Y × Z mm nel campo Misure della scheda">Applica Misure</button>
+              <button type="button" id="btn-v3d-grid" class="btn btn-xs active" title="Mostra o nascondi la griglia a pavimento">Griglia</button>
+              <button type="button" id="btn-v3d-rotate" class="btn btn-xs">Pausa</button>
+              <button type="button" id="btn-v3d-wire" class="btn btn-xs">Wireframe</button>
+              <button type="button" id="btn-v3d-reset" class="btn btn-xs">Reset</button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer" id="v3d-capture-footer">
+        <div class="v3d-capture-bar">
+          <div class="v3d-capture-left">
+            <label for="v3d-shot-bg" style="font-weight:700; color:var(--text-secondary); margin:0;">Sfondo render:</label>
+            <select id="v3d-shot-bg" class="select-pill" aria-label="Sfondo render 3D">
+              <option value="studio-dark">Studio Scuro (Carbon)</option>
+              <option value="studio-light">Studio Chiaro (Catalogo)</option>
+              <option value="transparent">Trasparente (PNG)</option>
+            </select>
+          </div>
+          <div class="v3d-capture-right">
+            <button type="button" id="btn-v3d-download-png" class="btn btn-sm" title="Scarica sul PC lo scatto PNG del modello 3D con lo sfondo selezionato">Scarica PNG</button>
+            <button type="button" id="btn-v3d-snapshot" class="btn btn-sm btn-primary staff-only" title="Cattura l'angolazione corrente del modello 3D e impostala come foto copertina della scheda">Scatta Foto da 3D (Copertina)</button>
+          </div>
+        </div>
       </div>
     </div>
-    <div class="sp-header-acts">
-      <button type="button" id="m-btn-scan" class="sp-btn m-icon-btn" title="Scansiona etichetta QR" aria-label="Scansiona etichetta QR">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M7 12h10"/></svg>
-      </button>
-      <button type="button" id="m-btn-sync" class="sp-btn m-icon-btn" title="Sincronizza con Google Drive" aria-label="Sincronizza con Google Drive">
-        <span id="m-sync-dot" class="m-sync-dot"></span>
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
-      </button>
-      <button type="button" id="m-btn-menu" class="sp-btn m-icon-btn" title="Impostazioni" aria-label="Impostazioni">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
-      </button>
+  </div>
+
+  <!-- =========================================================
+       CLIENT QUOTE BUILDER MODAL (QUANTITY, DISCOUNT %, NOTES — NO IVA!)
+  ========================================================== -->
+  <div id="quote-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal">
+      <div class="modal-header">
+        <h3 class="modal-title">
+          <span>Preventivatore Cliente</span>
+          <span id="qm-count-chip" class="id-chip">0 articoli</span>
+        </h3>
+        <button type="button" class="btn btn-sm" data-close-modal="quote-modal">Chiudi</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-grid-3" style="margin-bottom:14px;">
+          <div class="form-group">
+            <label for="q-client-name">Cliente <span class="opt">(opz.)</span></label>
+            <input id="q-client-name" class="form-control" type="text" placeholder="Es. Ragione Sociale Cliente">
+          </div>
+          <div class="form-group">
+            <label for="q-discount">Sconto Complessivo (%)</label>
+            <input id="q-discount" class="form-control" type="number" min="0" max="100" step="1" value="0">
+          </div>
+          <div class="form-group">
+            <label for="q-delivery">Consegna / Validità (opz.)</label>
+            <input id="q-delivery" class="form-control" type="text" placeholder="Es. Consegna 3-5 gg lavorativi">
+          </div>
+        </div>
+
+        <table class="quote-builder-table">
+          <thead>
+            <tr>
+              <th>Codice</th>
+              <th>Articolo</th>
+              <th style="text-align:center;">Quantità</th>
+              <th style="text-align:right;">Unitario (€)</th>
+              <th style="text-align:right;">Subtotale</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody id="quote-builder-tbody"></tbody>
+        </table>
+
+        <div class="form-group" style="margin-bottom:14px;">
+          <label for="q-notes">Note aggiuntive preventivo (opzionale)</label>
+          <textarea id="q-notes" class="form-control" style="min-height:48px;" placeholder="Es. Prezzi riferiti a ricambi in PETG-CF rinforzato..."></textarea>
+        </div>
+
+        <div class="quote-totals-box">
+          <div style="font-size:12px; color:var(--text-muted);" id="q-subtotal-breakdown">Subtotale: € 0,00</div>
+          <div style="text-align:right;">
+            <div style="font-size:10px; text-transform:uppercase; font-weight:800; color:var(--text-muted);">Totale Preventivo</div>
+            <div class="quote-final-val" id="q-final-total">€ 0,00</div>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <span style="font-size:11.5px; color:var(--text-muted);">Costi di produzione, tempi stampa e note interne restano esclusi.</span>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button type="button" id="btn-qm-reset" class="btn btn-sm btn-ghost">Pulisci Campi</button>
+          <button type="button" id="btn-qm-to-queue" class="btn btn-sm btn-copper staff-only" title="Accoda tutti gli articoli di questo preventivo nella Coda di Stampa">Invia in Coda Stampa</button>
+          <button type="button" id="btn-qm-whatsapp" class="btn btn-sm" title="Copia riepilogo formattato per WhatsApp o Email">Copia Riepilogo</button>
+          <button type="button" id="btn-qm-pdf" class="btn btn-sm btn-primary">Stampa / Salva PDF Preventivo</button>
+        </div>
+      </div>
     </div>
-    <div id="m-sync-bar" class="m-sync-bar hidden"><div id="m-sync-fill" class="m-sync-fill"></div></div>
-  </header>
+  </div>
 
-  <nav class="sp-tabs" id="sp-tabs" role="tablist">
-    <button type="button" class="sp-tab active" data-sp-tab="catalog">Catalogo <span id="sp-cnt-parts" class="sp-cnt">0</span></button>
-    <button type="button" class="sp-tab" data-sp-tab="filament">+ Filamento</button>
-    <button type="button" class="sp-tab" data-sp-tab="queue">Coda <span id="sp-cnt-queue" class="sp-cnt">0</span></button>
-  </nav>
-
-  <main class="sp-main">
-    <section id="sp-view-catalog" class="sp-view">
-      <div class="sp-search-wrap">
-        <input id="sp-search" class="sp-input" type="search" placeholder="Cerca codice, pezzo, marca o modello..." enterkeyhint="search">
+  <!-- UNIFIED ASSET BUNDLE INSPECTOR MODAL -->
+  <div id="bundle-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal">
+      <div class="modal-header">
+        <h3 class="modal-title">
+          <span id="bm-title">Contenuto Elemento</span>
+          <span id="bm-id" class="id-chip"></span>
+        </h3>
+        <button type="button" class="btn btn-sm" data-close-modal="bundle-modal">Chiudi</button>
       </div>
-      <div id="sp-parts-list" class="sp-list"></div>
-      <div id="sp-parts-empty" class="sp-empty hidden">
-        Nessun ricambio. Collega Drive dal menu <strong>☰</strong> per scaricare il catalogo creato sul PC.
+      <div class="modal-body">
+        <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
+          <div>
+            <div id="bm-brand-model" style="font-size:11.5px; font-weight:800; color:var(--copper); text-transform:uppercase; letter-spacing:0.04em;"></div>
+            <div id="bm-summary" style="font-size:12px; color:var(--text-muted); margin-top:2px;"></div>
+          </div>
+          <div class="segmented" id="bundle-modal-tabs">
+            <button type="button" class="seg-btn active" data-bmtab="photo">Foto (<span id="bm-cnt-photo">0</span>)</button>
+            <button type="button" class="seg-btn" data-bmtab="attachment">File 3D (<span id="bm-cnt-file">0</span>)</button>
+            <button type="button" class="seg-btn" data-bmtab="asset">Doc / Extra (<span id="bm-cnt-asset">0</span>)</button>
+          </div>
+        </div>
+
+        <div id="bm-panel-photo">
+          <div id="bm-photos-grid" class="bundle-photos-grid"></div>
+          <div id="bm-photos-empty" class="empty-state hidden" style="padding:32px;"><h3>Nessuna foto</h3><p style="margin:0;">Nessuna foto allegata a questo progetto.</p></div>
+        </div>
+
+        <div id="bm-panel-attachment" class="hidden">
+          <div id="bm-files-list" class="attach-list" style="margin-top:0;"></div>
+          <div id="bm-files-empty" class="empty-state hidden" style="padding:32px;"><h3>Nessun file tecnico</h3><p style="margin:0;">Nessun file 3D o CAD allegato a questo progetto.</p></div>
+        </div>
+
+        <div id="bm-panel-asset" class="hidden">
+          <div id="bm-assets-list" class="attach-list" style="margin-top:0;"></div>
+          <div id="bm-assets-empty" class="empty-state hidden" style="padding:32px;"><h3>Nessun documento extra</h3><p style="margin:0;">Nessun documento extra allegato a questo progetto.</p></div>
+        </div>
       </div>
-    </section>
-
-    <section id="sp-view-filament" class="sp-view hidden">
-      <div class="sp-capture-banner">
-        <div class="sp-capture-head">
-          <strong>Aggiungi da Amazon o Bambu Store</strong>
+      <div class="modal-footer">
+        <div style="display:flex; gap:7px;">
+          <button type="button" id="bm-btn-open-editor" class="btn btn-sm">Apri Scheda Pezzo</button>
+          <button type="button" id="bm-btn-print-qr" class="btn btn-sm btn-copper">Etichetta QR</button>
         </div>
-        <div id="sp-captured-info" class="sp-capture-sub">Su Android: dalla pagina del prodotto tocca <strong>Condividi → PartVault</strong> e il modulo si compila da solo. Altrimenti usa la ricerca SpoolmanDB qui sotto.</div>
+        <button type="button" id="bm-btn-download-all" class="btn btn-sm btn-primary">Scarica Tutti i File</button>
       </div>
+    </div>
+  </div>
 
-      <div class="sp-smdb-wrap">
-        <label for="sp-smdb-input" class="sp-lbl">Cerca in SpoolmanDB (compila colore e tara)</label>
-        <input id="sp-smdb-input" class="sp-input" type="text" placeholder="Es. Bambu PETG-CF, Sunlu PLA+...">
-        <div id="sp-smdb-results" class="sp-smdb-results hidden"></div>
+  <!-- Client View Modal -->
+  <div id="client-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal">
+      <div class="modal-header">
+        <h3 class="modal-title">
+          <span>Scheda Cliente</span>
+          <span id="cm-id" class="id-chip"></span>
+        </h3>
+        <button type="button" class="btn btn-sm" data-close-modal="client-modal">Chiudi</button>
       </div>
+      <div class="modal-body">
+        <div class="client-hero">
+          <div>
+            <img id="cm-main-photo" class="client-main-photo" alt="Foto pezzo">
+            <div id="cm-thumbs" class="client-thumbs"></div>
+            <button type="button" id="cm-btn-3d" class="btn btn-sm btn-copper hidden" style="width:100%; margin-top:10px;">Esplora Modello 3D Interattivo</button>
+          </div>
+          <div>
+            <div id="cm-status-wrap" style="margin-bottom:7px;"></div>
+            <h2 id="cm-name" style="margin:0 0 4px; font-size:21px; letter-spacing:-0.02em;"></h2>
+            <div id="cm-brand-model" style="color:var(--copper); font-size:12.5px; font-weight:800; text-transform:uppercase; letter-spacing:0.04em;"></div>
 
-      <form id="sp-fil-form" class="sp-form" autocomplete="off">
-        <div class="sp-grid-2">
-          <div class="sp-field">
-            <label for="sp-fil-model" class="sp-lbl">Marca / Modello *</label>
-            <input id="sp-fil-model" class="sp-input" type="text" placeholder="Bambu Lab, Sunlu..." required>
-          </div>
-          <div class="sp-field">
-            <label for="sp-fil-type" class="sp-lbl">Materiale *</label>
-            <input id="sp-fil-type" class="sp-input" type="text" placeholder="PETG-CF, PLA+..." required>
-          </div>
-        </div>
+            <div class="client-price-box">
+              <div class="client-price-label">Prezzo</div>
+              <div class="client-price-value" id="cm-price">Su richiesta</div>
+            </div>
 
-        <div class="sp-field">
-          <label for="sp-fil-color-name" class="sp-lbl">Colore *</label>
-          <div class="sp-row">
-            <input id="sp-fil-color-hex" class="sp-color-input" type="color" value="#1a1d22" aria-label="Tonalità colore">
-            <input id="sp-fil-color-name" class="sp-input" type="text" placeholder="Nero Carbonio, Rosso..." required>
-          </div>
-        </div>
+            <table class="client-specs-table">
+              <tbody>
+                <tr><td>Codice Riferimento</td><td id="cm-spec-id"></td></tr>
+                <tr><td>Marca</td><td id="cm-spec-brand"></td></tr>
+                <tr id="cm-row-model"><td>Modello / Linea</td><td id="cm-spec-model"></td></tr>
+                <tr id="cm-row-material"><td>Materiale consigliato</td><td id="cm-spec-material"></td></tr>
+                <tr id="cm-row-dims"><td>Misure</td><td id="cm-spec-dims"></td></tr>
+                <tr id="cm-row-weight"><td>Peso indicativo</td><td id="cm-spec-weight"></td></tr>
+              </tbody>
+            </table>
 
-        <div class="sp-field">
-          <span class="sp-lbl">Affidabilità (A–F)</span>
-          <div id="sp-grade-picker" class="sp-grade-picker">
-            <button type="button" class="sp-grade-btn active" data-grade="">—</button>
-            <button type="button" class="sp-grade-btn grade-A" data-grade="A">A</button>
-            <button type="button" class="sp-grade-btn grade-B" data-grade="B">B</button>
-            <button type="button" class="sp-grade-btn grade-C" data-grade="C">C</button>
-            <button type="button" class="sp-grade-btn grade-D" data-grade="D">D</button>
-            <button type="button" class="sp-grade-btn grade-E" data-grade="E">E</button>
-            <button type="button" class="sp-grade-btn grade-F" data-grade="F">F</button>
-          </div>
-        </div>
-
-        <div class="sp-grid-3">
-          <div class="sp-field">
-            <label for="sp-fil-location" class="sp-lbl">Ubicazione *</label>
-            <input id="sp-fil-location" class="sp-input" type="text" value="Da posizionare" required>
-          </div>
-          <div class="sp-field">
-            <label for="sp-fil-price" class="sp-lbl">€/kg</label>
-            <input id="sp-fil-price" class="sp-input" type="number" inputmode="decimal" step="0.5" min="0" placeholder="22">
-          </div>
-          <div class="sp-field">
-            <label for="sp-fil-tare" class="sp-lbl">Tara (g)</label>
-            <input id="sp-fil-tare" class="sp-input" type="number" inputmode="numeric" step="1" min="0" placeholder="250">
+            <div id="cm-desc-wrap" style="margin-top:12px;">
+              <div style="font-size:10.5px; font-weight:800; text-transform:uppercase; color:var(--text-muted); margin-bottom:4px;">Dettagli</div>
+              <div id="cm-desc" style="white-space:pre-wrap; font-size:12.5px; color:var(--text-secondary);"></div>
+            </div>
           </div>
         </div>
-
-        <div class="sp-field">
-          <label for="sp-fil-url" class="sp-lbl">Link acquisto</label>
-          <input id="sp-fil-url" class="sp-input" type="url" placeholder="https://...">
+      </div>
+      <div class="modal-footer">
+        <span style="font-size:11.5px; color:var(--text-muted);">Costi, tempi di stampa, stock e note interne sono sempre nascosti.</span>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button type="button" id="btn-copy-whatsapp" class="btn btn-sm" title="Copia riepilogo formattato per WhatsApp o Email">Copia Riepilogo</button>
+          <button type="button" id="btn-print-pdf" class="btn btn-sm btn-primary">Stampa / Salva PDF</button>
         </div>
+      </div>
+    </div>
+  </div>
 
-        <div class="sp-field">
-          <label for="sp-fil-notes" class="sp-lbl">Note tecniche</label>
-          <input id="sp-fil-notes" class="sp-input" type="text" placeholder="Ugello, piatto, essiccazione...">
+  <!-- Tab Picker Modal -->
+  <div id="tab-picker-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal modal-sm">
+      <div class="modal-header">
+        <h3 class="modal-title">Cattura Link da Scheda Chrome</h3>
+        <button type="button" class="btn btn-sm" data-close-modal="tab-picker-modal">Chiudi</button>
+      </div>
+      <div class="modal-body">
+        <p style="margin:0 0 10px; font-size:12px; color:var(--text-muted);">Clicca una scheda aperta per incollarne il link.</p>
+        <div id="tab-picker-list" class="tab-list"></div>
+      </div>
+    </div>
+  </div>
+
+
+  <!-- =========================================================
+       FILAMENT LIBRARY ADD / EDIT MODAL (v3.5: Modello-Tipo-Colore, Stati, Link Acquisto)
+  ========================================================== -->
+  <div id="filament-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" style="z-index:180;">
+    <div class="modal modal-sm" style="max-width:610px;">
+      <div class="modal-header">
+        <h3 class="modal-title">
+          <span id="fm-title">Nuovo Filamento</span>
+          <span id="fm-code-badge" class="id-chip">MOD-TIP-COL</span>
+        </h3>
+        <button type="button" class="btn btn-sm" data-close-modal="filament-modal">Chiudi</button>
+      </div>
+      <form id="filament-form" class="modal-body" autocomplete="off">
+        <div class="form-grid">
+          <!-- SpoolmanDB Quick Search & Auto-Fill -->
+          <div class="smdb-box">
+            <div class="smdb-head">
+              <div class="smdb-head-left">
+                <span class="smdb-pill">SPOOLMANDB</span>
+                <span>Autocompila da Database Filamenti</span>
+              </div>
+              <div class="smdb-head-right">
+                <span id="smdb-status">Caricamento...</span>
+                <button type="button" id="btn-smdb-refresh" class="btn btn-xs" title="Scarica l'elenco aggiornato da SpoolmanDB">&#8635;</button>
+              </div>
+            </div>
+            <div class="smdb-search-row">
+              <input id="smdb-search-input" class="form-control" type="text" placeholder="Cerca marca o materiale (oppure clicca un colore qui sotto per filtrare solo quel colore)...">
+              <button type="button" id="btn-smdb-clear" class="btn btn-xs hidden" title="Pulisci ricerca">✕</button>
+            </div>
+            <div id="smdb-color-chip" class="smdb-color-chip hidden">
+              <span id="smdb-color-chip-dot" class="spool-swatch-sm" style="width:10px; height:10px;"></span>
+              <span id="smdb-color-chip-label">Solo colore: Rosso</span>
+              <button type="button" id="btn-smdb-clear-color" class="smdb-color-chip-clear" title="Rimuovi filtro colore">✕</button>
+            </div>
+            <div id="smdb-results" class="smdb-results hidden"></div>
+          </div>
+
+          <div class="form-group">
+            <label for="fil-model">Modello / Marca *</label>
+            <input id="fil-model" class="form-control" type="text" placeholder="Es. Bambu Lab, eSUN, Prusament, Sunlu" required>
+          </div>
+          <div class="form-group">
+            <label for="fil-type">Tipo Materiale *</label>
+            <input id="fil-type" class="form-control" type="text" list="fil-type-datalist" placeholder="Es. PETG-CF, PLA+, ASA, TPU 95A" required>
+            <datalist id="fil-type-datalist">
+              <option value="PLA"></option>
+              <option value="PLA+"></option>
+              <option value="PETG"></option>
+              <option value="PETG-CF"></option>
+              <option value="ASA"></option>
+              <option value="ABS"></option>
+              <option value="TPU 95A"></option>
+              <option value="PA-CF"></option>
+              <option value="PAHT-CF"></option>
+              <option value="PC"></option>
+            </datalist>
+          </div>
+
+          <div class="form-group full">
+            <label for="fil-color-name">Colore *</label>
+            <div class="color-input-row">
+              <input id="fil-color-hex" class="color-swatch-input" type="color" value="#1e242b" title="Seleziona tonalità colore">
+              <input id="fil-color-name" class="form-control" type="text" list="fil-color-datalist" placeholder="Es. Nero Carbonio, Antracite, Rosso, Oro, Trasparente..." required>
+            </div>
+            <div class="color-presets" id="fil-color-presets">
+              <button type="button" class="color-preset-dot" data-hex="#1a1d22" data-name="Nero" style="background:#1a1d22;" title="Nero" aria-label="Nero"></button>
+              <button type="button" class="color-preset-dot" data-hex="#272b33" data-name="Nero Carbonio" style="background:#272b33;" title="Nero Carbonio (CF / Opaco)" aria-label="Nero Carbonio (CF / Opaco)"></button>
+              <button type="button" class="color-preset-dot" data-hex="#374151" data-name="Antracite" style="background:#374151;" title="Grigio Antracite" aria-label="Grigio Antracite"></button>
+              <button type="button" class="color-preset-dot" data-hex="#6b7280" data-name="Grigio" style="background:#6b7280;" title="Grigio" aria-label="Grigio"></button>
+              <button type="button" class="color-preset-dot" data-hex="#9ca3af" data-name="Grigio Chiaro" style="background:#9ca3af;" title="Grigio Chiaro" aria-label="Grigio Chiaro"></button>
+              <button type="button" class="color-preset-dot" data-hex="#f3f4f6" data-name="Bianco" style="background:#f3f4f6;" title="Bianco" aria-label="Bianco"></button>
+              <button type="button" class="color-preset-dot" data-hex="#ede7d5" data-name="Avorio" style="background:#ede7d5;" title="Avorio / Bianco Caldo" aria-label="Avorio / Bianco Caldo"></button>
+              <button type="button" class="color-preset-dot" data-hex="#d6c7ae" data-name="Beige" style="background:#d6c7ae;" title="Beige / Sabbia" aria-label="Beige / Sabbia"></button>
+              <button type="button" class="color-preset-dot" data-hex="#a47551" data-name="Legno" style="background:#a47551;" title="Legno / Wood" aria-label="Legno / Wood"></button>
+              <button type="button" class="color-preset-dot" data-hex="#6b4423" data-name="Marrone" style="background:#6b4423;" title="Marrone" aria-label="Marrone"></button>
+              <button type="button" class="color-preset-dot" data-hex="#881337" data-name="Bordeaux" style="background:#881337;" title="Rosso Bordeaux" aria-label="Rosso Bordeaux"></button>
+              <button type="button" class="color-preset-dot" data-hex="#dc2626" data-name="Rosso" style="background:#dc2626;" title="Rosso" aria-label="Rosso"></button>
+              <button type="button" class="color-preset-dot" data-hex="#f97066" data-name="Corallo" style="background:#f97066;" title="Corallo / Salmone" aria-label="Corallo / Salmone"></button>
+              <button type="button" class="color-preset-dot" data-hex="#ea580c" data-name="Arancione" style="background:#ea580c;" title="Arancione" aria-label="Arancione"></button>
+              <button type="button" class="color-preset-dot" data-hex="#d97706" data-name="Ambra" style="background:#d97706;" title="Ambra" aria-label="Ambra"></button>
+              <button type="button" class="color-preset-dot" data-hex="#eab308" data-name="Giallo" style="background:#eab308;" title="Giallo" aria-label="Giallo"></button>
+              <button type="button" class="color-preset-dot" data-hex="#ca8a04" data-name="Senape" style="background:#ca8a04;" title="Giallo Senape / Ocra" aria-label="Giallo Senape / Ocra"></button>
+              <button type="button" class="color-preset-dot" data-hex="#eaff00" data-name="Giallo Fluo" style="background:#eaff00;" title="Giallo Fluorescente" aria-label="Giallo Fluorescente"></button>
+              <button type="button" class="color-preset-dot" data-hex="#84cc16" data-name="Verde Lime" style="background:#84cc16;" title="Verde Lime" aria-label="Verde Lime"></button>
+              <button type="button" class="color-preset-dot" data-hex="#16a34a" data-name="Verde" style="background:#16a34a;" title="Verde" aria-label="Verde"></button>
+              <button type="button" class="color-preset-dot" data-hex="#166534" data-name="Verde Bosco" style="background:#166534;" title="Verde Bosco" aria-label="Verde Bosco"></button>
+              <button type="button" class="color-preset-dot" data-hex="#4d5d43" data-name="Verde Militare" style="background:#4d5d43;" title="Verde Militare / Oliva" aria-label="Verde Militare / Oliva"></button>
+              <button type="button" class="color-preset-dot" data-hex="#0f766e" data-name="Petrolio" style="background:#0f766e;" title="Verde Petrolio / Ottanio" aria-label="Verde Petrolio / Ottanio"></button>
+              <button type="button" class="color-preset-dot" data-hex="#06b6d4" data-name="Turchese" style="background:#06b6d4;" title="Turchese / Ciano" aria-label="Turchese / Ciano"></button>
+              <button type="button" class="color-preset-dot" data-hex="#38bdf8" data-name="Azzurro" style="background:#38bdf8;" title="Azzurro" aria-label="Azzurro"></button>
+              <button type="button" class="color-preset-dot" data-hex="#2563eb" data-name="Blu" style="background:#2563eb;" title="Blu" aria-label="Blu"></button>
+              <button type="button" class="color-preset-dot" data-hex="#1d4ed8" data-name="Blu Cobalto" style="background:#1d4ed8;" title="Blu Cobalto" aria-label="Blu Cobalto"></button>
+              <button type="button" class="color-preset-dot" data-hex="#1e3a8a" data-name="Blu Navy" style="background:#1e3a8a;" title="Blu Navy / Scuro" aria-label="Blu Navy / Scuro"></button>
+              <button type="button" class="color-preset-dot" data-hex="#7c3aed" data-name="Viola" style="background:#7c3aed;" title="Viola" aria-label="Viola"></button>
+              <button type="button" class="color-preset-dot" data-hex="#c084fc" data-name="Lilla" style="background:#c084fc;" title="Lilla / Lavanda" aria-label="Lilla / Lavanda"></button>
+              <button type="button" class="color-preset-dot" data-hex="#db2777" data-name="Magenta" style="background:#db2777;" title="Magenta / Fucsia" aria-label="Magenta / Fucsia"></button>
+              <button type="button" class="color-preset-dot" data-hex="#f472b6" data-name="Rosa" style="background:#f472b6;" title="Rosa" aria-label="Rosa"></button>
+              <button type="button" class="color-preset-dot is-metallic" data-hex="#d4af37" data-name="Oro" style="background:linear-gradient(135deg, #ffffff 0%, #d4af37 42%, #1f2937 125%);" title="Oro (Silk / Metallizzato)" aria-label="Oro (Silk / Metallizzato)"></button>
+              <button type="button" class="color-preset-dot is-metallic" data-hex="#cbd5e1" data-name="Argento" style="background:linear-gradient(135deg, #ffffff 0%, #cbd5e1 42%, #1f2937 125%);" title="Argento (Silk / Metallizzato)" aria-label="Argento (Silk / Metallizzato)"></button>
+              <button type="button" class="color-preset-dot is-metallic" data-hex="#b87333" data-name="Rame" style="background:linear-gradient(135deg, #ffffff 0%, #b87333 42%, #1f2937 125%);" title="Rame (Silk / Metallizzato)" aria-label="Rame (Silk / Metallizzato)"></button>
+              <button type="button" class="color-preset-dot is-metallic" data-hex="#8c6239" data-name="Bronzo" style="background:linear-gradient(135deg, #ffffff 0%, #8c6239 42%, #1f2937 125%);" title="Bronzo (Metallizzato)" aria-label="Bronzo (Metallizzato)"></button>
+              <button type="button" class="color-preset-dot is-translucent" data-hex="#e2e8f0" data-name="Trasparente" style="background:repeating-conic-gradient(#cbd5e1 0% 25%, #ffffff 0% 50%) 50% / 8px 8px;" title="Trasparente / Naturale" aria-label="Trasparente / Naturale"></button>
+              <button type="button" class="color-preset-dot is-glow" data-hex="#a3e635" data-name="Fosforescente" style="background:#a3e635;" title="Fosforescente (Glow in the Dark)" aria-label="Fosforescente (Glow in the Dark)"></button>
+            </div>
+            <datalist id="fil-color-datalist">
+              <option value="Nero"></option>
+              <option value="Nero Carbonio"></option>
+              <option value="Antracite"></option>
+              <option value="Grigio"></option>
+              <option value="Grigio Chiaro"></option>
+              <option value="Bianco"></option>
+              <option value="Avorio"></option>
+              <option value="Beige"></option>
+              <option value="Legno"></option>
+              <option value="Marrone"></option>
+              <option value="Bordeaux"></option>
+              <option value="Rosso"></option>
+              <option value="Corallo"></option>
+              <option value="Arancione"></option>
+              <option value="Ambra"></option>
+              <option value="Giallo"></option>
+              <option value="Senape"></option>
+              <option value="Giallo Fluo"></option>
+              <option value="Verde Lime"></option>
+              <option value="Verde"></option>
+              <option value="Verde Bosco"></option>
+              <option value="Verde Militare"></option>
+              <option value="Petrolio"></option>
+              <option value="Turchese"></option>
+              <option value="Azzurro"></option>
+              <option value="Blu"></option>
+              <option value="Blu Cobalto"></option>
+              <option value="Blu Navy"></option>
+              <option value="Viola"></option>
+              <option value="Lilla"></option>
+              <option value="Magenta"></option>
+              <option value="Rosa"></option>
+              <option value="Oro"></option>
+              <option value="Argento"></option>
+              <option value="Rame"></option>
+              <option value="Bronzo"></option>
+              <option value="Trasparente"></option>
+              <option value="Fosforescente"></option>
+            </datalist>
+          </div>
+
+          <div class="form-group">
+            <label for="fil-code">Codice Filamento * <span class="opt">(Modello-Tipo-Colore)</span></label>
+            <div class="input-row">
+              <input id="fil-code" class="form-control" type="text" style="font-family:var(--mono); font-weight:800;" placeholder="Es. BAM-PETGCF-NER" required>
+              <button type="button" id="btn-fil-regen-code" class="btn btn-xs" title="Rigenera codice da Modello - Tipo - Colore">&#8635;</button>
+            </div>
+            <div id="fil-code-hint" class="code-formula-hint">Formula automatica: Modello - Tipo - Colore</div>
+          </div>
+
+          <div class="form-group">
+            <label for="fil-availability">Stato Disponibilità *</label>
+            <select id="fil-availability" class="form-control" required>
+              <option value="Disponibile">Disponibile</option>
+              <option value="In esaurimento">In esaurimento</option>
+              <option value="Esaurito">Esaurito</option>
+              <option value="In ordine">In ordine (in arrivo)</option>
+            </select>
+          </div>
+
+          <div class="form-group full">
+            <label>Affidabilità Filamento <span class="opt" id="fil-grade-desc">(Target A–F · opzionale)</span></label>
+            <div class="grade-selector-row" id="fil-grade-selector">
+              <button type="button" class="grade-opt-btn active" data-grade="" title="Non valutato">—</button>
+              <button type="button" class="grade-opt-btn" data-grade="A" title="A — Eccellente">A</button>
+              <button type="button" class="grade-opt-btn" data-grade="B" title="B — Ottimo">B</button>
+              <button type="button" class="grade-opt-btn" data-grade="C" title="C — Discreto">C</button>
+              <button type="button" class="grade-opt-btn" data-grade="D" title="D — Mediocre">D</button>
+              <button type="button" class="grade-opt-btn" data-grade="E" title="E — Scarso">E</button>
+              <button type="button" class="grade-opt-btn" data-grade="F" title="F — Sconsigliato">F</button>
+            </div>
+          </div>
+
+          <div class="form-group full">
+            <div class="form-grid">
+              <div class="form-group">
+                <label for="fil-remaining-g">Grammi residui (g)</label>
+                <div class="input-row">
+                  <input id="fil-remaining-g" class="form-control" type="number" step="1" min="0" placeholder="1000">
+                  <button type="button" id="btn-fil-open-weigh" class="btn btn-xs btn-copper" title="Calcola i grammi residui pesando la bobina sulla bilancia">Pesa</button>
+                  <button type="button" id="btn-fil-refill" class="btn btn-xs" title="Ricarica bobina al peso iniziale (nuova bobina)">100%</button>
+                </div>
+              </div>
+              <div class="form-group">
+                <label for="fil-tare-g">Tara bobina vuota (g) <span class="opt">(per bilancia)</span></label>
+                <input id="fil-tare-g" class="form-control" type="number" step="1" min="0" placeholder="Es. 250 (Bambu) / 135 (Sunlu)">
+              </div>
+              <div class="form-group">
+                <label for="fil-initial-g">Peso netto iniziale (g)</label>
+                <input id="fil-initial-g" class="form-control" type="number" step="50" min="50" value="1000" placeholder="1000">
+              </div>
+              <div class="form-group">
+                <label for="fil-low-threshold-g">Soglia esaurimento (g)</label>
+                <input id="fil-low-threshold-g" class="form-control" type="number" step="10" min="0" value="150" placeholder="150">
+              </div>
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label for="fil-location">Ubicazione *</label>
+            <input id="fil-location" class="form-control" type="text" placeholder="Es. Drybox A1 / Scaffale B2 / AMS 3" required>
+          </div>
+          <div class="form-group">
+            <label for="fil-price-kg">Costo (€/kg) <span class="opt">(opz.)</span></label>
+            <input id="fil-price-kg" class="form-control" type="number" step="0.5" min="0" placeholder="22.00">
+          </div>
+
+          <div class="form-group full">
+            <label for="fil-purchase-url">Link Acquisto / Fornitore <span class="opt">(opz. — store per riordino rapido)</span></label>
+            <div class="input-row">
+              <input id="fil-purchase-url" class="form-control" type="text" inputmode="url" placeholder="https://eu.store.bambulab.com/... oppure https://www.amazon.it/...">
+              <button type="button" id="btn-pick-tab-fil-url" class="btn btn-xs" title="Cattura URL da una scheda Chrome aperta">Tab</button>
+              <button type="button" id="btn-open-fil-url" class="btn btn-xs" title="Apri pagina prodotto">Apri</button>
+            </div>
+          </div>
+
+          <div class="form-group full">
+            <label for="fil-notes">Note tecniche <span class="opt">(opz. — parametri di stampa, essiccazione)</span></label>
+            <textarea id="fil-notes" class="form-control" style="min-height:46px;" placeholder="Es. Ugello 255°C · Piatto 70°C · Essiccazione 65°C per 6h..."></textarea>
+          </div>
         </div>
-
-        <button type="submit" class="sp-btn sp-btn-primary m-btn-block">Salva in Libreria Filamenti</button>
       </form>
-    </section>
-
-    <section id="sp-view-queue" class="sp-view hidden">
-      <div id="sp-queue-list" class="sp-list"></div>
-      <div id="sp-queue-empty" class="sp-empty hidden">Nessun ordine attivo in coda di stampa.</div>
-    </section>
-  </main>
-
-  <!-- Scanner QR -->
-  <div id="m-scan" class="m-sheet-screen m-scan hidden" role="dialog" aria-modal="true" aria-label="Scansiona etichetta">
-    <div class="m-scan-top">
-      <strong>Inquadra l'etichetta QR</strong>
-      <button type="button" id="m-scan-close" class="sp-btn">Chiudi</button>
-    </div>
-    <div class="m-scan-stage">
-      <video id="m-scan-video" playsinline muted></video>
-      <div class="m-scan-frame" aria-hidden="true"></div>
-      <div id="m-scan-msg" class="m-scan-msg hidden"></div>
-    </div>
-    <form id="m-scan-manual" class="m-scan-manual" autocomplete="off">
-      <label for="m-scan-code" class="sp-lbl">Oppure scrivi il codice</label>
-      <div class="sp-row">
-        <input id="m-scan-code" class="sp-input" type="text" placeholder="PAN-MON-001 o BAM-PETGCF-NER" autocapitalize="characters" enterkeyhint="go">
-        <button type="submit" class="sp-btn sp-btn-primary">Apri</button>
-      </div>
-    </form>
-  </div>
-
-  <!-- Scheda informazioni (bobina trovata via QR) -->
-  <div id="m-info" class="m-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="m-info-title">
-    <div class="m-bottom-sheet">
-      <div class="m-sheet-handle" aria-hidden="true"></div>
-      <h2 id="m-info-title">Bobina</h2>
-      <div id="m-info-body"></div>
-      <button type="button" id="m-info-close" class="sp-btn m-btn-block">Chiudi</button>
-    </div>
-  </div>
-
-  <!-- Menu impostazioni -->
-  <div id="m-menu" class="m-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="m-menu-title">
-    <div class="m-bottom-sheet">
-      <div class="m-sheet-handle" aria-hidden="true"></div>
-      <h2 id="m-menu-title">Impostazioni telefono</h2>
-
-      <div class="m-menu-row">
-        <div>
-          <div class="m-menu-label">Google Drive</div>
-          <div id="m-menu-drive" class="m-menu-sub">Non collegato</div>
+      <div class="modal-footer">
+        <div style="display:flex; gap:6px;">
+          <button type="button" id="btn-fil-delete" class="btn btn-sm btn-danger hidden">Elimina</button>
+          <button type="button" id="btn-fil-print-qr" class="btn btn-sm btn-copper hidden">Etichetta QR</button>
         </div>
-        <button type="button" id="m-menu-connect" class="sp-btn">Collega</button>
+        <div style="display:flex; gap:8px;">
+          <button type="button" class="btn btn-sm" data-close-modal="filament-modal">Annulla</button>
+          <button type="submit" form="filament-form" class="btn btn-sm btn-primary">Salva Filamento</button>
+        </div>
       </div>
-
-      <div class="m-menu-row">
-        <label for="m-photo-mode" class="m-menu-label">Foto da scaricare</label>
-        <select id="m-photo-mode" class="sp-input m-select">
-          <option value="cover">Solo copertina</option>
-          <option value="all">Tutte le foto</option>
-          <option value="none">Nessuna</option>
-        </select>
-      </div>
-
-      <div class="m-menu-row">
-        <label for="m-autosync" class="m-menu-label">Sincronizzazione automatica</label>
-        <select id="m-autosync" class="sp-input m-select">
-          <option value="true">Attiva</option>
-          <option value="false">Solo col pulsante</option>
-        </select>
-      </div>
-
-      <div class="m-menu-row">
-        <label for="m-theme" class="m-menu-label">Tema</label>
-        <select id="m-theme" class="sp-input m-select">
-          <option value="dark">Scuro</option>
-          <option value="light">Chiaro</option>
-        </select>
-      </div>
-
-      <div class="m-menu-row">
-        <label for="m-menu-operator" class="m-menu-label">Nome operatore</label>
-        <input id="m-menu-operator" class="sp-input m-select" type="text">
-      </div>
-
-      <div class="m-menu-actions">
-        <button type="button" id="m-menu-lock" class="sp-btn">Blocca ora</button>
-        <button type="button" id="m-menu-reset" class="sp-btn m-btn-danger">Scollega e cancella dati dal telefono</button>
-      </div>
-      <p id="m-menu-version" class="m-menu-foot"></p>
-      <button type="button" id="m-menu-close" class="sp-btn sp-btn-primary m-btn-block">Fatto</button>
     </div>
   </div>
 
-  <input id="m-photo-input" type="file" accept="image/*" capture="environment" class="hidden">
 
-  <div id="sp-toast" class="sp-toast hidden" role="status" aria-live="polite"></div>
 
+  <!-- =========================================================
+       WEIGH SPOOL CALCULATOR MODAL (Pesa Bobina con Tara — v4.1)
+  ========================================================== -->
+  <div id="weigh-spool-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Pesa Bobina">
+    <div class="modal modal-sm" style="max-width:480px;">
+      <div class="modal-header">
+        <h3 class="modal-title">
+          <span>Pesa Bobina</span>
+          <span id="ws-code-badge" class="id-chip">MOD-TIP-COL</span>
+        </h3>
+        <button type="button" class="btn btn-sm" data-close-modal="weigh-spool-modal">Chiudi</button>
+      </div>
+      <form id="weigh-spool-form" class="modal-body" autocomplete="off">
+        <div class="weigh-header-spool">
+          <span id="ws-swatch" class="spool-swatch"></span>
+          <div style="min-width:0; flex:1;">
+            <div id="ws-title" style="font-weight:800; font-size:13.5px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;"></div>
+            <div id="ws-current-rem" style="font-size:11.5px; color:var(--text-muted); font-family:var(--mono);"></div>
+          </div>
+        </div>
+
+        <div class="form-grid">
+          <div class="form-group">
+            <label for="ws-gross-g">Peso lordo sulla bilancia (g) *</label>
+            <input id="ws-gross-g" class="form-control" type="number" step="1" min="0" placeholder="Es. 640" style="font-family:var(--mono); font-size:15px; font-weight:800;" required>
+          </div>
+          <div class="form-group">
+            <label for="ws-tare-g">Tara bobina vuota (g) *</label>
+            <input id="ws-tare-g" class="form-control" type="number" step="1" min="0" value="250" placeholder="250" style="font-family:var(--mono); font-weight:700;" required>
+          </div>
+          <div class="form-group full">
+            <span style="font-size:11px; font-weight:700; color:var(--text-muted);">Preset tara rapida (1 clic):</span>
+            <div id="ws-tare-presets" class="tare-presets-wrap"></div>
+          </div>
+        </div>
+
+        <div class="weigh-preview-card">
+          <div class="weigh-preview-top">
+            <div>
+              <div style="font-size:11px; font-weight:700; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.05em;">Filamento netto residuo</div>
+              <div id="ws-net-big" class="weigh-net-big">— g</div>
+            </div>
+            <span id="ws-next-status" class="badge">Disponibile</span>
+          </div>
+          <div id="ws-formula-line" class="weigh-formula-line">Inserisci il peso letto sulla bilancia per calcolare il residuo.</div>
+          <div class="spool-meter-track">
+            <div id="ws-preview-fill" class="spool-meter-fill" style="width:0%;"></div>
+          </div>
+        </div>
+      </form>
+      <div class="modal-footer" style="justify-content:flex-end;">
+        <button type="button" class="btn btn-sm" data-close-modal="weigh-spool-modal">Annulla</button>
+        <button type="submit" form="weigh-spool-form" class="btn btn-sm btn-primary">Aggiorna Residuo</button>
+      </div>
+    </div>
+  </div>
+
+
+  <!-- =========================================================
+       THERMAL & A4 QR LABEL PRINT MODAL (50x30 / 62x29 / 57x32 / A4 — v4.3)
+  ========================================================== -->
+  <div id="label-print-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Stampa Etichette QR">
+    <div class="modal modal-sm" style="max-width:520px;">
+      <div class="modal-header">
+        <h3 class="modal-title">
+          <span>Stampa Etichette QR</span>
+          <span id="lp-count-chip" class="id-chip">1 etichetta</span>
+        </h3>
+        <button type="button" class="btn btn-sm" data-close-modal="label-print-modal">Chiudi</button>
+      </div>
+      <div class="modal-body">
+        <div class="label-format-grid" id="lp-format-grid">
+          <button type="button" class="label-fmt-btn" data-fmt="50x30">
+            <span class="label-fmt-title">Termica 50 × 30 mm</span>
+            <span class="label-fmt-sub">Phomemo · Niimbot · Zebra</span>
+          </button>
+          <button type="button" class="label-fmt-btn" data-fmt="62x29">
+            <span class="label-fmt-title">Termica 62 × 29 mm</span>
+            <span class="label-fmt-sub">Brother QL (DK-11209)</span>
+          </button>
+          <button type="button" class="label-fmt-btn" data-fmt="57x32">
+            <span class="label-fmt-title">Termica 57 × 32 mm</span>
+            <span class="label-fmt-sub">Dymo (11354 / Multi)</span>
+          </button>
+          <button type="button" class="label-fmt-btn" data-fmt="a4">
+            <span class="label-fmt-title">Foglio A4 (Griglia)</span>
+            <span class="label-fmt-sub">Stampante laser / inkjet</span>
+          </button>
+        </div>
+
+        <div class="label-preview-stage">
+          <div style="font-size:10.5px; font-weight:700; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.05em;">Anteprima Etichetta (1ª della coda)</div>
+          <div id="lp-preview-card" class="label-preview-card fmt-50x30">
+            <div id="lp-preview-qr" class="label-preview-qr"></div>
+            <div class="label-preview-info">
+              <div id="lp-preview-top" class="label-preview-top"></div>
+              <div id="lp-preview-code" class="label-preview-code"></div>
+              <div id="lp-preview-name" class="label-preview-name"></div>
+              <div id="lp-preview-meta" class="label-preview-meta"></div>
+            </div>
+          </div>
+          <div id="lp-hint" style="font-size:11px; color:var(--text-muted); text-align:center;">
+            Nella finestra di stampa seleziona la stampante termica e imposta Margini: Nessuno (Scala 100%).
+          </div>
+        </div>
+
+        <label style="display:flex; align-items:center; gap:7px; margin-top:11px; font-size:12px; color:var(--text-secondary); cursor:pointer;">
+          <input id="lp-save-default" type="checkbox" checked>
+          <span>Salva questo formato come predefinito per le prossime stampe</span>
+        </label>
+      </div>
+      <div class="modal-footer" style="justify-content:flex-end;">
+        <button type="button" class="btn btn-sm" data-close-modal="label-print-modal">Annulla</button>
+        <button type="button" id="btn-lp-print-now" class="btn btn-sm btn-primary">Stampa Ora</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================================================
+       KEYBOARD SHORTCUTS CHEAT-SHEET MODAL (?)
+  ========================================================== -->
+  <div id="shortcuts-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" style="z-index:200;">
+    <div class="modal modal-sm" style="max-width:600px;">
+      <div class="modal-header">
+        <h3 class="modal-title">Scorciatoie da Tastiera &amp; Flusso Rapido</h3>
+        <button type="button" class="btn btn-sm" data-close-modal="shortcuts-modal">Chiudi</button>
+      </div>
+      <div class="modal-body">
+        <div class="shortcuts-grid">
+          <div class="shortcut-row"><span>Command Palette rapida</span><span class="shortcut-keys"><kbd class="kbd-key">Ctrl</kbd><kbd class="kbd-key">K</kbd></span></div>
+          <div class="shortcut-row"><span>Apri codice esatto / QR</span><span class="shortcut-keys"><kbd class="kbd-key">Invio</kbd></span></div>
+          <div class="shortcut-row"><span>Nuovo Pezzo / Filamento</span><span class="shortcut-keys"><kbd class="kbd-key">N</kbd></span></div>
+          <div class="shortcut-row"><span>Salva scheda aperta</span><span class="shortcut-keys"><kbd class="kbd-key">Ctrl</kbd><kbd class="kbd-key">S</kbd></span></div>
+          <div class="shortcut-row"><span>Incolla screenshot in /Foto/</span><span class="shortcut-keys"><kbd class="kbd-key">Ctrl</kbd><kbd class="kbd-key">V</kbd></span></div>
+          <div class="shortcut-row"><span>Comprimi barra laterale</span><span class="shortcut-keys"><kbd class="kbd-key">[</kbd></span></div>
+          <div class="shortcut-row"><span>Catalogo / Coda / Filam. / DB / Imp.</span><span class="shortcut-keys"><kbd class="kbd-key">Alt</kbd><kbd class="kbd-key">1–5</kbd></span></div>
+          <div class="shortcut-row"><span>Chiudi finestra / Pulisci ricerca</span><span class="shortcut-keys"><kbd class="kbd-key">Esc</kbd></span></div>
+        </div>
+        <p style="margin:13px 0 0; font-size:12px; color:var(--text-muted); line-height:1.45;">
+          <strong>Suggerimento officina:</strong> dentro la scheda pezzo puoi trascinare file <code>.3mf</code>, <code>.stl</code>, foto o PDF <strong>ovunque</strong> nella finestra: PartVault li smista da solo nella cartella Drive corretta.
+        </p>
+      </div>
+    </div>
+  </div>
+
+
+  <!-- =========================================================
+       PRINT JOB QUEUE ADD / EDIT MODAL
+  ========================================================== -->
+  <div id="queue-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" style="z-index:185;">
+    <div class="modal modal-sm" style="max-width:580px;">
+      <div class="modal-header">
+        <h3 class="modal-title">
+          <span id="jqm-title">Nuovo Ordine in Coda di Stampa</span>
+          <span id="jqm-status-chip" class="qbadge qbadge-queued">In coda</span>
+        </h3>
+        <button type="button" class="btn btn-sm" data-close-modal="queue-modal">Chiudi</button>
+      </div>
+      <form id="queue-form" class="modal-body" autocomplete="off">
+        <div class="form-grid">
+          <div class="form-group full">
+            <label for="jq-part-id">Articolo dal Catalogo *</label>
+            <select id="jq-part-id" class="form-control" required>
+              <option value="">— Seleziona un pezzo —</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="jq-client">Cliente</label>
+            <input id="jq-client" class="form-control" type="text" placeholder="Es. Ragione Sociale Cliente / Scorta magazzino">
+          </div>
+          <div class="form-group">
+            <label for="jq-qty">Quantità da stampare *</label>
+            <input id="jq-qty" class="form-control" type="number" min="1" step="1" value="1" required>
+          </div>
+          <div class="form-group full">
+            <label for="jq-filament-id">Filamento assegnato</label>
+            <div id="jq-fil-color-bar" class="fil-color-filter-bar hidden" aria-label="Filtra filamenti per colore"></div>
+            <select id="jq-filament-id" class="form-control">
+              <option value="">— Nessun filamento specificato —</option>
+            </select>
+            <div id="jq-filament-alert" class="fil-avail-alert hidden"></div>
+          </div>
+          <div class="form-group">
+            <label for="jq-printer-id">Stampante assegnata</label>
+            <select id="jq-printer-id" class="form-control">
+              <option value="">— Qualsiasi stampante —</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="jq-status">Stato Ordine</label>
+            <select id="jq-status" class="form-control">
+              <option value="In coda">In coda</option>
+              <option value="In stampa">In stampa</option>
+              <option value="Pronto">Pronto</option>
+              <option value="Completato">Completato</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>Tempo Totale Stimato</label>
+            <div id="jq-est-time" class="form-control" style="font-family:var(--mono); font-weight:800; color:var(--copper);">—</div>
+          </div>
+          <div class="form-group full">
+            <label for="jq-notes">Note di produzione <span class="opt">(opz. — colore, urgenza, consegna)</span></label>
+            <textarea id="jq-notes" class="form-control" style="min-height:46px;" placeholder="Es. Consegna entro venerdì · 2 pezzi con inserto M6..."></textarea>
+          </div>
+        </div>
+      </form>
+      <div class="modal-footer">
+        <button type="button" id="btn-jq-delete" class="btn btn-sm btn-danger hidden">Elimina Ordine</button>
+        <div style="display:flex; gap:8px; margin-left:auto;">
+          <button type="button" class="btn btn-sm" data-close-modal="queue-modal">Annulla</button>
+          <button type="submit" form="queue-form" class="btn btn-sm btn-primary">Salva in Coda</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================================================
+       MULTI-PAGE COMMERCIAL CATALOG PDF GENERATOR MODAL
+  ========================================================== -->
+  <div id="catalog-pdf-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" style="z-index:190;">
+    <div class="modal modal-sm" style="max-width:600px;">
+      <div class="modal-header">
+        <h3 class="modal-title">
+          <span>Esporta Listino Catalogo PDF</span>
+          <span id="cpdf-match-count" class="id-chip">0 articoli</span>
+        </h3>
+        <button type="button" class="btn btn-sm" data-close-modal="catalog-pdf-modal">Chiudi</button>
+      </div>
+      <div class="modal-body">
+        <div class="info-banner" style="margin-bottom:12px;">
+          Genera un mini-catalogo commerciale multi-pagina con <strong>foto, codici, materiali e prezzi</strong>. Costi interni, usura, tempi di stampa e note interne restano sempre esclusi.
+        </div>
+        <div class="form-grid">
+          <div class="form-group full">
+            <label for="cpdf-title">Titolo Listino</label>
+            <input id="cpdf-title" class="form-control" type="text" placeholder="Es. Listino Ricambi Tecnici Panatta">
+          </div>
+          <div class="form-group">
+            <label for="cpdf-recipient">Cliente / Destinatario <span class="opt">(opz.)</span></label>
+            <input id="cpdf-recipient" class="form-control" type="text" placeholder="Es. Ragione Sociale / Centro Assistenza">
+          </div>
+          <div class="form-group">
+            <label for="cpdf-layout">Impaginazione PDF</label>
+            <select id="cpdf-layout" class="form-control">
+              <option value="grid">Schede Fotografiche (2 colonne per pagina)</option>
+              <option value="table">Listino Tabellare Compatto con miniatura</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="cpdf-brand">Filtra Marca</label>
+            <select id="cpdf-brand" class="form-control">
+              <option value="">Tutte le marche</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="cpdf-model">Filtra Modello</label>
+            <select id="cpdf-model" class="form-control">
+              <option value="">Tutti i modelli</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="cpdf-status">Stato Progetto da includere</label>
+            <select id="cpdf-status" class="form-control">
+              <option value="Definitivo">Solo Definitivi (Consigliato)</option>
+              <option value="def-ada">Definitivi + Adattabili</option>
+              <option value="all">Tutti i ricambi visibili</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="cpdf-show-specs">Dettagli tecnici mostrati</label>
+            <select id="cpdf-show-specs" class="form-control">
+              <option value="full">Materiale, Misure &amp; Descrizione cliente</option>
+              <option value="compact">Solo Codice, Nome, Foto &amp; Prezzo</option>
+            </select>
+          </div>
+          <div class="form-group full">
+            <label for="cpdf-footer-note">Note / Contatti a piè di pagina <span class="opt">(opz.)</span></label>
+            <input id="cpdf-footer-note" class="form-control" type="text" placeholder="Es. Ordini e info: WhatsApp 333-0000000 · Spedizione in tutta Italia">
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <span style="font-size:11.5px; color:var(--text-muted);">Usa "Salva come PDF" nella finestra di stampa.</span>
+        <div style="display:flex; gap:8px;">
+          <button type="button" class="btn btn-sm" data-close-modal="catalog-pdf-modal">Annulla</button>
+          <button type="button" id="btn-generate-catalog-pdf" class="btn btn-sm btn-primary">Genera &amp; Stampa Listino PDF</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+
+  <!-- =========================================================
+       COMMAND PALETTE (macOS / Linear Style — Ctrl+K)
+  ========================================================== -->
+  <div id="cmd-palette-modal" class="cmd-backdrop hidden" role="dialog" aria-modal="true" aria-label="Command Palette">
+    <div class="cmd-dialog">
+      <div class="cmd-search-head">
+        <svg class="ico" style="color:var(--copper);" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
+        <input id="cmd-palette-input" type="text" autocomplete="off" placeholder="Cerca articolo, filamento, ordine o comando (es. Listino PDF, Coda, Nuovo)...">
+        <kbd class="kbd-key">Esc</kbd>
+      </div>
+      <div id="cmd-palette-list" class="cmd-list"></div>
+      <div class="cmd-footer">
+        <div class="cmd-footer-keys">
+          <span><kbd class="kbd-key">&uarr;</kbd> <kbd class="kbd-key">&darr;</kbd> Naviga</span>
+          <span><kbd class="kbd-key">Invio</kbd> Esegui</span>
+          <span><kbd class="kbd-key">Esc</kbd> Chiudi</span>
+        </div>
+        <span id="cmd-palette-count" style="font-family:var(--mono);"></span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Custom Confirm Modal -->
+  <div id="confirm-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal modal-sm">
+      <div class="modal-header">
+        <h3 class="modal-title" id="confirm-title">Conferma azione</h3>
+      </div>
+      <div class="modal-body">
+        <p id="confirm-message" style="margin:0; font-size:13.5px; line-height:1.5; color:var(--text-secondary); white-space:pre-line;"></p>
+      </div>
+      <div class="modal-footer" style="justify-content:flex-end;">
+        <button type="button" id="confirm-cancel-btn" class="btn btn-sm">Annulla</button>
+        <button type="button" id="confirm-ok-btn" class="btn btn-sm btn-danger">Conferma</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Lightbox -->
+  <div id="lightbox" class="lightbox hidden" role="dialog" aria-modal="true" aria-label="Anteprima immagine">
+    <button type="button" id="btn-lightbox-close" class="lightbox-close-btn">Chiudi (Esc)</button>
+    <img id="lightbox-img" alt="Anteprima foto">
+  </div>
+
+  <!-- Print Sheet A4 -->
+  <div id="print-sheet"></div>
+
+  <!-- Toasts -->
+  <div id="toast-container" class="toast-container"></div>
+
+  <!-- External MV3 Scripts -->
   <script src="platform.js"></script>
   <script src="db.js"></script>
-  <script src="spoolmandb.js"></script>
+  <script src="combobox.js"></script>
+  <script src="parser3mf.js"></script>
+  <script src="viewer3d.js"></script>
+  <script src="qrcode.js"></script>
   <script src="drive_sync.js"></script>
-  <script src="mobile.js"></script>
-  <script src="sidepanel.js"></script>
+  <script src="sheets_sync.js"></script>
+  <script src="spoolmandb.js"></script>
+  <script src="team_config.js"></script>
+  <script src="app.js"></script>
+  <script src="pwa.js"></script>
 </body>
 </html>

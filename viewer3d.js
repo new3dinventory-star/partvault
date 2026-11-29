@@ -1,0 +1,696 @@
+// PartVault v3.9 — Offline WebGL 3D Studio Viewer (.STL, .3MF & .GCODE)
+// Fix v3.1: vero wireframe a 3 spigoli per triangolo, viste camera preset (Iso/Fronte/Lato/Alto),
+// selettore materiale/colore (Acciaio/Rame/Grafite) e doppio clic per reset vista.
+
+const Viewer3D = (() => {
+  let canvas = null;
+  let gl = null;
+  let program = null;
+  let locs = null;
+  let posBuffer = null;
+  let normBuffer = null;
+  let wireBuffer = null;
+  let gridBuffer = null;
+  let gridVertexCount = 0;
+  let vertexCount = 0;
+  let wireVertexCount = 0;
+  let renderKind = 'mesh'; // 'mesh' | 'gcode'
+  let rafId = null;
+
+  let yaw = 0.68;
+  let pitch = 0.45;
+  let distance = 2.6;
+  let autoRotate = true;
+  let wireframe = false;
+  let showGrid = true;
+  let bgMode = 'studio-dark';
+  let onAutoRotateChangeCb = null;
+  let resizeObserver = null;
+  let dragging = false;
+  let lastX = 0;
+  let lastY = 0;
+  let currentDims = null;
+
+  const MATERIALS = {
+    cobalt: [0.20, 0.76, 0.71],
+    copper: [0.96, 0.78, 0.26],
+    graphite: [0.58, 0.63, 0.70]
+  };
+  let activeMaterial = 'cobalt';
+
+  function parseSTL(buffer) {
+    const view = new DataView(buffer);
+    const byteLen = buffer.byteLength;
+
+    if (byteLen >= 84) {
+      const triCount = view.getUint32(80, true);
+      if (triCount > 0 && 84 + triCount * 50 === byteLen) {
+        const pos = new Float32Array(triCount * 9);
+        let offset = 84;
+        let ptr = 0;
+        for (let i = 0; i < triCount; i++) {
+          offset += 12;
+          for (let v = 0; v < 3; v++) {
+            pos[ptr++] = view.getFloat32(offset, true);
+            pos[ptr++] = view.getFloat32(offset + 4, true);
+            pos[ptr++] = view.getFloat32(offset + 8, true);
+            offset += 12;
+          }
+          offset += 2;
+        }
+        return pos;
+      }
+    }
+
+    const text = new TextDecoder('utf-8').decode(buffer);
+    const out = [];
+    const rx = /vertex\s+([-+]?\d*\.?\d+(?:[eE][-+]?\d+)?)\s+([-+]?\d*\.?\d+(?:[eE][-+]?\d+)?)\s+([-+]?\d*\.?\d+(?:[eE][-+]?\d+)?)/gi;
+    let m;
+    while ((m = rx.exec(text)) !== null) {
+      out.push(parseFloat(m[1]), parseFloat(m[2]), parseFloat(m[3]));
+    }
+    if (out.length < 9) throw new Error('File STL vuoto o formato non riconosciuto.');
+    return new Float32Array(out);
+  }
+
+  function normalizeAndComputeNormals(rawPos) {
+    let minX = Infinity, minY = Infinity, minZ = Infinity;
+    let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+
+    for (let i = 0; i < rawPos.length; i += 3) {
+      const x = rawPos[i], y = rawPos[i + 1], z = rawPos[i + 2];
+      if (x < minX) minX = x; if (x > maxX) maxX = x;
+      if (y < minY) minY = y; if (y > maxY) maxY = y;
+      if (z < minZ) minZ = z; if (z > maxZ) maxZ = z;
+    }
+
+    const sizeX = maxX - minX;
+    const sizeY = maxY - minY;
+    const sizeZ = maxZ - minZ;
+    const maxDim = Math.max(sizeX, sizeY, sizeZ, 0.0001);
+    const scale = 1.65 / maxDim;
+    const cx = (minX + maxX) * 0.5;
+    const cy = (minY + maxY) * 0.5;
+    const cz = (minZ + maxZ) * 0.5;
+
+    const pos = new Float32Array(rawPos.length);
+    const norm = new Float32Array(rawPos.length);
+    const triTotal = Math.floor(rawPos.length / 9);
+    // Cap wireframe density to 85k triangles (~510k line vertices) for smooth 60fps
+    const wireStride = Math.max(1, Math.ceil(triTotal / 85000));
+    const wireCap = Math.ceil(triTotal / wireStride) * 18;
+    const wire = new Float32Array(wireCap);
+    let wp = 0;
+
+    for (let t = 0; t < triTotal; t++) {
+      const i = t * 9;
+      const ax = (rawPos[i] - cx) * scale;
+      const ay = (rawPos[i + 2] - cz) * scale;
+      const az = -(rawPos[i + 1] - cy) * scale;
+
+      const bx = (rawPos[i + 3] - cx) * scale;
+      const by = (rawPos[i + 5] - cz) * scale;
+      const bz = -(rawPos[i + 4] - cy) * scale;
+
+      const cx2 = (rawPos[i + 6] - cx) * scale;
+      const cy2 = (rawPos[i + 8] - cz) * scale;
+      const cz2 = -(rawPos[i + 7] - cy) * scale;
+
+      pos[i] = ax; pos[i + 1] = ay; pos[i + 2] = az;
+      pos[i + 3] = bx; pos[i + 4] = by; pos[i + 5] = bz;
+      pos[i + 6] = cx2; pos[i + 7] = cy2; pos[i + 8] = cz2;
+
+      const ux = bx - ax, uy = by - ay, uz = bz - az;
+      const vx = cx2 - ax, vy = cy2 - ay, vz = cz2 - az;
+      let nx = uy * vz - uz * vy;
+      let ny = uz * vx - ux * vz;
+      let nz = ux * vy - uy * vx;
+      const len = Math.hypot(nx, ny, nz) || 1;
+      nx /= len; ny /= len; nz /= len;
+
+      norm[i] = nx; norm[i + 1] = ny; norm[i + 2] = nz;
+      norm[i + 3] = nx; norm[i + 4] = ny; norm[i + 5] = nz;
+      norm[i + 6] = nx; norm[i + 7] = ny; norm[i + 8] = nz;
+
+      if (t % wireStride === 0 && wp + 18 <= wire.length) {
+        // 3 true triangle edges: A-B, B-C, C-A
+        wire[wp++] = ax; wire[wp++] = ay; wire[wp++] = az;
+        wire[wp++] = bx; wire[wp++] = by; wire[wp++] = bz;
+        wire[wp++] = bx; wire[wp++] = by; wire[wp++] = bz;
+        wire[wp++] = cx2; wire[wp++] = cy2; wire[wp++] = cz2;
+        wire[wp++] = cx2; wire[wp++] = cy2; wire[wp++] = cz2;
+        wire[wp++] = ax; wire[wp++] = ay; wire[wp++] = az;
+      }
+    }
+
+    const minYNorm = -(sizeZ * 0.5) * scale;
+    return {
+      positions: pos,
+      normals: norm,
+      wireframePositions: wire.subarray(0, wp),
+      floorY: minYNorm - 0.02,
+      dimensions: {
+        x: Math.round(sizeX * 10) / 10,
+        y: Math.round(sizeY * 10) / 10,
+        z: Math.round(sizeZ * 10) / 10
+      },
+      triangles: triTotal
+    };
+  }
+
+  function normalizeLineSegments(rawLines) {
+    let minX = Infinity, minY = Infinity, minZ = Infinity;
+    let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+    for (let i = 0; i < rawLines.length; i += 3) {
+      const x = rawLines[i], y = rawLines[i + 1], z = rawLines[i + 2];
+      if (x < minX) minX = x; if (x > maxX) maxX = x;
+      if (y < minY) minY = y; if (y > maxY) maxY = y;
+      if (z < minZ) minZ = z; if (z > maxZ) maxZ = z;
+    }
+    const sizeX = maxX - minX;
+    const sizeY = maxY - minY;
+    const sizeZ = maxZ - minZ;
+    const maxDim = Math.max(sizeX, sizeY, sizeZ, 0.0001);
+    const scale = 1.65 / maxDim;
+    const cx = (minX + maxX) * 0.5;
+    const cy = (minY + maxY) * 0.5;
+    const cz = (minZ + maxZ) * 0.5;
+
+    const out = new Float32Array(rawLines.length);
+    for (let i = 0; i < rawLines.length; i += 3) {
+      out[i] = (rawLines[i] - cx) * scale;
+      out[i + 1] = (rawLines[i + 2] - cz) * scale;
+      out[i + 2] = -(rawLines[i + 1] - cy) * scale;
+    }
+    const minYNorm = -(sizeZ * 0.5) * scale;
+    return {
+      linePositions: out,
+      floorY: minYNorm - 0.02,
+      dimensions: {
+        x: Math.round(sizeX * 10) / 10,
+        y: Math.round(sizeY * 10) / 10,
+        z: Math.round(sizeZ * 10) / 10
+      },
+      segments: Math.floor(rawLines.length / 6)
+    };
+  }
+
+  function mat4Perspective(fovRad, aspect, near, far) {
+    const f = 1 / Math.tan(fovRad / 2);
+    const nf = 1 / (near - far);
+    return new Float32Array([
+      f / aspect, 0, 0, 0,
+      0, f, 0, 0,
+      0, 0, (far + near) * nf, -1,
+      0, 0, 2 * far * near * nf, 0
+    ]);
+  }
+
+  function mat4LookAt(eye, center, up) {
+    let zx = eye[0] - center[0], zy = eye[1] - center[1], zz = eye[2] - center[2];
+    let len = Math.hypot(zx, zy, zz) || 1;
+    zx /= len; zy /= len; zz /= len;
+
+    let xx = up[1] * zz - up[2] * zy;
+    let xy = up[2] * zx - up[0] * zz;
+    let xz = up[0] * zy - up[1] * zx;
+    len = Math.hypot(xx, xy, xz) || 1;
+    xx /= len; xy /= len; xz /= len;
+
+    const yx = zy * xz - zz * xy;
+    const yy = zz * xx - zx * xz;
+    const yz = zx * xy - zy * xx;
+
+    return new Float32Array([
+      xx, yx, zx, 0,
+      xy, yy, zy, 0,
+      xz, yz, zz, 0,
+      -(xx * eye[0] + xy * eye[1] + xz * eye[2]),
+      -(yx * eye[0] + yy * eye[1] + yz * eye[2]),
+      -(zx * eye[0] + zy * eye[1] + zz * eye[2]),
+      1
+    ]);
+  }
+
+  function mat4Mul(a, b) {
+    const out = new Float32Array(16);
+    for (let c = 0; c < 4; c++) {
+      for (let r = 0; r < 4; r++) {
+        out[c * 4 + r] =
+          a[0 * 4 + r] * b[c * 4 + 0] +
+          a[1 * 4 + r] * b[c * 4 + 1] +
+          a[2 * 4 + r] * b[c * 4 + 2] +
+          a[3 * 4 + r] * b[c * 4 + 3];
+      }
+    }
+    return out;
+  }
+
+  function compileShader(type, src) {
+    const sh = gl.createShader(type);
+    gl.shaderSource(sh, src);
+    gl.compileShader(sh);
+    if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+      throw new Error(gl.getShaderInfoLog(sh) || 'Errore shader WebGL.');
+    }
+    return sh;
+  }
+
+  function initWebGL(canvasEl) {
+    canvas = canvasEl;
+    const ctxOpts = { antialias: true, alpha: true, premultipliedAlpha: false, preserveDrawingBuffer: true };
+    gl = canvas.getContext('webgl', ctxOpts) || canvas.getContext('experimental-webgl', ctxOpts);
+    if (!gl) throw new Error('WebGL non disponibile su questo dispositivo.');
+
+    const vs = compileShader(gl.VERTEX_SHADER, `
+      attribute vec3 aPos;
+      attribute vec3 aNorm;
+      uniform mat4 uMVP;
+      varying vec3 vNorm;
+      void main() {
+        vNorm = aNorm;
+        gl_Position = uMVP * vec4(aPos, 1.0);
+      }
+    `);
+
+    const fs = compileShader(gl.FRAGMENT_SHADER, `
+      precision mediump float;
+      varying vec3 vNorm;
+      uniform vec3 uBaseColor;
+      uniform float uFlatMode;
+      uniform float uAlpha;
+      void main() {
+        if (uFlatMode > 0.5) {
+          gl_FragColor = vec4(uBaseColor, uAlpha);
+          return;
+        }
+        vec3 n = normalize(vNorm);
+        vec3 l1 = normalize(vec3(0.6, 0.85, 0.55));
+        vec3 l2 = normalize(vec3(-0.7, 0.3, -0.5));
+        float d1 = max(dot(n, l1), 0.0);
+        float d2 = max(dot(n, l2), 0.0);
+        float hemi = 0.5 + 0.5 * n.y;
+        vec3 col = uBaseColor * (0.28 + 0.62 * d1 + 0.24 * hemi) + vec3(0.91, 0.55, 0.35) * (0.18 * d2);
+        gl_FragColor = vec4(col, 1.0);
+      }
+    `);
+
+    program = gl.createProgram();
+    gl.attachShader(program, vs);
+    gl.attachShader(program, fs);
+    gl.linkProgram(program);
+    gl.useProgram(program);
+
+    locs = {
+      uMVP: gl.getUniformLocation(program, 'uMVP'),
+      uBaseColor: gl.getUniformLocation(program, 'uBaseColor'),
+      uFlatMode: gl.getUniformLocation(program, 'uFlatMode'),
+      uAlpha: gl.getUniformLocation(program, 'uAlpha'),
+      aPos: gl.getAttribLocation(program, 'aPos'),
+      aNorm: gl.getAttribLocation(program, 'aNorm')
+    };
+
+    posBuffer = gl.createBuffer();
+    normBuffer = gl.createBuffer();
+    wireBuffer = gl.createBuffer();
+    gridBuffer = gl.createBuffer();
+
+    bindInteraction();
+  }
+
+  function buildFloorGrid(floorY) {
+    const lines = [];
+    const extent = 1.6;
+    const steps = 10;
+    const step = (extent * 2) / steps;
+    for (let i = 0; i <= steps; i++) {
+      const p = -extent + i * step;
+      lines.push(p, floorY, -extent, p, floorY, extent);
+      lines.push(-extent, floorY, p, extent, floorY, p);
+    }
+    gridVertexCount = lines.length / 3;
+    gl.bindBuffer(gl.ARRAY_BUFFER, gridBuffer);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(lines), gl.STATIC_DRAW);
+  }
+
+  function bindInteraction() {
+    if (canvas._pvBound) return;
+    canvas._pvBound = true;
+
+    canvas.addEventListener('pointerdown', (e) => {
+      dragging = true;
+      if (autoRotate) {
+        autoRotate = false;
+        if (typeof onAutoRotateChangeCb === 'function') onAutoRotateChangeCb(false);
+      }
+      lastX = e.clientX;
+      lastY = e.clientY;
+      try { canvas.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+      requestRender();
+    });
+    canvas.addEventListener('pointermove', (e) => {
+      if (!dragging) return;
+      const dx = e.clientX - lastX;
+      const dy = e.clientY - lastY;
+      lastX = e.clientX;
+      lastY = e.clientY;
+      yaw += dx * 0.01;
+      pitch = Math.max(-1.48, Math.min(1.48, pitch + dy * 0.01));
+      requestRender();
+    });
+    canvas.addEventListener('pointerup', () => { dragging = false; });
+    canvas.addEventListener('pointercancel', () => { dragging = false; });
+    canvas.addEventListener('dblclick', () => { resetCamera(); });
+    canvas.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      distance = Math.max(1.05, Math.min(7.2, distance + e.deltaY * 0.0022));
+      requestRender();
+    }, { passive: false });
+
+    if (typeof ResizeObserver !== 'undefined') {
+      resizeObserver = new ResizeObserver(() => requestRender());
+      resizeObserver.observe(canvas);
+    } else {
+      window.addEventListener('resize', () => requestRender());
+    }
+  }
+
+  function drawScene(w, h, includeGrid = true) {
+    gl.viewport(0, 0, w, h);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.enable(gl.DEPTH_TEST);
+    gl.enable(gl.BLEND);
+    gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+
+    const ex = Math.cos(pitch) * Math.sin(yaw) * distance;
+    const ey = Math.sin(pitch) * distance;
+    const ez = Math.cos(pitch) * Math.cos(yaw) * distance;
+
+    const proj = mat4Perspective(Math.PI / 4, w / h, 0.05, 50);
+    const view = mat4LookAt([ex, ey, ez], [0, 0, 0], [0, 1, 0]);
+    const mvp = mat4Mul(proj, view);
+
+    gl.useProgram(program);
+    const { uMVP, uBaseColor, uFlatMode, uAlpha, aPos, aNorm } = locs;
+
+    gl.uniformMatrix4fv(uMVP, false, mvp);
+
+    // 1) Floor reference grid (adapts contrast for light vs dark studio backgrounds)
+    if (includeGrid && gridVertexCount > 0) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, gridBuffer);
+      gl.enableVertexAttribArray(aPos);
+      gl.vertexAttribPointer(aPos, 3, gl.FLOAT, false, 0, 0);
+      gl.disableVertexAttribArray(aNorm);
+      gl.vertexAttrib3f(aNorm, 0, 1, 0);
+      gl.uniform1f(uFlatMode, 1.0);
+      if (bgMode === 'studio-light') {
+        gl.uniform1f(uAlpha, 0.30);
+        gl.uniform3f(uBaseColor, 0.25, 0.29, 0.36);
+      } else {
+        gl.uniform1f(uAlpha, 0.30);
+        gl.uniform3f(uBaseColor, 0.58, 0.64, 0.72);
+      }
+      gl.drawArrays(gl.LINES, 0, gridVertexCount);
+    }
+
+    // 2) Part Mesh (Solid / Wireframe) OR G-code Toolpath Lines
+    const matCol = MATERIALS[activeMaterial] || MATERIALS.cobalt;
+    if (renderKind === 'gcode' && wireVertexCount > 0) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, wireBuffer);
+      gl.enableVertexAttribArray(aPos);
+      gl.vertexAttribPointer(aPos, 3, gl.FLOAT, false, 0, 0);
+      gl.disableVertexAttribArray(aNorm);
+      gl.vertexAttrib3f(aNorm, 0, 1, 0);
+      gl.uniform1f(uFlatMode, 1.0);
+      gl.uniform1f(uAlpha, 0.92);
+      gl.uniform3f(uBaseColor, matCol[0], matCol[1], matCol[2]);
+      gl.drawArrays(gl.LINES, 0, wireVertexCount);
+    } else if (wireframe && wireVertexCount > 0) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, wireBuffer);
+      gl.enableVertexAttribArray(aPos);
+      gl.vertexAttribPointer(aPos, 3, gl.FLOAT, false, 0, 0);
+      gl.disableVertexAttribArray(aNorm);
+      gl.vertexAttrib3f(aNorm, 0, 1, 0);
+      gl.uniform1f(uFlatMode, 1.0);
+      gl.uniform1f(uAlpha, 0.88);
+      gl.uniform3f(uBaseColor, matCol[0], matCol[1], matCol[2]);
+      gl.drawArrays(gl.LINES, 0, wireVertexCount);
+    } else if (vertexCount > 0) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, posBuffer);
+      gl.enableVertexAttribArray(aPos);
+      gl.vertexAttribPointer(aPos, 3, gl.FLOAT, false, 0, 0);
+
+      gl.bindBuffer(gl.ARRAY_BUFFER, normBuffer);
+      gl.enableVertexAttribArray(aNorm);
+      gl.vertexAttribPointer(aNorm, 3, gl.FLOAT, false, 0, 0);
+
+      gl.uniform1f(uFlatMode, 0.0);
+      gl.uniform1f(uAlpha, 1.0);
+      gl.uniform3f(uBaseColor, matCol[0], matCol[1], matCol[2]);
+      gl.drawArrays(gl.TRIANGLES, 0, vertexCount);
+    }
+  }
+
+  function requestRender() {
+    if (!rafId && gl && canvas) {
+      rafId = requestAnimationFrame(renderFrame);
+    }
+  }
+
+  function renderFrame() {
+    rafId = null;
+    if (!gl || !canvas) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = Math.max(1, Math.floor(canvas.clientWidth * dpr));
+    const h = Math.max(1, Math.floor(canvas.clientHeight * dpr));
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w;
+      canvas.height = h;
+    }
+    if (autoRotate && !dragging) yaw += 0.0055;
+    drawScene(w, h, showGrid);
+    if (autoRotate || dragging) {
+      rafId = requestAnimationFrame(renderFrame);
+    }
+  }
+
+  async function captureSnapshot({ background = null, includeGrid = false } = {}) {
+    if (!gl || !canvas || (vertexCount === 0 && wireVertexCount === 0)) {
+      throw new Error('Nessun modello 3D caricato da fotografare.');
+    }
+    const mode = background || bgMode || 'studio-dark';
+    const prevBg = bgMode;
+    bgMode = mode;
+
+    const prevW = canvas.width || 900;
+    const prevH = canvas.height || 560;
+    const shotW = 1280;
+    const shotH = 800;
+
+    canvas.width = shotW;
+    canvas.height = shotH;
+    drawScene(shotW, shotH, !!includeGrid);
+    gl.finish();
+
+    const outCanvas = document.createElement('canvas');
+    outCanvas.width = shotW;
+    outCanvas.height = shotH;
+    const ctx = outCanvas.getContext('2d');
+    ctx.clearRect(0, 0, shotW, shotH);
+
+    if (mode === 'studio-dark') {
+      const grad = ctx.createRadialGradient(shotW * 0.5, shotH * 0.42, 40, shotW * 0.5, shotH * 0.5, shotW * 0.65);
+      grad.addColorStop(0, '#2E3540');
+      grad.addColorStop(0.65, '#1C2027');
+      grad.addColorStop(1, '#15191E');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, shotW, shotH);
+    } else if (mode === 'studio-light') {
+      const grad = ctx.createRadialGradient(shotW * 0.5, shotH * 0.42, 40, shotW * 0.5, shotH * 0.5, shotW * 0.68);
+      grad.addColorStop(0, '#ffffff');
+      grad.addColorStop(0.7, '#EEF0F2');
+      grad.addColorStop(1, '#D9DDE2');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, shotW, shotH);
+    }
+
+    ctx.drawImage(canvas, 0, 0, shotW, shotH);
+
+    // Restore interactive canvas state immediately
+    bgMode = prevBg;
+    canvas.width = prevW;
+    canvas.height = prevH;
+    drawScene(prevW, prevH, showGrid);
+
+    return new Promise((resolve, reject) => {
+      outCanvas.toBlob((blob) => {
+        if (!blob) reject(new Error('Impossibile generare immagine PNG dal Viewer 3D.'));
+        else resolve(blob);
+      }, 'image/png');
+    });
+  }
+
+  async function loadBlob(canvasEl, blob, filename = '') {
+    stop();
+    if (!gl || canvas !== canvasEl) initWebGL(canvasEl);
+
+    let geom = null;
+    if (/\.3mf$/i.test(filename)) {
+      geom = await Parser3MF.extractGeometry(blob);
+    } else if (/\.gcode$/i.test(filename)) {
+      const txt = await blob.text();
+      const segRes = Parser3MF.extractGcodeSegments(txt);
+      if (!segRes || segRes.positions.length < 6) {
+        throw new Error('Nessun percorso di estrusione trovato in questo file G-code.');
+      }
+      geom = { kind: 'gcode', positions: segRes.positions, segments: segRes.segments };
+    } else {
+      const buf = await blob.arrayBuffer();
+      geom = { kind: 'mesh', positions: parseSTL(buf) };
+    }
+
+    if (geom.kind === 'gcode') {
+      const linesData = normalizeLineSegments(geom.positions);
+      renderKind = 'gcode';
+      vertexCount = 0;
+      wireVertexCount = linesData.linePositions.length / 3;
+      currentDims = linesData.dimensions;
+
+      gl.bindBuffer(gl.ARRAY_BUFFER, wireBuffer);
+      gl.bufferData(gl.ARRAY_BUFFER, linesData.linePositions, gl.STATIC_DRAW);
+      buildFloorGrid(linesData.floorY);
+
+      yaw = 0.68;
+      pitch = 0.45;
+      distance = 2.6;
+      autoRotate = true;
+      wireframe = false;
+
+      rafId = requestAnimationFrame(renderFrame);
+      return {
+        mode: 'gcode',
+        dimensions: linesData.dimensions,
+        dimensionsText: `${linesData.dimensions.x} × ${linesData.dimensions.y} × ${linesData.dimensions.z} mm`,
+        triangles: 0,
+        segments: linesData.segments
+      };
+    }
+
+    const mesh = normalizeAndComputeNormals(geom.positions);
+    renderKind = 'mesh';
+    vertexCount = mesh.positions.length / 3;
+    wireVertexCount = mesh.wireframePositions.length / 3;
+    currentDims = mesh.dimensions;
+
+    gl.bindBuffer(gl.ARRAY_BUFFER, posBuffer);
+    gl.bufferData(gl.ARRAY_BUFFER, mesh.positions, gl.STATIC_DRAW);
+
+    gl.bindBuffer(gl.ARRAY_BUFFER, normBuffer);
+    gl.bufferData(gl.ARRAY_BUFFER, mesh.normals, gl.STATIC_DRAW);
+
+    gl.bindBuffer(gl.ARRAY_BUFFER, wireBuffer);
+    gl.bufferData(gl.ARRAY_BUFFER, mesh.wireframePositions, gl.STATIC_DRAW);
+
+    buildFloorGrid(mesh.floorY);
+
+    yaw = 0.68;
+    pitch = 0.45;
+    distance = 2.6;
+    autoRotate = true;
+    wireframe = false;
+
+    rafId = requestAnimationFrame(renderFrame);
+    return {
+      mode: 'mesh',
+      dimensions: mesh.dimensions,
+      dimensionsText: `${mesh.dimensions.x} × ${mesh.dimensions.y} × ${mesh.dimensions.z} mm`,
+      triangles: mesh.triangles,
+      segments: 0
+    };
+  }
+
+  function setPresetView(preset) {
+    autoRotate = false;
+    distance = 2.55;
+    if (preset === 'front') { yaw = 0; pitch = 0.02; }
+    else if (preset === 'side') { yaw = Math.PI / 2; pitch = 0.02; }
+    else if (preset === 'top') { yaw = 0; pitch = 1.46; }
+    else { yaw = 0.68; pitch = 0.45; }
+    requestRender();
+  }
+
+  function setMaterial(name) {
+    if (MATERIALS[name]) {
+      activeMaterial = name;
+      requestRender();
+    }
+  }
+
+  function resetCamera() {
+    yaw = 0.68;
+    pitch = 0.45;
+    distance = 2.6;
+    requestRender();
+  }
+
+  function toggleAutoRotate() {
+    autoRotate = !autoRotate;
+    if (autoRotate) requestRender();
+    return autoRotate;
+  }
+
+  function toggleWireframe() {
+    wireframe = !wireframe;
+    requestRender();
+    return wireframe;
+  }
+
+  function toggleGrid() {
+    showGrid = !showGrid;
+    requestRender();
+    return showGrid;
+  }
+
+  function setGridVisible(flag) {
+    showGrid = !!flag;
+    requestRender();
+  }
+
+  function setBackgroundMode(mode) {
+    bgMode = ['studio-dark', 'studio-light', 'transparent'].includes(mode) ? mode : 'studio-dark';
+    requestRender();
+  }
+
+  function setOnAutoRotateChange(fn) {
+    onAutoRotateChangeCb = typeof fn === 'function' ? fn : null;
+  }
+
+  function getCurrentDimensionsText() {
+    if (!currentDims) return '';
+    return `${currentDims.x} × ${currentDims.y} × ${currentDims.z} mm`;
+  }
+
+  function stop() {
+    if (rafId) {
+      cancelAnimationFrame(rafId);
+      rafId = null;
+    }
+  }
+
+  return {
+    loadBlob,
+    setPresetView,
+    setMaterial,
+    resetCamera,
+    toggleAutoRotate,
+    toggleWireframe,
+    toggleGrid,
+    setGridVisible,
+    setBackgroundMode,
+    setOnAutoRotateChange,
+    getCurrentDimensionsText,
+    captureSnapshot,
+    stop
+  };
+})();
