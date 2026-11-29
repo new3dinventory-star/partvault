@@ -489,13 +489,79 @@
 
   // ---------- Multi-Printer Profiles, Build Plate Presets & Fit Check Engine ----------
   const PRINTER_BED_PRESETS = [
-    { key: '256x256x256', x: 256, y: 256, z: 256, label: '256 × 256 × 256 mm (Bambu X1C / P1S / A1)' },
-    { key: '180x180x180', x: 180, y: 180, z: 180, label: '180 × 180 × 180 mm (Bambu A1 mini / Prusa MINI)' },
-    { key: '250x210x220', x: 250, y: 210, z: 220, label: '250 × 210 × 220 mm (Prusa MK4 / MK3S+)' },
-    { key: '220x220x250', x: 220, y: 220, z: 250, label: '220 × 220 × 250 mm (Ender 3 / Creality K1)' },
-    { key: '300x300x300', x: 300, y: 300, z: 300, label: '300 × 300 × 300 mm (K1 Max / Voron 300)' },
-    { key: '350x350x350', x: 350, y: 350, z: 350, label: '350 × 350 × 350 mm (Voron 350 / Grande formato)' }
+    // Camera Chiusa (CoreXY / Enclosed)
+    { key: 'bambu-x1c', group: 'Camera Chiusa', name: 'Bambu Lab X1C / X1E / P1S', x: 256, y: 256, z: 256, label: 'Bambu Lab X1C / X1E / P1S (256 × 256 × 256 mm)' },
+    { key: 'bambu-h2d', group: 'Camera Chiusa', name: 'Bambu Lab H2D', x: 350, y: 320, z: 325, label: 'Bambu Lab H2D (350 × 320 × 325 mm)' },
+    { key: 'prusa-core-one', group: 'Camera Chiusa', name: 'Prusa CORE One', x: 250, y: 220, z: 270, label: 'Prusa CORE One (250 × 220 × 270 mm)' },
+    { key: 'creality-k1', group: 'Camera Chiusa', name: 'Creality K1 / K1C', x: 220, y: 220, z: 250, label: 'Creality K1 / K1C (220 × 220 × 250 mm)' },
+    { key: 'creality-k1-max', group: 'Camera Chiusa', name: 'Creality K1 Max', x: 300, y: 300, z: 300, label: 'Creality K1 Max (300 × 300 × 300 mm)' },
+    { key: 'creality-k2-plus', group: 'Camera Chiusa', name: 'Creality K2 Plus', x: 350, y: 350, z: 350, label: 'Creality K2 Plus (350 × 350 × 350 mm)' },
+    { key: 'qidi-q1-pro', group: 'Camera Chiusa', name: 'QIDI Q1 Pro', x: 245, y: 245, z: 240, label: 'QIDI Q1 Pro (245 × 245 × 240 mm)' },
+    { key: 'qidi-plus4', group: 'Camera Chiusa', name: 'QIDI Plus4', x: 305, y: 305, z: 280, label: 'QIDI Plus4 (305 × 305 × 280 mm)' },
+    { key: 'qidi-xmax3', group: 'Camera Chiusa', name: 'QIDI X-Max 3', x: 325, y: 325, z: 315, label: 'QIDI X-Max 3 (325 × 325 × 315 mm)' },
+    { key: 'elegoo-centauri', group: 'Camera Chiusa', name: 'Elegoo Centauri Carbon', x: 256, y: 256, z: 256, label: 'Elegoo Centauri Carbon (256 × 256 × 256 mm)' },
+    { key: 'anycubic-kobra-s1', group: 'Camera Chiusa', name: 'Anycubic Kobra S1', x: 250, y: 250, z: 250, label: 'Anycubic Kobra S1 (250 × 250 × 250 mm)' },
+    { key: 'flashforge-5m-pro', group: 'Camera Chiusa', name: 'Flashforge Adventurer 5M Pro', x: 220, y: 220, z: 220, label: 'Flashforge Adventurer 5M Pro (220 × 220 × 220 mm)' },
+    { key: 'voron-250', group: 'Camera Chiusa', name: 'Voron 2.4 / Trident 250', x: 250, y: 250, z: 250, label: 'Voron 2.4 / Trident 250 (250 × 250 × 250 mm)' },
+    { key: 'voron-300', group: 'Camera Chiusa', name: 'Voron 2.4 / Trident 300', x: 300, y: 300, z: 300, label: 'Voron 2.4 / Trident 300 (300 × 300 × 300 mm)' },
+    { key: 'voron-350', group: 'Camera Chiusa', name: 'Voron 2.4 / Trident 350', x: 350, y: 350, z: 350, label: 'Voron 2.4 / Trident 350 (350 × 350 × 350 mm)' },
+    // Camera Aperta (Bedslinger / Cantilever)
+    { key: 'bambu-a1', group: 'Camera Aperta', name: 'Bambu Lab A1 / P1P', x: 256, y: 256, z: 256, label: 'Bambu Lab A1 / P1P (256 × 256 × 256 mm)' },
+    { key: 'bambu-a1-mini', group: 'Camera Aperta', name: 'Bambu Lab A1 mini', x: 180, y: 180, z: 180, label: 'Bambu Lab A1 mini (180 × 180 × 180 mm)' },
+    { key: 'prusa-mk4', group: 'Camera Aperta', name: 'Prusa MK4 / MK4S / MK3S+', x: 250, y: 210, z: 220, label: 'Prusa MK4 / MK4S / MK3S+ (250 × 210 × 220 mm)' },
+    { key: 'prusa-mini', group: 'Camera Aperta', name: 'Prusa MINI+', x: 180, y: 180, z: 180, label: 'Prusa MINI+ (180 × 180 × 180 mm)' },
+    { key: 'ender3-v3', group: 'Camera Aperta', name: 'Creality Ender 3 V3 / KE / SE', x: 220, y: 220, z: 250, label: 'Creality Ender 3 V3 / KE / SE (220 × 220 × 250 mm)' },
+    { key: 'ender3-s1', group: 'Camera Aperta', name: 'Creality Ender 3 S1 / Pro', x: 220, y: 220, z: 270, label: 'Creality Ender 3 S1 / Pro (220 × 220 × 270 mm)' },
+    { key: 'neptune-4', group: 'Camera Aperta', name: 'Elegoo Neptune 4 / 4 Pro', x: 225, y: 225, z: 265, label: 'Elegoo Neptune 4 / 4 Pro (225 × 225 × 265 mm)' },
+    { key: 'kobra-3', group: 'Camera Aperta', name: 'Anycubic Kobra 2 / Kobra 3', x: 250, y: 250, z: 260, label: 'Anycubic Kobra 2 / Kobra 3 (250 × 250 × 260 mm)' },
+    { key: 'sovol-sv06', group: 'Camera Aperta', name: 'Sovol SV06 / SV07', x: 220, y: 220, z: 250, label: 'Sovol SV06 / SV07 (220 × 220 × 250 mm)' },
+    { key: 'artillery-x3', group: 'Camera Aperta', name: 'Artillery Sidewinder X3 Pro', x: 240, y: 240, z: 260, label: 'Artillery Sidewinder X3 Pro (240 × 240 × 260 mm)' },
+    // Formato XL / Grande Formato
+    { key: 'prusa-xl', group: 'Formato XL / Grande Formato', name: 'Prusa XL', x: 360, y: 360, z: 360, label: 'Prusa XL (360 × 360 × 360 mm)' },
+    { key: 'neptune-4-plus', group: 'Formato XL / Grande Formato', name: 'Elegoo Neptune 4 Plus', x: 320, y: 320, z: 385, label: 'Elegoo Neptune 4 Plus (320 × 320 × 385 mm)' },
+    { key: 'neptune-4-max', group: 'Formato XL / Grande Formato', name: 'Elegoo Neptune 4 Max', x: 420, y: 420, z: 480, label: 'Elegoo Neptune 4 Max (420 × 420 × 480 mm)' },
+    { key: 'kobra-max', group: 'Formato XL / Grande Formato', name: 'Anycubic Kobra 2 Max / 3 Max', x: 420, y: 420, z: 500, label: 'Anycubic Kobra 2 Max / 3 Max (420 × 420 × 500 mm)' },
+    { key: 'creality-cr10', group: 'Formato XL / Grande Formato', name: 'Creality CR-10 / Ender 3 Max', x: 300, y: 300, z: 320, label: 'Creality CR-10 / Ender 3 Max (300 × 300 × 320 mm)' },
+    { key: 'creality-crm4', group: 'Formato XL / Grande Formato', name: 'Creality CR-M4', x: 450, y: 450, z: 470, label: 'Creality CR-M4 (450 × 450 × 470 mm)' },
+    { key: 'sovol-sv08', group: 'Formato XL / Grande Formato', name: 'Sovol SV08', x: 350, y: 350, z: 345, label: 'Sovol SV08 (350 × 350 × 345 mm)' },
+    { key: 'artillery-x4-plus', group: 'Formato XL / Grande Formato', name: 'Artillery Sidewinder X4 Plus', x: 300, y: 300, z: 400, label: 'Artillery Sidewinder X4 Plus (300 × 300 × 400 mm)' },
+    { key: 'ratrig-400', group: 'Formato XL / Grande Formato', name: 'RatRig V-Core 4 400', x: 400, y: 400, z: 400, label: 'RatRig V-Core 4 400 (400 × 400 × 400 mm)' },
+    { key: 'ratrig-500', group: 'Formato XL / Grande Formato', name: 'RatRig V-Core 4 500', x: 500, y: 500, z: 500, label: 'RatRig V-Core 4 500 (500 × 500 × 500 mm)' }
   ];
+
+  function populatePrinterPresetSelect(sel, { includeCustom = true, valuePrefix = '', placeholder = '— Seleziona stampante (opzionale) —' } = {}) {
+    if (!sel) return;
+    sel.innerHTML = '';
+    const ph = document.createElement('option');
+    ph.value = '';
+    ph.textContent = placeholder;
+    sel.appendChild(ph);
+
+    const groups = new Map();
+    for (const p of PRINTER_BED_PRESETS) {
+      const g = p.group || 'Standard';
+      if (!groups.has(g)) groups.set(g, []);
+      groups.get(g).push(p);
+    }
+    for (const [gName, list] of groups.entries()) {
+      const og = document.createElement('optgroup');
+      og.label = gName;
+      for (const p of list) {
+        const opt = document.createElement('option');
+        opt.value = valuePrefix + p.key;
+        opt.textContent = p.label;
+        og.appendChild(opt);
+      }
+      sel.appendChild(og);
+    }
+    if (includeCustom) {
+      const oc = document.createElement('option');
+      oc.value = 'custom';
+      oc.textContent = 'Personalizzato (inserisci X × Y × Z mm)';
+      sel.appendChild(oc);
+    }
+    sel.value = '';
+  }
 
   function inferPrinterBedFromName(name) {
     const n = String(name || '').toLowerCase();
@@ -729,15 +795,23 @@
         }
         v3dPlateSel.appendChild(grpPrn);
       }
-      const grpStd = document.createElement('optgroup');
-      grpStd.label = 'Piatti standard';
+      const stdGroups = new Map();
       for (const preset of PRINTER_BED_PRESETS) {
-        const opt = document.createElement('option');
-        opt.value = 'preset:' + preset.key;
-        opt.textContent = preset.label;
-        grpStd.appendChild(opt);
+        const g = preset.group || 'Piatti standard';
+        if (!stdGroups.has(g)) stdGroups.set(g, []);
+        stdGroups.get(g).push(preset);
       }
-      v3dPlateSel.appendChild(grpStd);
+      for (const [gName, list] of stdGroups.entries()) {
+        const grp = document.createElement('optgroup');
+        grp.label = gName;
+        for (const preset of list) {
+          const opt = document.createElement('option');
+          opt.value = 'preset:' + preset.key;
+          opt.textContent = preset.label;
+          grp.appendChild(opt);
+        }
+        v3dPlateSel.appendChild(grp);
+      }
       const hasPrev = Array.from(v3dPlateSel.options).some((o) => o.value === prevP);
       v3dPlateSel.value = hasPrev ? prevP : '';
     }
@@ -2400,6 +2474,13 @@
     $('btn-v3d-rotate').textContent = 'Pausa';
     $('btn-v3d-wire').textContent = 'Wireframe';
     $('btn-v3d-wire').classList.remove('active');
+    if ($('btn-v3d-overhang')) $('btn-v3d-overhang').classList.remove('active');
+    if ($('v3d-overhang-angle')) {
+      $('v3d-overhang-angle').classList.add('hidden');
+      $('v3d-overhang-angle').value = '45';
+    }
+    Viewer3D.setOverhangMode(false);
+    Viewer3D.setOverhangAngle(45);
     $('btn-v3d-grid').classList.add('active');
     setViewer3DActivePresetButton('iso');
 
@@ -6156,8 +6237,8 @@
     const notes = $('fil-notes').value.trim();
     let code = $('fil-code').value.trim().toUpperCase();
 
-    if (!model || !type || !colorName || !location) {
-      showToast('Compila Modello / Marca, Tipo Materiale, Colore e Ubicazione.', 'error');
+    if (!model || !type || !colorName) {
+      showToast('Compila Modello / Marca, Tipo Materiale e Colore.', 'error');
       return;
     }
     if (!code) code = generateFilamentCode(model, type, colorName, state.editingFilamentId);
@@ -7673,8 +7754,12 @@
         try { URL.revokeObjectURL(ph.url); } catch { /* ignore */ }
       }
     }
-    setEditorDirty(false);
-    closeModal('editor-modal');
+    if (fromEditor) {
+      setEditorDirty(false);
+      closeModal('editor-modal');
+    } else {
+      closeModal('part-summary-modal');
+    }
   }
 
   function getEditorTotalProductionCost() {
@@ -8434,7 +8519,11 @@
 
   async function deleteCurrentPart() {
     if (!state.editingPartId) return;
-    const targetId = state.editingPartId;
+    await deletePartById(state.editingPartId, { fromEditor: true });
+  }
+
+  async function deletePartById(targetId, { fromEditor = false } = {}) {
+    if (!targetId) return false;
     const partObj = await PartDB.getPart(targetId);
     const mediaTotal = partObj
       ? (partObj.photos || []).length + (partObj.attachments || []).length + (partObj.assets || []).length
@@ -8493,6 +8582,120 @@
   }
 
   // ---------- Client View, Print PDF & WhatsApp ----------
+  async function openPartSummaryModal(partId) {
+    const part = state.parts.find((p) => p.id === partId);
+    if (!part) return;
+    state.currentSummaryPartId = part.id;
+
+    $('psm-id').textContent = part.id;
+    $('psm-rev').textContent = part.revision || 'Rev. A';
+    $('psm-name').textContent = part.name || part.id;
+    $('psm-brand-model').textContent = part.model ? `${part.brand} · ${part.model}` : (part.brand || '');
+
+    const statusWrap = $('psm-status-wrap');
+    statusWrap.innerHTML = '';
+    const sb = document.createElement('span');
+    sb.className = statusBadgeClass(part.status);
+    sb.textContent = displayProjectStatus(part.status);
+    statusWrap.appendChild(sb);
+
+    const hasPrice = part.price !== '' && part.price !== null && part.price !== undefined && !isNaN(Number(part.price));
+    $('psm-price').textContent = hasPrice ? formatMoney(part.price) : 'Su richiesta';
+
+    const totCost = computeTotalProductionCost(part);
+    if (totCost > 0 && hasPrice) {
+      const margin = Number(part.price) - totCost;
+      $('psm-cost-margin').textContent = `${formatMoney(totCost)} · ${margin >= 0 ? '+' : ''}${formatMoney(margin)}`;
+    } else if (totCost > 0) {
+      $('psm-cost-margin').textContent = formatMoney(totCost);
+    } else {
+      $('psm-cost-margin').textContent = '—';
+    }
+
+    const curStock = part.stock !== '' && part.stock !== null && part.stock !== undefined ? Number(part.stock) : 0;
+    $('psm-stock-val').textContent = String(curStock);
+
+    const setSpecRow = (rowId, valId, val) => {
+      const has = val !== '' && val !== null && val !== undefined;
+      $(rowId).classList.toggle('hidden', !has);
+      if (has) $(valId).textContent = String(val);
+    };
+
+    const mat = getPartMaterial(part);
+    setSpecRow('psm-row-material', 'psm-spec-material', mat);
+
+    const fil = part.filamentId ? findFilamentById(part.filamentId) : null;
+    const filLabel = fil ? `${fil.code} (${fil.model} ${fil.type} ${fil.colorName})` : (part.filamentCode || '');
+    setSpecRow('psm-row-filament', 'psm-spec-filament', filLabel);
+
+    const prn = part.printerId ? findPrinterById(part.printerId) : null;
+    setSpecRow('psm-row-printer', 'psm-spec-printer', prn ? prn.name : (part.printerName || ''));
+    setSpecRow('psm-row-time', 'psm-spec-time', part.printTime || (part.printTimeMinutes ? formatPrintTime(part.printTimeMinutes) : ''));
+
+    const hasW = part.weight !== '' && part.weight !== null && part.weight !== undefined;
+    setSpecRow('psm-row-weight', 'psm-spec-weight', hasW ? `${part.weight} g` : '');
+    setSpecRow('psm-row-dims', 'psm-spec-dims', part.dimensions || '');
+    setSpecRow('psm-row-loc', 'psm-spec-loc', part.stockLocation || '');
+
+    const nPh = (part.photos || []).length;
+    const nAtt = (part.attachments || []).length;
+    const nAss = (part.assets || []).length;
+    const filesBits = [
+      nPh ? `${nPh} foto` : '',
+      nAtt ? `${nAtt} file 3D` : '',
+      nAss ? `${nAss} doc` : ''
+    ].filter(Boolean).join(' · ');
+    setSpecRow('psm-row-files', 'psm-spec-files', filesBits);
+
+    const hasNotes = !!(part.notes && String(part.notes).trim());
+    $('psm-notes-box').classList.toggle('hidden', !hasNotes);
+    if (hasNotes) $('psm-notes-text').textContent = String(part.notes).trim();
+
+    const hasDesc = !!(part.description && String(part.description).trim());
+    $('psm-desc-box').classList.toggle('hidden', !hasDesc);
+    if (hasDesc) $('psm-desc-text').textContent = String(part.description).trim();
+
+    // 3D button
+    const ref3D = getFirst3DFileRef(part);
+    const btn3d = $('psm-btn-3d');
+    btn3d.classList.toggle('hidden', !ref3D);
+    btn3d.onclick = ref3D ? () => open3DViewerForFileId(ref3D.id, ref3D.name, part.id) : null;
+
+    // Cover photo & thumbnails
+    const mainImg = $('psm-main-photo');
+    const thumbsEl = $('psm-thumbs');
+    thumbsEl.innerHTML = '';
+    const photos = Array.isArray(part.photos) ? part.photos : [];
+    const cover = photos.find((p) => p && p.isCover) || photos[0] || null;
+    if (cover) {
+      const url = await getFileObjectUrl(cover.id);
+      mainImg.src = url || makePlaceholderSvg(part.id);
+      mainImg.onclick = url ? () => openLightbox(url, `${part.name} (${part.id})`) : null;
+    } else {
+      mainImg.src = makePlaceholderSvg(part.id);
+      mainImg.onclick = null;
+    }
+
+    if (photos.length > 1) {
+      for (const ph of photos) {
+        const u = await getFileObjectUrl(ph.id);
+        if (!u) continue;
+        const img = document.createElement('img');
+        img.src = u;
+        img.alt = ph.name || part.name;
+        img.className = 'client-thumb' + (cover && ph.id === cover.id ? ' active' : '');
+        img.addEventListener('click', () => {
+          mainImg.src = u;
+          mainImg.onclick = () => openLightbox(u, `${part.name} (${part.id})`);
+          thumbsEl.querySelectorAll('.client-thumb').forEach((x) => x.classList.toggle('active', x === img));
+        });
+        thumbsEl.appendChild(img);
+      }
+    }
+
+    openModal('part-summary-modal');
+  }
+
   async function openClientModal(partId) {
     const part = state.parts.find((p) => p.id === partId);
     if (!part) return;
@@ -9204,7 +9407,7 @@
       };
       const manifest = {
         app: 'PartVault',
-        version: '5.3.3',
+        version: '5.3.5',
         format: 'zip-v1',
         exportedAt: new Date().toISOString(),
         studioPrefs,
@@ -9874,7 +10077,7 @@
       if (!item) return;
       const pid = item.dataset.partId;
       if (state.clientMode) openClientModal(pid);
-      else openEditor(pid);
+      else openPartSummaryModal(pid);
     };
     $('catalog-grid').addEventListener('click', handleCatalogClick);
     $('catalog-table-body').addEventListener('click', handleCatalogClick);
@@ -9953,12 +10156,16 @@
 
     // Multi-Printer Profiles & Build Plate Controls (Settings + Editor + Queue + 3D Viewer)
     if ($('s-prn-bed-preset')) {
+      populatePrinterPresetSelect($('s-prn-bed-preset'), { includeCustom: true, placeholder: '— Seleziona stampante (opzionale) —' });
       $('s-prn-bed-preset').addEventListener('change', (e) => {
         const ps = PRINTER_BED_PRESETS.find((p) => p.key === e.target.value);
         if (!ps) return;
         $('s-prn-bed-x').value = String(ps.x);
         $('s-prn-bed-y').value = String(ps.y);
         $('s-prn-bed-z').value = String(ps.z);
+        if ($('s-prn-name') && !$('s-prn-name').value.trim()) {
+          $('s-prn-name').value = ps.name;
+        }
       });
       ['s-prn-bed-x', 's-prn-bed-y', 's-prn-bed-z'].forEach((id) => {
         const el = $(id);
@@ -10143,6 +10350,18 @@
       $('btn-v3d-wire').textContent = wf ? 'Solido' : 'Wireframe';
       $('btn-v3d-wire').classList.toggle('active', wf);
     });
+    if ($('btn-v3d-overhang')) {
+      $('btn-v3d-overhang').addEventListener('click', () => {
+        const on = Viewer3D.toggleOverhang();
+        $('btn-v3d-overhang').classList.toggle('active', on);
+        if ($('v3d-overhang-angle')) $('v3d-overhang-angle').classList.toggle('hidden', !on);
+      });
+    }
+    if ($('v3d-overhang-angle')) {
+      $('v3d-overhang-angle').addEventListener('change', (e) => {
+        Viewer3D.setOverhangAngle(parseInt(e.target.value, 10) || 45);
+      });
+    }
     $('v3d-view-presets').addEventListener('click', (e) => {
       const vBtn = e.target.closest('button[data-v3d-view]');
       if (vBtn) {
@@ -10315,7 +10534,51 @@
     });
 
     // Audit Fix 6: Consistent backdrop click close on remaining modals
-    for (const mid of ['quote-modal', 'bundle-modal', 'client-modal', 'tab-picker-modal']) {
+    $('btn-psm-edit').addEventListener('click', () => {
+      const pid = state.currentSummaryPartId;
+      closeModal('part-summary-modal');
+      if (pid) openEditor(pid);
+    });
+    $('btn-psm-delete').addEventListener('click', async () => {
+      const pid = state.currentSummaryPartId;
+      if (pid) await deletePartById(pid, { fromEditor: false });
+    });
+    $('btn-psm-duplicate').addEventListener('click', () => {
+      const pid = state.currentSummaryPartId;
+      closeModal('part-summary-modal');
+      if (pid) openEditor(null, pid);
+    });
+    $('btn-psm-queue').addEventListener('click', () => {
+      const pid = state.currentSummaryPartId;
+      closeModal('part-summary-modal');
+      if (pid) openQueueModal(null, pid);
+    });
+    $('btn-psm-client').addEventListener('click', () => {
+      const pid = state.currentSummaryPartId;
+      closeModal('part-summary-modal');
+      if (pid) openClientModal(pid);
+    });
+    $('btn-psm-qr').addEventListener('click', () => {
+      const pid = state.currentSummaryPartId;
+      const p = state.parts.find((x) => x.id === pid);
+      if (p) printWarehouseQrLabels([p]);
+    });
+    $('btn-psm-stock-inc').addEventListener('click', async () => {
+      const pid = state.currentSummaryPartId;
+      if (!pid) return;
+      await adjustPartStock(pid, 1);
+      const p = state.parts.find((x) => x.id === pid);
+      if (p) $('psm-stock-val').textContent = String(p.stock || 0);
+    });
+    $('btn-psm-stock-dec').addEventListener('click', async () => {
+      const pid = state.currentSummaryPartId;
+      if (!pid) return;
+      await adjustPartStock(pid, -1);
+      const p = state.parts.find((x) => x.id === pid);
+      if (p) $('psm-stock-val').textContent = String(p.stock || 0);
+    });
+
+    for (const mid of ['part-summary-modal', 'quote-modal', 'bundle-modal', 'client-modal', 'tab-picker-modal']) {
       $(mid).addEventListener('click', (e) => { if (e.target === $(mid)) closeModal(mid); });
     }
 
@@ -10618,7 +10881,7 @@
 
     $('btn-copy-apps-script').addEventListener('click', async () => {
       await navigator.clipboard.writeText(DriveSync.APPS_SCRIPT_TEMPLATE);
-      showToast('Script v5.3.3 copiato! Incollalo su script.google.com.', 'success');
+      showToast('Script v5.3.5 copiato! Incollalo su script.google.com.', 'success');
     });
 
     const onAutoSyncSettingChange = async () => {
@@ -10984,6 +11247,7 @@
         else if (!$('filament-modal').classList.contains('hidden')) closeModal('filament-modal');
         else if (!$('quote-modal').classList.contains('hidden')) closeModal('quote-modal');
         else if (!$('bundle-modal').classList.contains('hidden')) closeModal('bundle-modal');
+        else if (!$('part-summary-modal').classList.contains('hidden')) closeModal('part-summary-modal');
         else if (!$('client-modal').classList.contains('hidden')) closeModal('client-modal');
         else if (editorOpen) requestCloseEditor();
         else if (document.activeElement === $('search-input')) {

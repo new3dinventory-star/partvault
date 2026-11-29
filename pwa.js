@@ -1,4 +1,4 @@
-// PartVault Studio v5.3.3 — Shell App Nativa 10/10 (PWA)
+// PartVault Studio v5.3.5 — Shell App Nativa 10/10 (PWA)
 // Non modifica app.js: mantiene 100% compatibilità con l'estensione Chrome.
 // Novità v4.3.7-app:
 //  - Condivisione nativa Foto + Scheda su WhatsApp (navigator.share con File)
@@ -1256,11 +1256,7 @@
       if (!mqPhone.matches) return;
       if (e.target.closest('button, a, input, select, .quote-check, .stock-step-btn, .card-3d-pill')) return;
       const card = e.target.closest('.part-card');
-      if (!card) return;
-      const primaryAct = document.body.classList.contains('client-mode')
-        ? card.querySelector('[data-action="client-view"]')
-        : card.querySelector('[data-action="edit"]');
-      if (primaryAct) { buzz(5); primaryAct.click(); }
+      if (card) buzz(5); // app.js handleCatalogClick apre automaticamente la Scheda Riassuntiva (o Vista Cliente)
     });
   }
 

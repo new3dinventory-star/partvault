@@ -42,6 +42,8 @@ const Viewer3D = (() => {
     return current + diff;
   }
   let wireframe = false;
+  let overhangMode = false;
+  let overhangAngleDeg = 45;
   let showGrid = true;
   let bgMode = 'studio-dark';
   let onAutoRotateChangeCb = null;
@@ -338,6 +340,9 @@ const Viewer3D = (() => {
       uniform float uAlpha;
       uniform float uSpecStrength;
       uniform float uShininess;
+      uniform float uOverhangMode;
+      uniform float uOverhangSin;
+      uniform float uFloorY;
       void main() {
         if (uFlatMode > 1.5) {
           // Soft radial contact shadow on build plate
@@ -365,6 +370,14 @@ const Viewer3D = (() => {
           + vec3(0.95, 0.80, 0.55) * (0.14 * d2)
           + vec3(1.0, 1.0, 1.0) * spec1
           + mix(uBaseColor, vec3(1.0), 0.45) * rim;
+        if (uOverhangMode > 0.5 && vWorldPos.y > uFloorY + 0.032) {
+          float down = -n.y;
+          if (down > uOverhangSin) {
+            float severity = clamp((down - uOverhangSin) / max(0.05, 1.0 - uOverhangSin), 0.0, 1.0);
+            vec3 warnCol = mix(vec3(0.98, 0.54, 0.12), vec3(0.95, 0.15, 0.22), severity);
+            col = mix(col, warnCol * (0.45 + 0.55 * d1 + 0.14 * hemi), 0.86);
+          }
+        }
         gl_FragColor = vec4(col, 1.0);
       }
     `);
@@ -391,6 +404,9 @@ const Viewer3D = (() => {
       uAlpha: gl.getUniformLocation(program, 'uAlpha'),
       uSpecStrength: gl.getUniformLocation(program, 'uSpecStrength'),
       uShininess: gl.getUniformLocation(program, 'uShininess'),
+      uOverhangMode: gl.getUniformLocation(program, 'uOverhangMode'),
+      uOverhangSin: gl.getUniformLocation(program, 'uOverhangSin'),
+      uFloorY: gl.getUniformLocation(program, 'uFloorY'),
       aPos: gl.getAttribLocation(program, 'aPos'),
       aNorm: gl.getAttribLocation(program, 'aNorm')
     };
@@ -705,6 +721,9 @@ const Viewer3D = (() => {
       gl.uniform1f(uAlpha, 1.0);
       gl.uniform1f(uSpecStrength, matDef.spec);
       gl.uniform1f(uShininess, matDef.shininess);
+      gl.uniform1f(locs.uOverhangMode, overhangMode ? 1.0 : 0.0);
+      gl.uniform1f(locs.uOverhangSin, Math.sin((overhangAngleDeg * Math.PI) / 180));
+      gl.uniform1f(locs.uFloorY, currentFloorY);
       gl.uniform3f(uBaseColor, matCol[0], matCol[1], matCol[2]);
       gl.drawArrays(gl.TRIANGLES, 0, vertexCount);
     }
@@ -1049,6 +1068,25 @@ const Viewer3D = (() => {
     lastFrameTs = 0;
   }
 
+  function toggleOverhang() {
+    overhangMode = !overhangMode;
+    requestRender();
+    return overhangMode;
+  }
+
+  function setOverhangMode(flag) {
+    overhangMode = !!flag;
+    requestRender();
+  }
+
+  function setOverhangAngle(deg) {
+    const n = Number(deg);
+    if (Number.isFinite(n) && n >= 15 && n <= 80) {
+      overhangAngleDeg = n;
+      requestRender();
+    }
+  }
+
   return {
     loadBlob,
     setPresetView,
@@ -1056,6 +1094,9 @@ const Viewer3D = (() => {
     resetCamera,
     toggleAutoRotate,
     toggleWireframe,
+    toggleOverhang,
+    setOverhangMode,
+    setOverhangAngle,
     toggleGrid,
     setGridVisible,
     setBuildPlate,

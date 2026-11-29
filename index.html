@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <title>PartVault Studio v5.3.3</title>
+  <title>PartVault Studio v5.3.5</title>
   <meta name="theme-color" content="#15191E">
   <meta name="description" content="PartVault Studio: catalogo ricambi, bobine e coda di stampa dell'officina 3D, sincronizzati con Google Drive.">
   <link rel="manifest" href="manifest.webmanifest">
@@ -49,7 +49,7 @@
         <div class="sidebar-brand-text" style="min-width:0; flex:1;">
           <div class="brand-name" id="brand-name-display">PartVault Studio</div>
           <div class="brand-meta">
-            <span class="ver-pill">v5.3.3</span>
+            <span class="ver-pill">v5.3.5</span>
             <span id="sidebar-operator-label" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">Operatore</span>
           </div>
         </div>
@@ -781,7 +781,7 @@
 
             <div id="sync-panel-bridge">
               <div class="info-banner success">
-                <strong>Zero Google Cloud Console e Zero Drive Desktop:</strong> 1) Clicca <em>Copia Script v5.3.3 (.gs)</em> &rarr; 2) Incollalo su <strong>script.google.com</strong> (imposta <code>SECRET_KEY</code>) &rarr; 3) <em>Deployment &rarr; App Web</em> &rarr; 4) Incolla URL e chiave qui sotto.
+                <strong>Zero Google Cloud Console e Zero Drive Desktop:</strong> 1) Clicca <em>Copia Script v5.3.5 (.gs)</em> &rarr; 2) Incollalo su <strong>script.google.com</strong> (imposta <code>SECRET_KEY</code>) &rarr; 3) <em>Deployment &rarr; App Web</em> &rarr; 4) Incolla URL e chiave qui sotto.
               </div>
               <div class="form-grid">
                 <div class="form-group">
@@ -794,7 +794,7 @@
                 </div>
               </div>
               <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:11px;">
-                <button type="button" id="btn-copy-apps-script" class="btn btn-sm">Copia Script v5.3.3 (.gs)</button>
+                <button type="button" id="btn-copy-apps-script" class="btn btn-sm">Copia Script v5.3.5 (.gs)</button>
                 <button type="button" id="btn-save-sync-config" class="btn btn-sm">Salva Configurazione</button>
                 <button type="button" id="btn-test-bridge" class="btn btn-sm">Testa Connessione</button>
                 <button type="button" id="btn-run-bridge-sync" class="btn btn-sm btn-primary">Sincronizza Ora</button>
@@ -1037,13 +1037,7 @@
                 <div class="form-group">
                   <label for="s-prn-bed-preset">Piatto di Stampa (Preset)</label>
                   <select id="s-prn-bed-preset" class="form-control">
-                    <option value="256x256x256">256 × 256 × 256 mm — Bambu X1C / P1S / P1P / A1</option>
-                    <option value="180x180x180">180 × 180 × 180 mm — Bambu A1 mini / Prusa MINI</option>
-                    <option value="250x210x220">250 × 210 × 220 mm — Prusa MK4 / MK3S+</option>
-                    <option value="220x220x250">220 × 220 × 250 mm — Ender 3 / Creality K1 / Kobra</option>
-                    <option value="300x300x300">300 × 300 × 300 mm — Creality K1 Max / Voron 300</option>
-                    <option value="350x350x350">350 × 350 × 350 mm — Voron 350 / Grande formato</option>
-                    <option value="custom">Personalizzato (inserisci X × Y × Z mm)</option>
+                    <option value="">— Seleziona stampante (opzionale) —</option>
                   </select>
                 </div>
                 <div class="form-group">
@@ -1545,6 +1539,8 @@
               <button type="button" id="btn-v3d-grid" class="btn btn-xs active" title="Mostra o nascondi la griglia a pavimento">Griglia</button>
               <button type="button" id="btn-v3d-rotate" class="btn btn-xs">Pausa</button>
               <button type="button" id="btn-v3d-wire" class="btn btn-xs">Wireframe</button>
+              <button type="button" id="btn-v3d-overhang" class="btn btn-xs" title="Evidenzia in arancione/rosso le superfici a sbalzo che richiedono supporti">Overhang</button>
+              <select id="v3d-overhang-angle" class="select-pill v3d-overhang-sel hidden" aria-label="Soglia angolo overhang"><option value="35">35°</option><option value="45" selected>45°</option><option value="55">55°</option><option value="60">60°</option></select>
               <button type="button" id="btn-v3d-reset" class="btn btn-xs">Reset</button>
             </div>
           </div>
@@ -1684,6 +1680,87 @@
           <button type="button" id="bm-btn-print-qr" class="btn btn-sm btn-copper">Etichetta QR</button>
         </div>
         <button type="button" id="bm-btn-download-all" class="btn btn-sm btn-primary">Scarica Tutti i File</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Part Summary Modal (Scheda Riassuntiva Catalogo v5.3.5) -->
+  <div id="part-summary-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Scheda Riassuntiva Articolo">
+    <div class="modal psm-modal">
+      <div class="modal-header">
+        <h3 class="modal-title">
+          <span>Scheda Articolo</span>
+          <span id="psm-id" class="id-chip"></span>
+          <span id="psm-rev" class="rev-pill"></span>
+        </h3>
+        <button type="button" class="btn btn-sm" data-close-modal="part-summary-modal">Chiudi</button>
+      </div>
+      <div class="modal-body">
+        <div class="client-hero psm-hero">
+          <div class="psm-media-col">
+            <img id="psm-main-photo" class="client-main-photo psm-main-photo" alt="Foto articolo">
+            <div id="psm-thumbs" class="client-thumbs"></div>
+            <button type="button" id="psm-btn-3d" class="btn btn-sm btn-copper hidden" style="width:100%; margin-top:10px;">Esplora Modello 3D Interattivo</button>
+          </div>
+          <div class="psm-info-col">
+            <div id="psm-status-wrap" style="margin-bottom:6px;"></div>
+            <h2 id="psm-name" class="psm-name"></h2>
+            <div id="psm-brand-model" class="psm-brand-model"></div>
+
+            <div class="psm-kpi-strip">
+              <div class="psm-kpi">
+                <span class="psm-kpi-lbl">Prezzo</span>
+                <strong id="psm-price" class="psm-kpi-val">Su richiesta</strong>
+              </div>
+              <div class="psm-kpi">
+                <span class="psm-kpi-lbl">Costo · Margine</span>
+                <strong id="psm-cost-margin" class="psm-kpi-val">—</strong>
+              </div>
+              <div class="psm-kpi psm-kpi-stock">
+                <span class="psm-kpi-lbl">Giacenza</span>
+                <div class="psm-stock-stepper">
+                  <button type="button" id="btn-psm-stock-dec" class="stock-step-btn" title="Rimuovi 1 pezzo" aria-label="Rimuovi 1 pezzo">−</button>
+                  <strong id="psm-stock-val" class="psm-kpi-val">0</strong>
+                  <button type="button" id="btn-psm-stock-inc" class="stock-step-btn" title="Aggiungi 1 pezzo" aria-label="Aggiungi 1 pezzo">+</button>
+                </div>
+              </div>
+            </div>
+
+            <table class="client-specs-table psm-specs-table">
+              <tbody>
+                <tr id="psm-row-material"><td>Materiale</td><td id="psm-spec-material"></td></tr>
+                <tr id="psm-row-filament"><td>Filamento</td><td id="psm-spec-filament"></td></tr>
+                <tr id="psm-row-printer"><td>Stampante</td><td id="psm-spec-printer"></td></tr>
+                <tr id="psm-row-time"><td>Tempo stampa</td><td id="psm-spec-time"></td></tr>
+                <tr id="psm-row-weight"><td>Peso</td><td id="psm-spec-weight"></td></tr>
+                <tr id="psm-row-dims"><td>Misure</td><td id="psm-spec-dims"></td></tr>
+                <tr id="psm-row-loc"><td>Posizione</td><td id="psm-spec-loc"></td></tr>
+                <tr id="psm-row-files"><td>Allegati</td><td id="psm-spec-files"></td></tr>
+              </tbody>
+            </table>
+
+            <div id="psm-notes-box" class="psm-note-box hidden">
+              <div class="psm-note-lbl">Note interne</div>
+              <div id="psm-notes-text" class="psm-note-text"></div>
+            </div>
+            <div id="psm-desc-box" class="psm-note-box hidden">
+              <div class="psm-note-lbl">Descrizione cliente</div>
+              <div id="psm-desc-text" class="psm-note-text"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer psm-footer">
+        <div class="psm-footer-left">
+          <button type="button" id="btn-psm-delete" class="btn btn-sm btn-danger">Elimina</button>
+          <button type="button" id="btn-psm-duplicate" class="btn btn-sm">Duplica</button>
+        </div>
+        <div class="psm-footer-right">
+          <button type="button" id="btn-psm-qr" class="btn btn-sm">QR</button>
+          <button type="button" id="btn-psm-client" class="btn btn-sm">Cliente</button>
+          <button type="button" id="btn-psm-queue" class="btn btn-sm btn-copper">+ Coda</button>
+          <button type="button" id="btn-psm-edit" class="btn btn-sm btn-primary">Modifica</button>
+        </div>
       </div>
     </div>
   </div>
@@ -1963,8 +2040,8 @@
           </div>
 
           <div class="form-group">
-            <label for="fil-location">Ubicazione *</label>
-            <input id="fil-location" class="form-control" type="text" placeholder="Es. Drybox A1 / Scaffale B2 / AMS 3" required>
+            <label for="fil-location">Ubicazione <span style="font-weight:400; color:var(--text-muted);">(opzionale)</span></label>
+            <input id="fil-location" class="form-control" type="text" placeholder="Es. Drybox A1 / Scaffale B2 / AMS 3">
           </div>
           <div class="form-group">
             <label for="fil-price-kg">Costo (€/kg) <span class="opt">(opz.)</span></label>
