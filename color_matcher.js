@@ -647,6 +647,8 @@ window.PVColorMatcher = (() => {
   // Controlli fotocamera: Torcia, Congela, Foto, White Balance, Pin Multipli
   // ---------------------------------------------------------------------------
   async function startCamera() {
+    st.camSessionId = (st.camSessionId || 0) + 1;
+    const mySession = st.camSessionId;
     const errEl = $('pv-cm-cam-err');
     errEl.classList.add('hidden');
     $('pv-cm-video').classList.remove('hidden');
@@ -662,17 +664,25 @@ window.PVColorMatcher = (() => {
       return;
     }
 
+    let stream;
     try {
-      st.stream = await navigator.mediaDevices.getUserMedia({
+      stream = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
         audio: false
       });
     } catch {
-      errEl.textContent = 'Permesso fotocamera negato: consenti la fotocamera oppure tocca "Foto" qui sotto.';
-      errEl.classList.remove('hidden');
-      $('pv-cm-quality').textContent = 'Modalità foto pronta';
+      if (mySession === st.camSessionId && st.open) {
+        errEl.textContent = 'Permesso fotocamera negato: consenti la fotocamera oppure tocca "Foto" qui sotto.';
+        errEl.classList.remove('hidden');
+        $('pv-cm-quality').textContent = 'Modalità foto pronta';
+      }
       return;
     }
+    if (mySession !== st.camSessionId || !st.open) {
+      stream.getTracks().forEach((t) => t.stop());
+      return;
+    }
+    st.stream = stream;
 
     const track = st.stream.getVideoTracks()[0];
     const tBtn = $('pv-cm-torch');
@@ -694,6 +704,7 @@ window.PVColorMatcher = (() => {
   }
 
   function stopCamera() {
+    st.camSessionId = (st.camSessionId || 0) + 1;
     if (st.rafTimer) { clearTimeout(st.rafTimer); st.rafTimer = null; }
     if (st.stream) {
       const track = st.stream.getVideoTracks()[0];
@@ -1138,7 +1149,11 @@ window.PVColorMatcher = (() => {
         const split = document.createElement('div');
         split.className = 'pv-cm-split-swatch';
         split.title = 'Sinistra: campione · Destra: bobina';
-        split.innerHTML = `<i style="background:${pin.hex}"></i><i style="background:${f.colorHex}"></i>`;
+        const swL = document.createElement('i');
+        swL.style.backgroundColor = pin.hex || '#6b7280';
+        const swR = document.createElement('i');
+        swR.style.backgroundColor = f.colorHex || '#6b7280';
+        split.append(swL, swR);
 
         const info = document.createElement('div');
         info.className = 'pv-cm-card-info';
@@ -1232,7 +1247,11 @@ window.PVColorMatcher = (() => {
 
       const split = document.createElement('div');
       split.className = 'pv-cm-split-swatch';
-      split.innerHTML = `<i style="background:${pin.hex}"></i><i style="background:${it.colorHex}"></i>`;
+      const swL = document.createElement('i');
+      swL.style.backgroundColor = pin.hex || '#6b7280';
+      const swR = document.createElement('i');
+      swR.style.backgroundColor = it.colorHex || '#6b7280';
+      split.append(swL, swR);
 
       const info = document.createElement('div');
       info.className = 'pv-cm-card-info';

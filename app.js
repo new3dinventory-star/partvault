@@ -37,7 +37,7 @@
     compressPhotos: true,
     hideWipInClientMode: true,
     geminiApiKey: '',
-    geminiModel: 'gemini-3.5-flash-lite',
+    geminiModel: 'gemini-2.5-flash-lite',
     lockOnStartup: true,
     autoLockMinutes: 0,
     pinHash: '',
@@ -59,7 +59,7 @@
     hasPendingSync: false
   };
 
-  // ---------- Feedback Sonoro & Aptico Officina (v5.5.0) ----------
+  // ---------- Feedback Sonoro & Aptico Officina (v5.5.1) ----------
   let _audioCtx = null;
   function playWorkshopBeep(kind = 'ok') {
     try { if (navigator.vibrate) navigator.vibrate(kind === 'warn' ? [18, 40, 18] : 9); } catch { /* ignore */ }
@@ -2283,6 +2283,8 @@
     if (!['dec-seq', 'alnum-rand'].includes(state.settings.idFormat)) {
       state.settings.idFormat = 'dec-seq';
     }
+    if (state.settings.geminiModel === 'gemini-3.5-flash-lite') state.settings.geminiModel = 'gemini-2.5-flash-lite';
+    else if (state.settings.geminiModel === 'gemini-3.8-flash') state.settings.geminiModel = 'gemini-2.5-flash';
     state.settings.syncMedia = DriveSync.normalizeSyncMediaMode(state.settings.syncMedia);
     if (!state.settings.driveFolderUrl && state.settings.driveFolderId) {
       state.settings.driveFolderUrl = state.settings.driveFolderId;
@@ -2376,7 +2378,7 @@
     $('s-compress-photos').value = String(state.settings.compressPhotos !== false);
     $('s-hide-wip-client').value = String(state.settings.hideWipInClientMode !== false);
     if ($('s-gemini-api-key')) $('s-gemini-api-key').value = state.settings.geminiApiKey || '';
-    if ($('s-gemini-model')) $('s-gemini-model').value = state.settings.geminiModel || 'gemini-3.5-flash-lite';
+    if ($('s-gemini-model')) $('s-gemini-model').value = state.settings.geminiModel || 'gemini-2.5-flash-lite';
 
     $('s-lock-startup').value = String(state.settings.lockOnStartup !== false);
     $('s-autolock').value = String(state.settings.autoLockMinutes || 0);
@@ -9876,7 +9878,7 @@
       };
       const manifest = {
         app: 'PartVault',
-        version: '5.5.0',
+        version: '5.5.1',
         format: 'zip-v1',
         exportedAt: new Date().toISOString(),
         studioPrefs,
@@ -11403,7 +11405,7 @@
 
     $('btn-copy-apps-script').addEventListener('click', async () => {
       await navigator.clipboard.writeText(DriveSync.APPS_SCRIPT_TEMPLATE);
-      showToast('Script v5.5.0 copiato! Incollalo su script.google.com.', 'success');
+      showToast('Script v5.5.1 copiato! Incollalo su script.google.com.', 'success');
     });
 
     const onAutoSyncSettingChange = async () => {
@@ -11595,7 +11597,7 @@
       state.settings.hideWipInClientMode = $('s-hide-wip-client').value === 'true';
       if ($('s-sound-feedback')) state.settings.soundFeedback = $('s-sound-feedback').value === 'true';
       if ($('s-gemini-api-key')) state.settings.geminiApiKey = $('s-gemini-api-key').value.trim();
-      if ($('s-gemini-model')) state.settings.geminiModel = $('s-gemini-model').value || 'gemini-3.5-flash-lite';
+      if ($('s-gemini-model')) state.settings.geminiModel = $('s-gemini-model').value || 'gemini-2.5-flash-lite';
       state.settings.studioSettingsUpdatedAt = new Date().toISOString();
       await saveSettings();
       await markPendingSync();
@@ -11605,7 +11607,7 @@
     if ($('btn-test-gemini')) {
       $('btn-test-gemini').addEventListener('click', async () => {
         const key = ($('s-gemini-api-key') && $('s-gemini-api-key').value.trim()) || '';
-        const model = ($('s-gemini-model') && $('s-gemini-model').value) || 'gemini-3.5-flash-lite';
+        const model = ($('s-gemini-model') && $('s-gemini-model').value) || 'gemini-2.5-flash-lite';
         if (!key) {
           if (DriveSync.hasBridgeConfigured && DriveSync.hasBridgeConfigured(state.settings)) {
             const btn = $('btn-test-gemini');
@@ -11620,8 +11622,8 @@
                 if (stEl) stEl.textContent = `✓ Modalità Team attiva via Apps Script Bridge (chiave protetta lato server) · Modello: ${model}.`;
                 showToast('Gemini Vision Team attivo sul Bridge Apps Script per tutti i dispositivi!', 'success');
               } else {
-                if (stEl) stEl.textContent = 'Bridge connesso, ma GEMINI_API_KEY non è ancora impostata nello script Apps Script (aggiorna lo script v5.4.3).';
-                showToast('Incolla GEMINI_API_KEY nello script Apps Script Bridge (v5.4.3) e pubblica una nuova versione.', 'info');
+                if (stEl) stEl.textContent = 'Bridge connesso, ma GEMINI_API_KEY non è ancora impostata nello script Apps Script (aggiorna lo script v5.5.1).';
+                showToast('Incolla GEMINI_API_KEY nello script Apps Script Bridge (v5.5.1) e pubblica una nuova versione.', 'info');
               }
             } catch (err) {
               showToast('Errore test Bridge Team: ' + (err && err.message ? err.message : String(err)), 'error');
@@ -11640,14 +11642,22 @@
         btn.textContent = 'Verifica…';
         try {
           const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
-          const res = await fetch(url, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
-            body: JSON.stringify({
-              contents: [{ parts: [{ text: 'Rispondi solo OK' }] }],
-              generationConfig: { maxOutputTokens: 8, temperature: 0 }
-            })
-          });
+          const testCtrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+          const testTm = testCtrl ? setTimeout(() => testCtrl.abort(), 15000) : null;
+          let res;
+          try {
+            res = await fetch(url, {
+              method: 'POST',
+              signal: testCtrl ? testCtrl.signal : undefined,
+              headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+              body: JSON.stringify({
+                contents: [{ parts: [{ text: 'Rispondi solo OK' }] }],
+                generationConfig: { maxOutputTokens: 8, temperature: 0 }
+              })
+            });
+          } finally {
+            if (testTm) clearTimeout(testTm);
+          }
           if (!res.ok) {
             const errJson = await res.json().catch(() => ({}));
             const errMsg = (errJson && errJson.error && errJson.error.message) || ('HTTP ' + res.status);
