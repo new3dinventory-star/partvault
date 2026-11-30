@@ -59,7 +59,7 @@
     hasPendingSync: false
   };
 
-  // ---------- Feedback Sonoro & Aptico Officina (v5.5.1) ----------
+  // ---------- Feedback Sonoro & Aptico Officina (v5.6.0) ----------
   let _audioCtx = null;
   function playWorkshopBeep(kind = 'ok') {
     try { if (navigator.vibrate) navigator.vibrate(kind === 'warn' ? [18, 40, 18] : 9); } catch { /* ignore */ }
@@ -9878,7 +9878,7 @@
       };
       const manifest = {
         app: 'PartVault',
-        version: '5.5.1',
+        version: '5.6.0',
         format: 'zip-v1',
         exportedAt: new Date().toISOString(),
         studioPrefs,
@@ -10338,6 +10338,31 @@
     $('lock-form').addEventListener('submit', handlePinSubmit);
     $('lock-cancel-btn').addEventListener('click', hideLockScreen);
     $('btn-lock-now').addEventListener('click', () => showLockScreen('startup'));
+
+    // Desktop Topbar Utility Popover Menu (v5.6.0)
+    const utilBtn = $('btn-desktop-util-menu');
+    const utilPop = $('desktop-util-popover');
+    if (utilBtn && utilPop) {
+      const closeUtilPop = () => {
+        utilPop.classList.add('hidden');
+        utilBtn.setAttribute('aria-expanded', 'false');
+      };
+      utilBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const willOpen = utilPop.classList.contains('hidden');
+        utilPop.classList.toggle('hidden', !willOpen);
+        utilBtn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+      });
+      utilPop.addEventListener('click', () => closeUtilPop());
+      document.addEventListener('pointerdown', (e) => {
+        if (!utilPop.classList.contains('hidden') && !e.target.closest('#desktop-util-wrap')) {
+          closeUtilPop();
+        }
+      });
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && !utilPop.classList.contains('hidden')) closeUtilPop();
+      });
+    }
 
     $('btn-showroom-enter').addEventListener('click', () => {
       setClientMode(true);
@@ -11405,7 +11430,7 @@
 
     $('btn-copy-apps-script').addEventListener('click', async () => {
       await navigator.clipboard.writeText(DriveSync.APPS_SCRIPT_TEMPLATE);
-      showToast('Script v5.5.1 copiato! Incollalo su script.google.com.', 'success');
+      showToast('Script v5.6.0 copiato! Incollalo su script.google.com.', 'success');
     });
 
     const onAutoSyncSettingChange = async () => {
@@ -11622,8 +11647,8 @@
                 if (stEl) stEl.textContent = `✓ Modalità Team attiva via Apps Script Bridge (chiave protetta lato server) · Modello: ${model}.`;
                 showToast('Gemini Vision Team attivo sul Bridge Apps Script per tutti i dispositivi!', 'success');
               } else {
-                if (stEl) stEl.textContent = 'Bridge connesso, ma GEMINI_API_KEY non è ancora impostata nello script Apps Script (aggiorna lo script v5.5.1).';
-                showToast('Incolla GEMINI_API_KEY nello script Apps Script Bridge (v5.5.1) e pubblica una nuova versione.', 'info');
+                if (stEl) stEl.textContent = 'Bridge connesso, ma GEMINI_API_KEY non è ancora impostata nello script Apps Script (aggiorna lo script v5.6.0).';
+                showToast('Incolla GEMINI_API_KEY nello script Apps Script Bridge (v5.6.0) e pubblica una nuova versione.', 'info');
               }
             } catch (err) {
               showToast('Errore test Bridge Team: ' + (err && err.message ? err.message : String(err)), 'error');
@@ -11923,6 +11948,18 @@
       syncSlidingTabInk($('main-nav-tabs'), '.nav-item.active');
       if (state.activeView === 'settings') syncSlidingTabInk($('settings-tabs'), '.settings-tab-btn.active');
     }, 100), { passive: true });
+    if ('launchQueue' in window && window.launchQueue && typeof window.launchQueue.setConsumer === 'function') {
+      window.launchQueue.setConsumer(async (launchParams) => {
+        if (!launchParams || !Array.isArray(launchParams.files) || launchParams.files.length === 0) return;
+        try {
+          const handle = launchParams.files[0];
+          const file = await handle.getFile();
+          if (file && /\.(3mf|stl|gcode)$/i.test(file.name || '')) {
+            await open3DViewerForBlob(file, file.name, null);
+          }
+        } catch { /* ignore launchQueue errors */ }
+      });
+    }
     document.body.dataset.pvAppReady = '1';
   }
 

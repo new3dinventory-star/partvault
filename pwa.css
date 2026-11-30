@@ -1461,7 +1461,7 @@ body.is-pwa .quote-dock.hidden {
 }
 
 /* ==========================================================================
-   PartVault Studio v5.5.1 — Thumb-Zone Scan Bar, Compact Header & Legibility
+   PartVault Studio v5.6.0 — Thumb-Zone Scan Bar, Compact Header & Legibility
    ========================================================================== */
 .pv-nav-scan-btn { display: none; }
 @media (max-width: 1180px) {

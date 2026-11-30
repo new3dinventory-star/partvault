@@ -5759,7 +5759,7 @@ svg.ico { stroke-width: var(--ico-stroke); }
 }
 
 /* ==========================================================================
-   PartVault Studio v5.5.1 — UX/UI Discipline, Content-First & Workshop Ergonomics
+   PartVault Studio v5.6.0 — UX/UI Discipline, Content-First & Workshop Ergonomics
    ========================================================================== */
 .pv-kpi-strip { margin-bottom: 10px; }
 .pv-kpi-strip-btn {
@@ -5915,3 +5915,243 @@ svg.ico { stroke-width: var(--ico-stroke); }
 .part-card .card-actions .btn { min-height: 34px; padding: 5px 11px; font-size: 12px; }
 .part-card .card-actions [data-action="print-qr"],
 .part-card .card-actions [data-action="client-view"] { display: none; }
+
+/* ==========================================================================
+   v5.6.0 — DESKTOP WORKSTATION GRAPHIC POLISH
+   Topbar Utility Menu, Compact KPIs, Balanced Grid, Surface Depth & Kanban
+   ========================================================================== */
+
+/* 1) Desktop Topbar Utility Popover Menu */
+.desktop-util-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+.desktop-util-trigger {
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border-radius: 6px;
+  border: 1px solid var(--frame-line);
+  background: transparent;
+  color: var(--frame-text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease, transform 0.12s ease;
+}
+.desktop-util-trigger:hover,
+.desktop-util-trigger[aria-expanded="true"] {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: var(--frame-muted);
+}
+.desktop-util-trigger:active { transform: scale(0.95); }
+
+.desktop-util-popover {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 140;
+  min-width: 214px;
+  padding: 6px;
+  border-radius: 10px;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 18px 44px -12px rgba(0, 0, 0, 0.52), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  transform-origin: top right;
+  animation: pvViewEnter 0.15s var(--ease-out-expo);
+}
+.desktop-util-popover .util-menu-sep {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--border);
+}
+.desktop-util-popover .sidebar-util-row {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  gap: 2px;
+}
+.desktop-util-popover .showroom-trigger,
+.desktop-util-popover .sidebar-util-row .btn,
+body.sidebar-collapsed .desktop-util-popover .showroom-trigger,
+body.sidebar-collapsed .desktop-util-popover .sidebar-util-row .btn {
+  width: 100% !important;
+  height: 36px;
+  padding: 0 10px !important;
+  margin: 0 !important;
+  border: none !important;
+  border-radius: 6px !important;
+  background: transparent;
+  color: var(--text) !important;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+.desktop-util-popover .sidebar-util-row .btn {
+  justify-content: flex-start;
+}
+.desktop-util-popover .showroom-trigger > span,
+.desktop-util-popover .showroom-trigger > span > span,
+.desktop-util-popover .sidebar-util-row .btn span {
+  display: inline-flex !important;
+  align-items: center;
+  gap: 8px !important;
+}
+.desktop-util-popover .showroom-trigger:hover,
+.desktop-util-popover .sidebar-util-row .btn:hover {
+  background: var(--surface-2) !important;
+  color: var(--text) !important;
+}
+.desktop-util-popover #btn-showroom-enter {
+  color: var(--copper) !important;
+}
+.desktop-util-popover .util-kbd {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--text-muted);
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+/* Hide Side Panel button inside popover when running as PWA */
+body.is-pwa .desktop-util-popover #btn-open-sidepanel {
+  display: none !important;
+}
+
+/* 2) Desktop Workstation Refinements (>= 1181px) */
+@media (min-width: 1181px) {
+  /* Keep studio name readable even on 13-14" laptops now that topbar is decluttered */
+  .sidebar .sidebar-brand-text { display: block !important; }
+  .sidebar .brand-name { max-width: 160px; }
+
+  .workspace {
+    max-width: 1680px;
+    padding: 18px 28px 84px;
+  }
+  .command-bar {
+    padding: 8px 28px;
+  }
+
+  /* Compact horizontal expanded KPI bar (+42px saved above the fold) */
+  .metrics-row,
+  body.density-compact .metrics-row {
+    margin-bottom: 14px;
+    border-radius: 9px;
+  }
+  .metric-card,
+  body.density-compact .metric-card {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 54px;
+    padding: 10px 16px;
+    gap: 10px;
+  }
+  .metric-body {
+    flex-direction: row-reverse;
+    align-items: baseline;
+    justify-content: space-between;
+    width: 100%;
+    gap: 10px;
+  }
+  .metric-val,
+  body.density-compact .metric-val {
+    font-size: 24px;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+  }
+  .metric-top {
+    font-size: 12px;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+
+  .pv-kpi-strip-btn {
+    border-radius: 8px;
+    padding: 7px 14px;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  }
+
+  /* Balanced 3-4 column desktop card grid */
+  .parts-grid {
+    grid-template-columns: repeat(auto-fill, minmax(375px, 1fr));
+    gap: 14px;
+  }
+  body.density-compact .parts-grid {
+    grid-template-columns: repeat(auto-fill, minmax(335px, 1fr));
+    gap: 10px;
+  }
+  .part-card {
+    grid-template-columns: 152px minmax(0, 1fr);
+    min-height: 184px;
+    border-radius: 10px;
+  }
+  body.density-compact .part-card {
+    grid-template-columns: 122px minmax(0, 1fr);
+    min-height: 0;
+  }
+
+  /* Subtle top specular depth in Dark mode */
+  .part-card,
+  .filament-card,
+  .queue-card,
+  .studio-panel,
+  .metrics-row,
+  .modal {
+    box-shadow: var(--shadow-xs), inset 0 1px 0 rgba(255, 255, 255, 0.055);
+  }
+  [data-theme="light"] .part-card,
+  [data-theme="light"] .filament-card,
+  [data-theme="light"] .queue-card,
+  [data-theme="light"] .studio-panel,
+  [data-theme="light"] .metrics-row {
+    box-shadow: 0 1px 2px rgba(20, 26, 34, 0.06), 0 6px 18px -10px rgba(20, 26, 34, 0.12);
+  }
+
+  /* Workstation Kanban: framed columns with sticky tinted headers & independent scroll */
+  .queue-list.queue-mode-board-3,
+  .queue-list.queue-mode-board-4 {
+    align-items: stretch;
+  }
+  .queue-col {
+    background: color-mix(in srgb, var(--surface-2) 68%, transparent);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 8px;
+    gap: 8px;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.035);
+  }
+  .queue-col-head {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+    border-radius: 7px;
+    padding: 9px 12px;
+  }
+  .queue-col.col-queued .queue-col-head {
+    background: color-mix(in srgb, var(--warning) 9%, var(--surface));
+  }
+  .queue-col.col-printing .queue-col-head {
+    background: color-mix(in srgb, var(--primary) 10%, var(--surface));
+  }
+  .queue-col.col-ready .queue-col-head {
+    background: color-mix(in srgb, var(--success) 10%, var(--surface));
+  }
+  .queue-col-body {
+    max-height: calc(100vh - 265px);
+    overflow-y: auto;
+    padding-right: 3px;
+    scrollbar-width: thin;
+  }
+}
