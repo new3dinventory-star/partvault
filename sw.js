@@ -1,8 +1,8 @@
-// PartVault Studio PWA — service worker v5.5.1
+// PartVault Studio PWA — service worker v5.5.2
 // Per pubblicare un aggiornamento incrementa VERSION.
 // L'installazione scarica i file scavalcando la cache HTTP del browser (GitHub Pages
 // la tiene 10 minuti): senza { cache: 'reload' } la nuova versione partiva con file vecchi.
-const VERSION = 'pv-studio-5.5.1-app1';
+const VERSION = 'pv-studio-5.5.2-app1';
 const ASSETS = [
   './',
   './index.html',
@@ -65,7 +65,7 @@ self.addEventListener('message', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== VERSION).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => k !== VERSION && k !== 'pv-ocr-offline-v1').map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
