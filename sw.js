@@ -1,8 +1,8 @@
-// PartVault Studio PWA — service worker v5.3.8
+// PartVault Studio PWA — service worker v5.4.5
 // Per pubblicare un aggiornamento incrementa VERSION.
 // L'installazione scarica i file scavalcando la cache HTTP del browser (GitHub Pages
 // la tiene 10 minuti): senza { cache: 'reload' } la nuova versione partiva con file vecchi.
-const VERSION = 'pv-studio-5.3.8-app1';
+const VERSION = 'pv-studio-5.4.5-app1';
 const ASSETS = [
   './',
   './index.html',
@@ -10,6 +10,8 @@ const ASSETS = [
   './styles.css',
   './pwa.css',
   './color_matcher.css',
+  './spool_recognizer.css',
+  './client_card_share.css',
   './platform.js',
   './db.js',
   './combobox.js',
@@ -18,6 +20,8 @@ const ASSETS = [
   './qrcode.js',
   './qr_decoder.js',
   './color_matcher.js',
+  './spool_recognizer.js',
+  './client_card_share.js',
   './drive_sync.js',
   './sheets_sync.js',
   './spoolmandb.js',
@@ -72,6 +76,20 @@ self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
+  // Cache-first offline persistence for on-demand OCR engine (Tesseract.js + WASM + eng.traineddata)
+  if (url.origin === 'https://cdn.jsdelivr.net' || url.origin === 'https://tessdata.projectnaptha.com') {
+    event.respondWith((async () => {
+      const ocrCache = await caches.open('pv-ocr-offline-v1');
+      const hit = await ocrCache.match(req);
+      if (hit) return hit;
+      const netRes = await fetch(req);
+      if (netRes && netRes.ok) {
+        ocrCache.put(req, netRes.clone()).catch(() => {});
+      }
+      return netRes;
+    })());
+    return;
+  }
   if (url.origin !== self.location.origin) return;
 
   const isPage = req.mode === 'navigate';

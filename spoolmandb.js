@@ -487,6 +487,40 @@ const SpoolmanDB = (() => {
     'marble', 'wood', 'metal', 'cf', 'gf', 'petg-cf', 'pa6-cf', 'paht-cf', 'tpu 95a', 'translucent', 'transparent', 'glow'
   ];
 
+  function levenshtein1(a, b) {
+    if (a === b) return 0;
+    const la = a.length, lb = b.length;
+    if (Math.abs(la - lb) > 2) return 3;
+    let prev = new Array(lb + 1);
+    let curr = new Array(lb + 1);
+    for (let j = 0; j <= lb; j++) prev[j] = j;
+    for (let i = 1; i <= la; i++) {
+      curr[0] = i;
+      let minRow = curr[0];
+      for (let j = 1; j <= lb; j++) {
+        const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+        curr[j] = Math.min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost);
+        if (curr[j] < minRow) minRow = curr[j];
+      }
+      if (minRow > 2) return 3;
+      const tmp = prev; prev = curr; curr = tmp;
+    }
+    return prev[lb];
+  }
+
+  function inferMaterialFromTemps(rawText) {
+    const t = String(rawText || '');
+    const mNoz = t.match(/(\d{3})\s*[-–~]\s*(\d{3})\s*°?\s*C/i);
+    if (!mNoz) return '';
+    const lo = parseInt(mNoz[1], 10);
+    const hi = parseInt(mNoz[2], 10);
+    if (lo >= 180 && hi <= 228) return 'PLA';
+    if (lo >= 220 && hi <= 255) return 'PETG';
+    if (lo >= 245 && hi <= 285) return 'ASA';
+    if (lo >= 270 && hi <= 320) return 'PA6-CF';
+    return '';
+  }
+
   function extractSmartSignals(rawText, hints = {}) {
     const text = String(rawText || '').trim();
     const low = text.toLowerCase();
@@ -511,10 +545,35 @@ const SpoolmanDB = (() => {
         ['FormFutura', /\bformfutura\b/i],
         ['Fiberlogy', /\bfiberlogy\b/i],
         ['Spectrum', /\bspectrum\b/i],
-        ['AzureFilm', /\bazurefilm\b/i]
+        ['AzureFilm', /\bazurefilm\b/i],
+        ['QIDI', /\bqidi\b/i],
+        ['Flashforge', /\bflashforge\b/i],
+        ['Fillamentum', /\bfillamentum\b/i],
+        ['Kingroon', /\bkingroon\b/i],
+        ['Tinmorry', /\btinmorry\b/i],
+        ['Sovol', /\bsovol\b/i],
+        ['Bambu Lab', /\bbambu\b/i]
       ];
       for (const [bName, rx] of brandMap) {
         if (rx.test(text)) { brand = bName; break; }
+      }
+      if (!brand && text.length >= 4) {
+        const fuzzyBrands = [
+          ['Bambu Lab', 'bambu'], ['Sunlu', 'sunlu'], ['eSUN', 'esun'], ['Polymaker', 'polymaker'],
+          ['Prusament', 'prusament'], ['Elegoo', 'elegoo'], ['Creality', 'creality'],
+          ['Overture', 'overture'], ['Eryone', 'eryone'], ['Anycubic', 'anycubic'],
+          ['Geeetech', 'geeetech'], ['Hatchbox', 'hatchbox'], ['Spectrum', 'spectrum'],
+          ['Fiberlogy', 'fiberlogy'], ['AzureFilm', 'azurefilm'], ['FormFutura', 'formfutura'],
+          ['Flashforge', 'flashforge'], ['Kingroon', 'kingroon']
+        ];
+        const tokens = low.split(/[^a-z0-9]+/).filter((w) => w.length >= 4);
+        outerFuzzy:
+        for (const tok of tokens) {
+          for (const [bName, key] of fuzzyBrands) {
+            const maxD = key.length >= 7 ? 2 : 1;
+            if (levenshtein1(tok, key) <= maxD) { brand = bName; break outerFuzzy; }
+          }
+        }
       }
     }
 
@@ -528,6 +587,9 @@ const SpoolmanDB = (() => {
         ['PLA Matte', /\bpla[\s-]*matte|\bmatte[\s-]*pla\b/i],
         ['PLA Silk', /\bpla[\s-]*silk|\bsilk[\s-]*pla\b/i],
         ['PLA+', /\bpla\+|pla\s*plus\b/i],
+        ['PETG HF', /\bpetg[\s-]*hf\b/i],
+        ['PCTG', /\bpctg\b/i],
+        ['ASA-CF', /\basa[\s-]*cf\b/i],
         ['PETG', /\bpetg\b/i],
         ['ASA', /\basa\b/i],
         ['ABS+', /\babs\+|abs\s*plus\b/i],
@@ -538,6 +600,9 @@ const SpoolmanDB = (() => {
       ];
       for (const [mName, rx] of matMap) {
         if (rx.test(text)) { material = mName; break; }
+      }
+      if (!material) {
+        material = inferMaterialFromTemps(text);
       }
     }
 
@@ -668,11 +733,121 @@ const SpoolmanDB = (() => {
     return items.slice();
   }
 
+  function inferTareGrams(brand = '', material = '', spoolType = '') {
+    const b = String(brand || '').toLowerCase();
+    const m = String(material || '').toLowerCase();
+    const t = String(spoolType || '').toLowerCase();
+    if (/refill|spoolless|senza/.test(t) || /refill/.test(m)) return 0;
+    if (/bambu/.test(b)) {
+      if (/cardboard|cartone/.test(t)) return 215;
+      if (/paht|pa6|pa12|pc|abs|asa|cf|gf|high/.test(m) || /high/.test(t)) return 265;
+      return 250;
+    }
+    if (/prusa/.test(b)) return 201;
+    if (/sunlu|jayo/.test(b)) return 135;
+    if (/esun/.test(b)) return /plastic/.test(t) ? 220 : 160;
+    if (/polymaker|panchroma|fiberon/.test(b)) return 140;
+    if (/elegoo/.test(b)) return 165;
+    if (/overture/.test(b)) return 180;
+    if (/creality/.test(b)) return /cardboard|cartone/.test(t) ? 160 : 195;
+    if (/anycubic/.test(b)) return 165;
+    if (/eryone/.test(b)) return 185;
+    if (/qidi/.test(b)) return 225;
+    if (/cardboard|cartone/.test(t)) return 155;
+    return null;
+  }
+
+  function normalizeOcrLabel(rawText) {
+    let t = String(rawText || '').replace(/[\r\n]+/g, ' ').replace(/\s+/g, ' ').trim();
+    if (!t) return '';
+    // Fix common OCR character confusions on spool labels
+    t = t
+      .replace(/\bP[3E]T[G6]\b/gi, 'PETG')
+      .replace(/\bP[1IL][4A]\b/gi, 'PLA')
+      .replace(/\bA[5S]A\b/gi, 'ASA')
+      .replace(/\bA[8B]S\b/gi, 'ABS')
+      .replace(/\bTP[UV]\b/gi, 'TPU')
+      .replace(/\bPA[6G][\s-]*CF\b/gi, 'PA6-CF')
+      .replace(/\bPAHT[\s-]*CF\b/gi, 'PAHT-CF')
+      .replace(/\bBamb[uù]\s*Lab\b/gi, 'Bambu Lab')
+      .replace(/\b[eE][5S]UN\b/gi, 'eSUN')
+      .replace(/\bPolyrnaker\b/gi, 'Polymaker')
+      .replace(/\bPrusarnent\b/gi, 'Prusament')
+      .replace(/1[.,]7[5S]\s*mm/gi, '1.75mm')
+      .replace(/(\d{3})\s*[°ºo0]\s*C\b/gi, '$1°C');
+    return t;
+  }
+
+  function decodeSpoolSku(rawCode) {
+    const s = String(rawCode || '').trim();
+    if (!s) return null;
+
+    // Bambu Lab 5-digit material/color SKU (e.g. 11101 = PLA Basic Black, 33102 = PETG HF Grey)
+    const mBambu = s.match(/\b([1-8]\d)(\d{3})\b/);
+    if (mBambu) {
+      const prefix = mBambu[1];
+      const suffix = mBambu[2];
+      const matTable = {
+        '11': 'PLA',
+        '12': 'PLA Matte',
+        '13': 'PLA Silk',
+        '14': 'PLA-CF',
+        '15': 'PLA Aero',
+        '16': 'PLA Tough',
+        '17': 'PLA Galaxy',
+        '31': 'PETG',
+        '32': 'PETG-CF',
+        '33': 'PETG HF',
+        '41': 'ABS',
+        '42': 'ABS-GF',
+        '45': 'ASA',
+        '46': 'ASA-CF',
+        '51': 'TPU 95A',
+        '61': 'PAHT-CF',
+        '62': 'PA6-CF',
+        '63': 'PA6-GF',
+        '71': 'PC'
+      };
+      const colTable = {
+        '100': 'Bianco',
+        '101': 'Nero',
+        '102': 'Grigio',
+        '103': 'Argento',
+        '104': 'Grigio',
+        '200': 'Rosso',
+        '201': 'Rosa',
+        '300': 'Arancione',
+        '400': 'Giallo',
+        '401': 'Oro',
+        '500': 'Verde',
+        '600': 'Blu',
+        '601': 'Azzurro',
+        '700': 'Viola',
+        '800': 'Marrone',
+        '801': 'Beige'
+      };
+      if (matTable[prefix]) {
+        return {
+          brand: 'Bambu Lab',
+          material: matTable[prefix],
+          colorName: colTable[suffix] || '',
+          sku: mBambu[0],
+          label: `Bambu Lab ${matTable[prefix]}${colTable[suffix] ? ' ' + colTable[suffix] : ''} (SKU ${mBambu[0]})`
+        };
+      }
+    }
+    return null;
+  }
+
   return {
     TARE_PRESETS,
     ensureLoaded,
     getStatus,
     getAllItems,
+    extractSmartSignals,
+    normalizeOcrLabel,
+    decodeSpoolSku,
+    inferTareGrams,
     search,
     matchSmart,
     formatSpecsNote

@@ -1,4 +1,4 @@
-// PartVault Studio v5.3.8 — Shell App Nativa 10/10 (PWA)
+// PartVault Studio v5.4.5 — Shell App Nativa 10/10 (PWA)
 // Non modifica app.js: mantiene 100% compatibilità con l'estensione Chrome.
 // Novità v4.3.7-app:
 //  - Condivisione nativa Foto + Scheda su WhatsApp (navigator.share con File)
@@ -243,6 +243,8 @@
     if (scan && !scan.classList.contains('hidden')) return true;
     const cm = $('pv-color-matcher');
     if (cm && !cm.classList.contains('hidden')) return true;
+    const sr = $('pv-spool-rec');
+    if (sr && !sr.classList.contains('hidden')) return true;
     return !!document.querySelector('.pv-sheet-backdrop.pv-open');
   }
 
@@ -438,7 +440,13 @@
   }
 
   async function sharePartNative(partId, triggerBtn = null) {
-    if (!partId || typeof PartDB === 'undefined') return;
+    if (!partId) return;
+    if (window.PVClientCardShare && typeof window.PVClientCardShare.open === 'function') {
+      buzz(8);
+      await window.PVClientCardShare.open(partId);
+      return;
+    }
+    if (typeof PartDB === 'undefined') return;
     buzz(8);
     const prevHtml = triggerBtn ? triggerBtn.innerHTML : '';
     if (triggerBtn) {
@@ -807,7 +815,7 @@
 
   const buzz = (p = 8) => { try { if (navigator.vibrate) navigator.vibrate(p); } catch { /* ignore */ } };
   const anyModalOpen = () => !!document.querySelector(
-    '.modal-backdrop:not(.hidden), .drawer-backdrop:not(.hidden), .lightbox:not(.hidden), .cmd-backdrop:not(.hidden), #pwa-scan:not(.hidden), #pv-color-matcher:not(.hidden), .pv-sheet-backdrop.pv-open'
+    '.modal-backdrop:not(.hidden), .drawer-backdrop:not(.hidden), .lightbox:not(.hidden), .cmd-backdrop:not(.hidden), #pwa-scan:not(.hidden), #pv-color-matcher:not(.hidden), #pv-spool-rec:not(.hidden), .pv-sheet-backdrop.pv-open'
   );
   const textOf = (id) => (($(id) && $(id).textContent) || '').trim();
 
@@ -868,6 +876,8 @@
   }
 
   function closeTopmostOverlay() {
+    if (window.PVClientCardShare && window.PVClientCardShare.isOpen()) { window.PVClientCardShare.close(); return true; }
+    if (window.PVSpoolRecognizer && window.PVSpoolRecognizer.isOpen()) { window.PVSpoolRecognizer.close(); return true; }
     if (window.PVColorMatcher && window.PVColorMatcher.isOpen()) { window.PVColorMatcher.close(); return true; }
     if ($('pwa-scan') && !$('pwa-scan').classList.contains('hidden')) { closeScanner(); return true; }
     if ($('pv-card-sheet') && $('pv-card-sheet').classList.contains('pv-open')) { closeCardSheet(); return true; }
@@ -938,6 +948,7 @@
         <div class="pv-sheet-head"><img src="icons/icon-192.png" alt=""><div><strong id="pv-menu-company"></strong><small id="pv-menu-meta"></small></div></div>
         <button type="button" class="pv-sheet-item" data-pv="scan">${ICON.scan}<span>Scansiona etichetta QR</span></button>
         <button type="button" class="pv-sheet-item" data-pv="colormatch">${ICON.pipette}<span>Campiona Colore (Color Matcher)</span></button>
+        <button type="button" class="pv-sheet-item" data-pv="spoolrec">${ICON.spool}<span>Riconosci Bobina (Smart)</span></button>
         <button type="button" class="pv-sheet-item" data-pv="client">${ICON.eye}<span>Vista Cliente</span></button>
         <button type="button" class="pv-sheet-item" data-pv="wakelock">${ICON.sun}<span>Schermo sempre acceso</span><small id="pv-menu-wake">Spento</small></button>
         <button type="button" class="pv-sheet-item" data-pv="theme">${ICON.theme}<span>Tema</span><small id="pv-menu-theme"></small></button>
@@ -983,7 +994,7 @@
 
     // Pulsante "Condividi Foto & Scheda" dentro Scheda Cliente (#client-modal)
     const copyWaBtn = $('btn-copy-whatsapp');
-    if (copyWaBtn && copyWaBtn.parentElement && !$('pwa-cm-share')) {
+    if (copyWaBtn && copyWaBtn.parentElement && !$('pwa-cm-share') && !$('btn-send-whatsapp-card')) {
       const bShare = document.createElement('button');
       bShare.type = 'button';
       bShare.id = 'pwa-cm-share';
@@ -1007,6 +1018,7 @@
       setTimeout(() => {
         if (act === 'scan') openScanner();
         else if (act === 'colormatch') openColorMatcher({ mode: 'match' });
+        else if (act === 'spoolrec') { if (window.PVSpoolRecognizer) window.PVSpoolRecognizer.open({ tab: 'local', onClose: updateModalState }); updateModalState(); }
         else if (act === 'client') $('btn-showroom-enter') && $('btn-showroom-enter').click();
         else if (act === 'wakelock') toggleWakeLock();
         else if (act === 'theme') $('btn-theme-toggle') && $('btn-theme-toggle').click();

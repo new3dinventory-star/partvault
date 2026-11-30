@@ -65,7 +65,7 @@ window.PVColorMatcher = (() => {
   const RAD = Math.PI / 180;
   const POW25_7 = Math.pow(25, 7);
 
-  function ciede2000(lab1, lab2) {
+  function ciede2000(lab1, lab2, kL = 1) {
     const L1 = lab1[0], a1 = lab1[1], b1 = lab1[2];
     const L2 = lab2[0], a2 = lab2[1], b2 = lab2[2];
     const avgL = (L1 + L2) * 0.5;
@@ -121,7 +121,7 @@ window.PVColorMatcher = (() => {
     const SH = 1 + 0.015 * avgCp * T;
     const RT = -Math.sin(2 * dRo * RAD) * RC;
 
-    const tL = dLp / SL;
+    const tL = dLp / ((kL || 1) * SL);
     const tC = dCp / SC;
     const tH = dHp / SH;
     return Math.sqrt(tL * tL + tC * tC + tH * tH + RT * tC * tH);
@@ -1513,5 +1513,9 @@ window.PVColorMatcher = (() => {
     mountExtensionTriggers();
   }
 
-  return { open, close, isOpen, ciede2000, findClosestRal };
+  function ciede2000Spool(lab1, lab2) {
+    return ciede2000(lab1, lab2, 2.2);
+  }
+
+  return { open, close, isOpen, ciede2000, ciede2000Spool, findClosestRal, rgbToLab, hexToLab, hexToRgb, rgbToHex };
 })();

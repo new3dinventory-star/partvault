@@ -1,0 +1,108 @@
+/* ==========================================================================
+   PartVault Studio v5.4.4 — Scheda Cliente Grafica HD per WhatsApp
+   ========================================================================== */
+.pv-wa-modal {
+  max-width: 620px;
+  width: min(94vw, 620px);
+}
+.pv-wa-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 16px;
+}
+.pv-wa-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.pv-wa-seg {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  gap: 3px;
+}
+.pv-wa-seg-btn {
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 5px 11px;
+  border-radius: 7px;
+  cursor: pointer;
+}
+.pv-wa-seg-btn.active {
+  background: var(--surface);
+  color: var(--primary);
+  box-shadow: var(--shadow-xs);
+}
+.pv-wa-chk {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.pv-wa-preview-wrap {
+  position: relative;
+  min-height: 260px;
+  max-height: 58dvh;
+  overflow: auto;
+  border-radius: 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 10px;
+}
+.pv-wa-loader {
+  align-self: center;
+  font-size: 13px;
+  color: var(--text-muted);
+  padding: 28px 14px;
+}
+.pv-wa-loader.hidden { display: none; }
+.pv-wa-preview-img {
+  width: 100%;
+  max-width: 440px;
+  height: auto;
+  border-radius: 10px;
+  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.25);
+  display: block;
+}
+.pv-wa-preview-img.hidden { display: none; }
+.pv-wa-safe-note {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  line-height: 1.4;
+}
+.pv-wa-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.pv-wa-sec-acts {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.pv-wa-send-btn {
+  background: #25D366 !important;
+  border-color: #1DA851 !important;
+  color: #082413 !important;
+  font-weight: 700 !important;
+}
+.pv-wa-send-btn:hover {
+  background: #22C35E !important;
+}

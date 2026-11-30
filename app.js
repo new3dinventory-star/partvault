@@ -35,9 +35,13 @@
     preferredSortBy: 'updated-desc',
     compressPhotos: true,
     hideWipInClientMode: true,
+    geminiApiKey: '',
+    geminiModel: 'gemini-3.5-flash-lite',
     lockOnStartup: true,
     autoLockMinutes: 0,
     pinHash: '',
+    pinUpdatedAt: '',
+    studioSettingsUpdatedAt: '',
     syncEngine: 'bridge',
     driveFolderUrl: '',
     bridgeUrl: '',
@@ -660,7 +664,7 @@
   }
 
   function createDefaultPrinters() {
-    const now = new Date().toISOString();
+    const now = '1970-01-01T00:00:00.000Z';
     return [
       { id: 'prn_bambu_x1c', name: 'Bambu Lab X1C', watts: 160, wearCost: 1.20, bedX: 256, bedY: 256, bedZ: 256, totalPrintMinutes: 0, maintenanceIntervalHours: 300, lastMaintenanceMinutes: 0, isDefault: true, deleted: false, updatedAt: now },
       { id: 'prn_bambu_a1m', name: 'Bambu Lab A1 mini', watts: 110, wearCost: 0.90, bedX: 180, bedY: 180, bedZ: 180, totalPrintMinutes: 0, maintenanceIntervalHours: 250, lastMaintenanceMinutes: 0, isDefault: false, deleted: false, updatedAt: now },
@@ -1491,9 +1495,17 @@
     let changed = false;
 
     let bObj = findBrandObj(b);
+    const nowIso = new Date().toISOString();
+    if (!state.taxonomy.addedBrands) state.taxonomy.addedBrands = {};
+    if (!state.taxonomy.deletedBrands) state.taxonomy.deletedBrands = {};
+    if (!state.taxonomy.addedModels) state.taxonomy.addedModels = {};
+    if (!state.taxonomy.deletedModels) state.taxonomy.deletedModels = {};
+    if (!state.taxonomy.addedMaterials) state.taxonomy.addedMaterials = {};
+    if (!state.taxonomy.deletedMaterials) state.taxonomy.deletedMaterials = {};
     if (b && !bObj) {
       bObj = { code: previewBrandCode(b), name: b, models: [] };
       state.taxonomy.brands.push(bObj);
+      state.taxonomy.addedBrands[b.toLowerCase()] = nowIso;
       changed = true;
     }
 
@@ -1503,6 +1515,7 @@
         mObj = { code: previewModelCode(bObj.name, m), name: m };
         bObj.models.push(mObj);
         bObj.models.sort((a, b2) => a.name.localeCompare(b2.name, 'it', { sensitivity: 'base' }));
+        state.taxonomy.addedModels[`${bObj.name.toLowerCase()}::${m.toLowerCase()}`] = nowIso;
         changed = true;
       }
     }
@@ -1512,6 +1525,7 @@
       if (!exists) {
         state.taxonomy.materials.push(mat);
         state.taxonomy.materials.sort((a, b2) => a.localeCompare(b2, 'it', { sensitivity: 'base' }));
+        state.taxonomy.addedMaterials[mat.toLowerCase()] = nowIso;
         changed = true;
       }
     }
@@ -2288,6 +2302,8 @@
     if ($('s-qr-label-format')) $('s-qr-label-format').value = state.settings.qrLabelFormat || '50x30';
     $('s-compress-photos').value = String(state.settings.compressPhotos !== false);
     $('s-hide-wip-client').value = String(state.settings.hideWipInClientMode !== false);
+    if ($('s-gemini-api-key')) $('s-gemini-api-key').value = state.settings.geminiApiKey || '';
+    if ($('s-gemini-model')) $('s-gemini-model').value = state.settings.geminiModel || 'gemini-3.5-flash-lite';
 
     $('s-lock-startup').value = String(state.settings.lockOnStartup !== false);
     $('s-autolock').value = String(state.settings.autoLockMinutes || 0);
@@ -2602,13 +2618,95 @@
     }
   }
 
+  function findFileRefInCatalog(fileId, partId = null) {
+    const inspect = (p) => {
+      if (!p) return null;
+      const groups = [
+        ['attachment', p.attachments || []],
+        ['asset', p.assets || []],
+        ['photo', p.photos || []]
+      ];
+      for (const [kind, arr] of groups) {
+        const hit = arr.find((x) => x && x.id === fileId);
+        if (hit) return { part: p, ref: hit, kind };
+      }
+      return null;
+    };
+    if (partId) {
+      const direct = inspect(state.parts.find((p) => p.id === partId));
+      if (direct) return direct;
+    }
+    for (const p of state.parts) {
+      const hit = inspect(p);
+      if (hit) return hit;
+    }
+    return null;
+  }
+
+  function cache3DBlobInRam(fileId, blob, name, partId) {
+    if (!state.v3dRamCache) state.v3dRamCache = new Map();
+    if (state.v3dRamCache.has(fileId)) state.v3dRamCache.delete(fileId);
+    state.v3dRamCache.set(fileId, { blob, name, partId });
+    // Keep at most 5 models in session RAM (0 MB persisted on disk)
+    while (state.v3dRamCache.size > 5) {
+      const oldestKey = state.v3dRamCache.keys().next().value;
+      state.v3dRamCache.delete(oldestKey);
+    }
+  }
+
   async function open3DViewerForFileId(fileId, fallbackName = '', partId = null) {
+    // 1) Local IndexedDB (instant, offline)
     const rec = await PartDB.getFile(fileId);
-    if (!rec || !rec.blob) {
-      showToast('File 3D non ancora scaricato in locale. Esegui Sync Drive.', 'error');
+    if (rec && rec.blob) {
+      await open3DViewerForBlob(rec.blob, rec.name || fallbackName, partId || rec.partId || null);
       return;
     }
-    await open3DViewerForBlob(rec.blob, rec.name || fallbackName, partId || rec.partId || null);
+
+    // 2) Session RAM cache (already streamed in this session, 0 MB on disk)
+    if (state.v3dRamCache && state.v3dRamCache.has(fileId)) {
+      const cached = state.v3dRamCache.get(fileId);
+      await open3DViewerForBlob(cached.blob, cached.name || fallbackName, partId || cached.partId || null);
+      return;
+    }
+
+    // 3) On-Demand streaming from Google Drive directly into RAM (no IndexedDB save)
+    const found = findFileRefInCatalog(fileId, partId);
+    if (!found || !found.ref || !found.ref.driveFileId) {
+      showToast('File 3D non ancora sincronizzato su Google Drive.', 'error');
+      return;
+    }
+    if (!DriveSync.isConfigured(state.settings)) {
+      showToast('File 3D non presente in locale e Google Drive non configurato.', 'error');
+      return;
+    }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      showToast('Sei offline: questo file 3D non è in locale.', 'error');
+      return;
+    }
+
+    const fname = found.ref.name || fallbackName || 'modello_3d';
+    $('v3d-filename').textContent = fname;
+    $('v3d-dims-badge').textContent = 'Caricamento 3D da Google Drive…';
+    $('v3d-tris-badge').classList.add('hidden');
+    if ($('v3d-est-bar')) $('v3d-est-bar').classList.add('hidden');
+    openModal('viewer3d-modal');
+    const loader = $('viewer3d-loader');
+    const loaderTxt = loader ? loader.querySelector('span') : null;
+    if (loader) loader.classList.remove('hidden');
+    if (loaderTxt) loaderTxt.textContent = 'Caricamento modello 3D da Drive (in RAM)…';
+
+    try {
+      const blob = await DriveSync.downloadFileBlobOnDemand(state.settings, found.part, found.ref, found.kind);
+      if (loaderTxt) loaderTxt.textContent = 'Elaborazione geometria 3D…';
+      if (!blob || blob.size === 0) throw new Error('File 3D vuoto o non leggibile.');
+      cache3DBlobInRam(fileId, blob, fname, found.part ? found.part.id : partId);
+      await open3DViewerForBlob(blob, fname, found.part ? found.part.id : partId);
+    } catch (err) {
+      if (loader) loader.classList.add('hidden');
+      if (loaderTxt) loaderTxt.textContent = 'Elaborazione geometria 3D…';
+      close3DViewer();
+      showToast('Errore caricamento 3D da Drive: ' + (err && err.message ? err.message : String(err)), 'error');
+    }
   }
 
   async function download3DViewerSnapshotPng() {
@@ -6250,6 +6348,7 @@
       $('fil-notes').value = '';
       $('btn-fil-delete').classList.add('hidden');
       $('btn-fil-print-qr').classList.add('hidden');
+      if ($('btn-fil-write-nfc')) $('btn-fil-write-nfc').classList.add('hidden');
       updateFilamentAutoCode(true);
     } else {
       const f = findFilamentById(filId);
@@ -6276,6 +6375,7 @@
       $('fil-notes').value = f.notes || '';
       $('btn-fil-delete').classList.remove('hidden');
       $('btn-fil-print-qr').classList.remove('hidden');
+      if ($('btn-fil-write-nfc')) $('btn-fil-write-nfc').classList.toggle('hidden', !('NDEFReader' in window));
       updateFilamentAutoCode(false);
     }
     resetSpoolmanSearchUI();
@@ -6451,7 +6551,60 @@
     return false;
   }
 
+  window.PartVaultClientCardBridge = {
+    getSettings: () => state.settings,
+    getPart: (partId) => state.parts.find((p) => p.id === partId) || null,
+    getPartMaterial: (part) => getPartMaterial(part)
+  };
+
   window.PartVaultBarcodeLookup = resolveBarcodeSmart;
+
+  window.PartVaultSpoolActions = {
+    getFilaments: () => getActiveFilaments(),
+    getSettings: () => state.settings,
+    saveGeminiConfig: async (apiKey, model) => {
+      state.settings.geminiApiKey = String(apiKey || '').trim();
+      if (model) state.settings.geminiModel = String(model);
+      if ($('s-gemini-api-key')) $('s-gemini-api-key').value = state.settings.geminiApiKey;
+      if ($('s-gemini-model')) $('s-gemini-model').value = state.settings.geminiModel;
+      await saveSettings();
+    },
+    openFilament: (filId) => {
+      if (!filId) return;
+      switchView('filaments');
+      openFilamentModal(filId, false);
+    },
+    openWeigh: (filId) => {
+      if (!filId) return;
+      switchView('filaments');
+      openWeighSpoolModal({ mode: 'direct', filId });
+    },
+    openNewPrefilled: (data = {}) => {
+      switchView('filaments');
+      openFilamentModal(null, false);
+      if (data.model !== undefined && data.model !== null) $('fil-model').value = String(data.model);
+      if (data.type !== undefined && data.type !== null) $('fil-type').value = String(data.type);
+      if (data.colorName !== undefined && data.colorName !== null) $('fil-color-name').value = String(data.colorName);
+      if (data.colorHex) $('fil-color-hex').value = String(data.colorHex);
+      if (data.initialGrams && Number(data.initialGrams) >= 50) {
+        $('fil-initial-g').value = String(Math.round(Number(data.initialGrams)));
+        $('fil-remaining-g').value = String(Math.round(Number(data.initialGrams)));
+      }
+      if (data.tareGrams !== undefined && data.tareGrams !== null && data.tareGrams !== '') {
+        $('fil-tare-g').value = String(Math.round(Number(data.tareGrams)));
+      }
+      if (data.pricePerKg !== undefined && data.pricePerKg !== null && data.pricePerKg !== '') {
+        $('fil-price-kg').value = String(data.pricePerKg);
+      }
+      if (data.barcode && $('fil-barcode')) $('fil-barcode').value = String(data.barcode);
+      if (data.purchaseUrl && $('fil-purchase-url')) $('fil-purchase-url').value = String(data.purchaseUrl);
+      if (data.notes) $('fil-notes').value = String(data.notes);
+      syncFilamentColorPresetHighlight();
+      state.filCodeManuallyEdited = false;
+      updateFilamentAutoCode(false);
+      showToast('Dati bobina precompilati dal Riconoscimento Intelligente.', 'success');
+    }
+  };
 
   function applySelectedFilamentToEditor(filId) {
     updateEditorFilamentBadge();
@@ -7545,6 +7698,8 @@
           danger: true
         });
         if (!ok) return;
+        if (!state.taxonomy.deletedBrands) state.taxonomy.deletedBrands = {};
+        state.taxonomy.deletedBrands[bObj.name.toLowerCase()] = new Date().toISOString();
         state.taxonomy.brands = state.taxonomy.brands.filter((b) => b.name.toLowerCase() !== bObj.name.toLowerCase());
         await saveTaxonomy(true);
         if (brandCombo.getValue().toLowerCase() === bObj.name.toLowerCase()) {
@@ -7594,6 +7749,8 @@
           danger: true
         });
         if (!ok) return;
+        if (!state.taxonomy.deletedModels) state.taxonomy.deletedModels = {};
+        state.taxonomy.deletedModels[`${bObj.name.toLowerCase()}::${mObj.name.toLowerCase()}`] = new Date().toISOString();
         bObj.models = bObj.models.filter((m) => m.name.toLowerCase() !== mObj.name.toLowerCase());
         await saveTaxonomy(true);
         if (modelCombo.getValue().toLowerCase() === mObj.name.toLowerCase()) {
@@ -7621,6 +7778,8 @@
         showToast(`Materiale "${val}" aggiunto al menu.`, 'success');
       },
       onDelete: async (matLabel) => {
+        if (!state.taxonomy.deletedMaterials) state.taxonomy.deletedMaterials = {};
+        state.taxonomy.deletedMaterials[matLabel.toLowerCase()] = new Date().toISOString();
         state.taxonomy.materials = (state.taxonomy.materials || []).filter((x) => x.toLowerCase() !== matLabel.toLowerCase());
         await saveTaxonomy(true);
         if (materialCombo.getValue().toLowerCase() === matLabel.toLowerCase()) materialCombo.setValue('');
@@ -9201,6 +9360,9 @@
       if (Array.isArray(res.printers) && res.printers.length > 0) {
         state.printers = res.printers;
         await Platform.setStorage('printers_v1', state.printers);
+        refreshPrinterPickerOptions();
+        renderPrintersSettingsList();
+        renderMaintenanceBanner();
       }
       if (Array.isArray(res.printQueue)) {
         state.printQueue = res.printQueue;
@@ -9217,6 +9379,43 @@
           state.settings.customLogoUpdatedAt = res.studioBrand.customLogoUpdatedAt || '';
           applyThemeAndBrand();
         }
+      }
+      let teamSettingsUpdated = false;
+      if (res.studioSettings && typeof res.studioSettings === 'object') {
+        const rTs = Date.parse(res.studioSettings.updatedAt || 0) || 0;
+        const lTs = Date.parse(state.settings.studioSettingsUpdatedAt || 0) || 0;
+        if (rTs > lTs || (lTs === 0 && rTs > 0)) {
+          const ss = res.studioSettings;
+          if (ss.companyName) state.settings.companyName = String(ss.companyName);
+          if (ss.idFormat) state.settings.idFormat = String(ss.idFormat);
+          if (ss.qrLabelFormat) state.settings.qrLabelFormat = String(ss.qrLabelFormat);
+          if (ss.defaultFilamentRate !== undefined && !isNaN(Number(ss.defaultFilamentRate))) state.settings.defaultFilamentRate = Number(ss.defaultFilamentRate);
+          if (ss.defaultPrinterWear !== undefined && !isNaN(Number(ss.defaultPrinterWear))) state.settings.defaultPrinterWear = Number(ss.defaultPrinterWear);
+          if (ss.defaultPrinterWatts !== undefined && !isNaN(Number(ss.defaultPrinterWatts))) state.settings.defaultPrinterWatts = Number(ss.defaultPrinterWatts);
+          if (ss.defaultEnergyRate !== undefined && !isNaN(Number(ss.defaultEnergyRate))) state.settings.defaultEnergyRate = Number(ss.defaultEnergyRate);
+          if (typeof ss.compressPhotos === 'boolean') state.settings.compressPhotos = ss.compressPhotos;
+          if (typeof ss.hideWipInClientMode === 'boolean') state.settings.hideWipInClientMode = ss.hideWipInClientMode;
+          if (ss.geminiModel) state.settings.geminiModel = String(ss.geminiModel);
+          state.settings.studioSettingsUpdatedAt = ss.updatedAt || new Date().toISOString();
+          teamSettingsUpdated = true;
+        }
+      }
+      if (res.studioSecurity && typeof res.studioSecurity === 'object' && res.studioSecurity.pinHash) {
+        const rSecTs = Date.parse(res.studioSecurity.updatedAt || 0) || 0;
+        const lSecTs = Date.parse(state.settings.pinUpdatedAt || 0) || 0;
+        if (rSecTs > lSecTs || (lSecTs === 0 && res.studioSecurity.pinHash !== state.settings.pinHash)) {
+          state.settings.pinHash = String(res.studioSecurity.pinHash);
+          if (typeof res.studioSecurity.lockOnStartup === 'boolean') state.settings.lockOnStartup = res.studioSecurity.lockOnStartup;
+          if (res.studioSecurity.autoLockMinutes !== undefined && !isNaN(Number(res.studioSecurity.autoLockMinutes))) {
+            state.settings.autoLockMinutes = Number(res.studioSecurity.autoLockMinutes);
+          }
+          state.settings.pinUpdatedAt = res.studioSecurity.updatedAt || new Date().toISOString();
+          teamSettingsUpdated = true;
+        }
+      }
+      if (teamSettingsUpdated) {
+        applyThemeAndBrand();
+        populateSettingsForm();
       }
       state.settings.lastSyncAt = res.syncedAt;
       if (res.remoteModifiedTime) state.settings.lastRemoteModifiedTime = res.remoteModifiedTime;
@@ -9483,7 +9682,7 @@
       };
       const manifest = {
         app: 'PartVault',
-        version: '5.3.8',
+        version: '5.4.5',
         format: 'zip-v1',
         exportedAt: new Date().toISOString(),
         studioPrefs,
@@ -9724,6 +9923,7 @@
       actions.push(
         { id: 'act-new-part', group: 'Azioni Rapide', title: 'Nuovo Articolo', sub: 'Crea una nuova scheda in Progetti', badge: 'N', run: () => openEditor(null) },
         { id: 'act-new-job', group: 'Azioni Rapide', title: 'Nuovo Ordine in Coda di Stampa', sub: 'Pianifica un pezzo da stampare per un cliente', badge: 'Coda', run: () => openQueueModal(null, null) },
+        { id: 'act-smart-spool', group: 'Azioni Rapide', title: 'Riconosci Bobina (Smart Scan)', sub: 'Identifica o registra bobine da Barcode, QR, Colore CIEDE2000 e NFC', badge: 'SMART', run: () => { if (window.PVSpoolRecognizer) window.PVSpoolRecognizer.open({ tab: 'local' }); } },
         { id: 'act-new-fil', group: 'Azioni Rapide', title: 'Nuovo Filamento in Libreria', sub: 'Registra una bobina con codice Modello-Tipo-Colore', badge: 'Bobina', run: () => openFilamentModal(null, false) },
         { id: 'act-cat-pdf', group: 'Azioni Rapide', title: 'Esporta Listino Catalogo PDF', sub: 'Genera catalogo commerciale multi-pagina filtrato', badge: 'PDF', run: () => openCatalogPdfModal() },
         { id: 'act-sync', group: 'Azioni Rapide', title: 'Sincronizza Google Drive Ora', sub: 'Allinea catalogo, filamenti, coda e file per marca', badge: 'Drive', run: () => runDriveSyncFlow({ silent: false, checkMetaFirst: false }) },
@@ -10580,6 +10780,23 @@
 
     // Filament Library View & Modal Controls (v3.5)
     $('btn-new-filament').addEventListener('click', () => openFilamentModal(null, false));
+    if ($('btn-smart-spool-rec')) {
+      $('btn-smart-spool-rec').addEventListener('click', () => {
+        if (window.PVSpoolRecognizer) window.PVSpoolRecognizer.open({ tab: 'local' });
+      });
+    }
+    if ($('btn-fm-smart-rec')) {
+      $('btn-fm-smart-rec').addEventListener('click', () => {
+        closeModal('filament-modal');
+        if (window.PVSpoolRecognizer) window.PVSpoolRecognizer.open({ tab: 'register' });
+      });
+    }
+    if ($('btn-fil-write-nfc')) {
+      $('btn-fil-write-nfc').addEventListener('click', () => {
+        const code = ($('fil-code') && $('fil-code').value.trim()) || '';
+        if (window.PVSpoolRecognizer && code) window.PVSpoolRecognizer.writeNfcSpoolTag(code);
+      });
+    }
     $('btn-fil-empty-new').addEventListener('click', () => openFilamentModal(null, false));
     $('btn-fil-load-demo').addEventListener('click', loadDemoFilaments);
     $('btn-export-filaments-csv').addEventListener('click', exportFilamentsCsv);
@@ -10650,6 +10867,12 @@
       closeModal('part-summary-modal');
       if (pid) openClientModal(pid);
     });
+    if ($('btn-psm-whatsapp')) {
+      $('btn-psm-whatsapp').addEventListener('click', () => {
+        const pid = state.currentSummaryPartId;
+        if (pid && window.PVClientCardShare) window.PVClientCardShare.open(pid);
+      });
+    }
     $('btn-psm-qr').addEventListener('click', () => {
       const pid = state.currentSummaryPartId;
       const p = state.parts.find((x) => x.id === pid);
@@ -10952,6 +11175,13 @@
     });
     $('btn-print-pdf').addEventListener('click', printClientPdf);
     $('btn-copy-whatsapp').addEventListener('click', copyWhatsAppSummary);
+    if ($('btn-send-whatsapp-card')) {
+      $('btn-send-whatsapp-card').addEventListener('click', () => {
+        if (state.currentClientPart && window.PVClientCardShare) {
+          window.PVClientCardShare.open(state.currentClientPart);
+        }
+      });
+    }
     $('lightbox').addEventListener('click', closeLightbox);
     $('btn-lightbox-close').addEventListener('click', (e) => { e.stopPropagation(); closeLightbox(); });
 
@@ -10973,7 +11203,7 @@
 
     $('btn-copy-apps-script').addEventListener('click', async () => {
       await navigator.clipboard.writeText(DriveSync.APPS_SCRIPT_TEMPLATE);
-      showToast('Script v5.3.8 copiato! Incollalo su script.google.com.', 'success');
+      showToast('Script v5.4.5 copiato! Incollalo su script.google.com.', 'success');
     });
 
     const onAutoSyncSettingChange = async () => {
@@ -11063,7 +11293,7 @@
         const res = await DriveSync.testBridge(state.settings);
         setSyncProgress(`✓ Connesso alla cartella "${res.folderName}"!`, 100);
         setTimeout(() => $('sync-progress-wrap').classList.add('hidden'), 1800);
-        showToast(`Connessione riuscita! Cartella Drive: "${res.folderName}"`, 'success');
+        showToast(`Connessione riuscita! Cartella: "${res.folderName}"${res.geminiEnabled ? ' · Gemini Vision Team attivo!' : ''}`, 'success');
       } catch (err) {
         setSyncProgress('Errore: ' + err.message, null);
         showToast(err.message, 'error');
@@ -11163,9 +11393,79 @@
       if ($('s-qr-label-format')) state.settings.qrLabelFormat = $('s-qr-label-format').value || '50x30';
       state.settings.compressPhotos = $('s-compress-photos').value === 'true';
       state.settings.hideWipInClientMode = $('s-hide-wip-client').value === 'true';
+      if ($('s-gemini-api-key')) state.settings.geminiApiKey = $('s-gemini-api-key').value.trim();
+      if ($('s-gemini-model')) state.settings.geminiModel = $('s-gemini-model').value || 'gemini-3.5-flash-lite';
+      state.settings.studioSettingsUpdatedAt = new Date().toISOString();
       await saveSettings();
-      showToast('Preferenze e tariffe salvate.', 'success');
+      await markPendingSync();
+      showToast('Preferenze e tariffe salvate e sincronizzate con il team.', 'success');
     });
+
+    if ($('btn-test-gemini')) {
+      $('btn-test-gemini').addEventListener('click', async () => {
+        const key = ($('s-gemini-api-key') && $('s-gemini-api-key').value.trim()) || '';
+        const model = ($('s-gemini-model') && $('s-gemini-model').value) || 'gemini-3.5-flash-lite';
+        if (!key) {
+          if (DriveSync.hasBridgeConfigured && DriveSync.hasBridgeConfigured(state.settings)) {
+            const btn = $('btn-test-gemini');
+            const stEl = $('s-gemini-status');
+            btn.disabled = true;
+            btn.textContent = 'Verifica Team…';
+            try {
+              const pingRes = await DriveSync.testBridge(state.settings);
+              state.settings.geminiModel = model;
+              await saveSettings();
+              if (pingRes && pingRes.geminiEnabled) {
+                if (stEl) stEl.textContent = `✓ Modalità Team attiva via Apps Script Bridge (chiave protetta lato server) · Modello: ${model}.`;
+                showToast('Gemini Vision Team attivo sul Bridge Apps Script per tutti i dispositivi!', 'success');
+              } else {
+                if (stEl) stEl.textContent = 'Bridge connesso, ma GEMINI_API_KEY non è ancora impostata nello script Apps Script (aggiorna lo script v5.4.3).';
+                showToast('Incolla GEMINI_API_KEY nello script Apps Script Bridge (v5.4.3) e pubblica una nuova versione.', 'info');
+              }
+            } catch (err) {
+              showToast('Errore test Bridge Team: ' + (err && err.message ? err.message : String(err)), 'error');
+            } finally {
+              btn.disabled = false;
+              btn.textContent = 'Testa / Verifica';
+            }
+            return;
+          }
+          showToast('Inserisci la chiave API Gemini qui oppure configurala nel Bridge Apps Script per tutto il team.', 'error');
+          return;
+        }
+        const btn = $('btn-test-gemini');
+        const stEl = $('s-gemini-status');
+        btn.disabled = true;
+        btn.textContent = 'Verifica…';
+        try {
+          const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+          const res = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+            body: JSON.stringify({
+              contents: [{ parts: [{ text: 'Rispondi solo OK' }] }],
+              generationConfig: { maxOutputTokens: 8, temperature: 0 }
+            })
+          });
+          if (!res.ok) {
+            const errJson = await res.json().catch(() => ({}));
+            const errMsg = (errJson && errJson.error && errJson.error.message) || ('HTTP ' + res.status);
+            throw new Error(errMsg);
+          }
+          state.settings.geminiApiKey = key;
+          state.settings.geminiModel = model;
+          await saveSettings();
+          if (stEl) stEl.textContent = `Chiave verificata e salvata localmente · Modello attivo: ${model}.`;
+          showToast(`Gemini API attiva (${model})! Chiave salvata in locale.`, 'success');
+        } catch (err) {
+          if (stEl) stEl.textContent = 'Errore verifica Gemini API: ' + (err && err.message ? err.message : String(err));
+          showToast('Verifica Gemini fallita: ' + (err && err.message ? err.message : String(err)), 'error');
+        } finally {
+          btn.disabled = false;
+          btn.textContent = 'Testa / Verifica';
+        }
+      });
+    }
 
     $('btn-save-security').addEventListener('click', async () => {
       const np = $('s-new-pin').value.trim();
@@ -11177,10 +11477,12 @@
       }
       state.settings.lockOnStartup = $('s-lock-startup').value === 'true';
       state.settings.autoLockMinutes = parseInt($('s-autolock').value, 10) || 0;
+      state.settings.pinUpdatedAt = new Date().toISOString();
       await saveSettings();
+      await markPendingSync();
       $('s-new-pin').value = '';
       $('s-new-pin-confirm').value = '';
-      showToast('Sicurezza aggiornata.', 'success');
+      showToast('Sicurezza e PIN aggiornati e sincronizzati con tutto il team.', 'success');
     });
 
     $('btn-export-json').addEventListener('click', exportFullBackup);
