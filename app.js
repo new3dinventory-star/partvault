@@ -26,7 +26,8 @@
     defaultPrinterWear: 1.2,
     defaultPrinterWatts: 150,
     defaultEnergyRate: 0.30,
-    theme: 'dark',
+    theme: 'auto',
+    soundFeedback: true,
     qrLabelFormat: '50x30',
     viewer3dBg: 'studio-dark',
     density: 'comfortable',
@@ -57,6 +58,34 @@
     lastRemoteModifiedTime: '',
     hasPendingSync: false
   };
+
+  // ---------- Feedback Sonoro & Aptico Officina (v5.5.0) ----------
+  let _audioCtx = null;
+  function playWorkshopBeep(kind = 'ok') {
+    try { if (navigator.vibrate) navigator.vibrate(kind === 'warn' ? [18, 40, 18] : 9); } catch { /* ignore */ }
+    if (state.settings && state.settings.soundFeedback === false) return;
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      if (!_audioCtx) _audioCtx = new AC();
+      if (_audioCtx.state === 'suspended') _audioCtx.resume().catch(() => {});
+      const now = _audioCtx.currentTime;
+      const osc = _audioCtx.createOscillator();
+      const gain = _audioCtx.createGain();
+      osc.type = 'sine';
+      const freq = kind === 'warn' ? 320 : kind === 'step' ? 680 : 880;
+      osc.frequency.setValueAtTime(freq, now);
+      if (kind === 'ok') osc.frequency.exponentialRampToValueAtTime(1180, now + 0.08);
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.exponentialRampToValueAtTime(0.07, now + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + (kind === 'warn' ? 0.18 : 0.11));
+      osc.connect(gain);
+      gain.connect(_audioCtx.destination);
+      osc.start(now);
+      osc.stop(now + (kind === 'warn' ? 0.19 : 0.12));
+    } catch { /* ignore */ }
+  }
+  window.PVWorkshopFeedback = { beep: playWorkshopBeep };
 
   const state = {
     settings: Object.assign({}, DEFAULT_SETTINGS),
@@ -1936,11 +1965,40 @@
   }
 
   function updateNavCounts() {
-    $('nav-count-parts').textContent = state.parts.length;
-    const openJobs = getActiveQueueJobs().filter((j) => j.status !== 'Completato').length;
-    $('nav-count-queue').textContent = openJobs;
-    $('nav-count-filaments').textContent = getActiveFilaments().length;
-    $('nav-count-assets').textContent = state.parts.length;
+    const pBadge = $('nav-count-parts');
+    const qBadge = $('nav-count-queue');
+    const fBadge = $('nav-count-filaments');
+    const aBadge = $('nav-count-assets');
+
+    // Badge solo per elementi che richiedono azione (zero rumore su totali/zeri)
+    const alertParts = state.parts.filter((p) => p && !p.deleted && (p.status === 'Da sistemare' || isPartLowStock(p))).length;
+    if (pBadge) {
+      pBadge.textContent = String(alertParts);
+      pBadge.classList.toggle('hidden', alertParts === 0);
+      pBadge.classList.toggle('badge-alert', alertParts > 0);
+    }
+
+    const readyJobs = getActiveQueueJobs().filter((j) => j.status === 'Pronto').length;
+    if (qBadge) {
+      qBadge.textContent = String(readyJobs);
+      qBadge.classList.toggle('hidden', readyJobs === 0);
+      qBadge.classList.toggle('badge-ready', readyJobs > 0);
+    }
+
+    const lowSpools = getActiveFilaments().filter((f) => {
+      const av = normalizeFilamentAvailability(f.availability);
+      return av === 'In esaurimento' || av === 'Esaurito';
+    }).length;
+    if (fBadge) {
+      fBadge.textContent = String(lowSpools);
+      fBadge.classList.toggle('hidden', lowSpools === 0);
+      fBadge.classList.toggle('badge-alert', lowSpools > 0);
+    }
+
+    if (aBadge) {
+      aBadge.textContent = '';
+      aBadge.classList.add('hidden');
+    }
   }
 
   // ---------- Security & PIN Lock ----------
@@ -1956,6 +2014,13 @@
       $('lock-title').textContent = 'Accesso Protetto';
       $('lock-subtitle').textContent = 'Inserisci il PIN per accedere all\'archivio PartVault.';
       $('lock-cancel-btn').classList.add('hidden');
+    }
+    const defHint = $('lock-default-hint');
+    if (defHint) {
+      defHint.classList.add('hidden');
+      Platform.sha256('1234').then((h1234) => {
+        if (defHint) defHint.classList.toggle('hidden', state.settings.pinHash !== h1234);
+      }).catch(() => {});
     }
     $('lock-screen').classList.remove('hidden');
     setExtensionSessionUnlocked(false);
@@ -2075,8 +2140,15 @@
     $('sync-panel-oauth').classList.toggle('hidden', isBridge);
   }
 
+  function resolveEffectiveDarkTheme() {
+    const pref = state.settings.theme || 'auto';
+    if (pref === 'light') return false;
+    if (pref === 'dark') return true;
+    return !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+  }
+
   function applyThemeAndBrand() {
-    const isDark = state.settings.theme !== 'light';
+    const isDark = resolveEffectiveDarkTheme();
     document.documentElement.setAttribute('data-theme', isDark ? 'dark' : 'light');
     $('theme-toggle-label').textContent = isDark ? 'Chiaro' : 'Scuro';
 
@@ -2298,7 +2370,8 @@
     $('s-printer-wear').value = (state.settings.defaultPrinterWear ?? 1.2).toFixed(2);
     $('s-printer-watts').value = state.settings.defaultPrinterWatts ?? 150;
     $('s-energy-rate').value = (state.settings.defaultEnergyRate ?? 0.30).toFixed(2);
-    $('s-theme').value = state.settings.theme === 'light' ? 'light' : 'dark';
+    $('s-theme').value = ['light', 'dark', 'auto'].includes(state.settings.theme) ? state.settings.theme : 'auto';
+    if ($('s-sound-feedback')) $('s-sound-feedback').value = String(state.settings.soundFeedback !== false);
     if ($('s-qr-label-format')) $('s-qr-label-format').value = state.settings.qrLabelFormat || '50x30';
     $('s-compress-photos').value = String(state.settings.compressPhotos !== false);
     $('s-hide-wip-client').value = String(state.settings.hideWipInClientMode !== false);
@@ -2412,6 +2485,7 @@
       showToast(`Giacenza ${part.id} ripristinata a ${next} pz.`, 'info');
     } else {
       const sign = appliedDelta > 0 ? `+${appliedDelta}` : String(appliedDelta);
+      playWorkshopBeep('step');
       showToast(`Giacenza ${part.id}: ${next} pz (${sign})`, 'success', {
         label: 'Annulla',
         onClick: () => adjustPartStock(partId, -appliedDelta, { skipUndo: true })
@@ -3459,6 +3533,15 @@
     $('stat-definitivo').textContent = def;
     $('stat-adattabile').textContent = ada;
     $('stat-alerts').textContent = alerts;
+    $('stat-definitivo').classList.toggle('is-zero', def === 0);
+    $('stat-adattabile').classList.toggle('is-zero', ada === 0);
+    $('stat-alerts').classList.toggle('is-zero', alerts === 0);
+    if ($('catalog-summary-text')) {
+      const bits = [`${total} ${total === 1 ? 'ricambio' : 'ricambi'}`];
+      if (alerts > 0) bits.push(`<strong class="sum-danger">${alerts} da controllare</strong>`);
+      else if (def > 0) bits.push(`${def} definitivi`);
+      $('catalog-summary-text').innerHTML = bits.join(' · ');
+    }
 
     const margins = state.parts
       .map((p) => {
@@ -3834,8 +3917,8 @@
           const btnQueue = document.createElement('button');
           btnQueue.type = 'button';
           btnQueue.className = 'btn btn-xs btn-copper';
-          btnQueue.textContent = 'Coda';
-          btnQueue.title = 'Accoda questo pezzo nella Coda di Stampa';
+          btnQueue.textContent = 'Metti in coda';
+          btnQueue.title = 'Metti questo ricambio in coda di stampa';
           btnQueue.dataset.action = 'add-queue';
           btnQueue.dataset.partId = part.id;
           actions.appendChild(btnQueue);
@@ -4144,6 +4227,18 @@
     $('q-stat-ready').textContent = cntReady;
     $('q-stat-time').textContent = activeEstMins > 0 ? formatPrintTime(activeEstMins) : '0m';
     $('q-stat-done').textContent = cntDone;
+    $('q-stat-queued').classList.toggle('is-zero', cntQueued === 0);
+    $('q-stat-printing').classList.toggle('is-zero', cntPrinting === 0);
+    $('q-stat-ready').classList.toggle('is-zero', cntReady === 0);
+    if ($('btn-clear-done-jobs')) $('btn-clear-done-jobs').disabled = cntDone === 0;
+    if ($('queue-summary-text')) {
+      const openCnt = cntQueued + cntPrinting + cntReady;
+      const bits = [`${openCnt} ${openCnt === 1 ? 'ordine attivo' : 'ordini attivi'}`];
+      if (cntPrinting > 0) bits.push(`${cntPrinting} in stampa`);
+      if (cntReady > 0) bits.push(`<strong class="sum-ok">${cntReady} ${cntReady === 1 ? 'pronto' : 'pronti'}</strong>`);
+      if (activeEstMins > 0) bits.push(formatPrintTime(activeEstMins));
+      $('queue-summary-text').innerHTML = bits.join(' · ');
+    }
 
     const filtered = allJobs.filter((j) => {
       if (state.queueStatusFilter === 'active' && j.status === 'Completato') return false;
@@ -4466,21 +4561,75 @@
     }
   }
 
+  async function runPrePrintCheck(job) {
+    const warnings = [];
+    const qty = Math.max(1, parseInt(job.qty || 1, 10) || 1);
+    const part = job.partId ? (state.parts.find((p) => p.id === job.partId) || await PartDB.getPart(job.partId).catch(() => null)) : null;
+
+    // 1) Controllo grammi residui sulla bobina assegnata
+    const filId = job.filamentId || (part && part.filamentId) || '';
+    const unitWeight = part && part.weight !== '' && part.weight !== null && !isNaN(Number(part.weight)) ? Number(part.weight) : 0;
+    const neededG = Math.round(qty * unitWeight * 10) / 10;
+    if (filId) {
+      const fil = findFilamentById(filId);
+      if (fil) {
+        const sp = getFilamentSpoolMetrics(fil);
+        const av = normalizeFilamentAvailability(fil.availability);
+        if (av === 'Esaurito' || sp.remaining <= 0) {
+          warnings.push(`• Bobina ${fil.code} (${fil.model} ${fil.colorName}) risulta ESAURITA (0 g residui).`);
+        } else if (neededG > 0 && sp.remaining < neededG) {
+          warnings.push(`• Filamento insufficiente su ${fil.code}: servono ~${neededG} g (${qty}×${unitWeight} g), restano ${Math.round(sp.remaining)} g.`);
+        }
+      }
+    }
+
+    // 2) Controllo ingombro del ricambio sul piatto della stampante assegnata
+    const prnId = job.printerId || (part && part.printerId) || '';
+    const pr = prnId ? findPrinterById(prnId) : null;
+    const dims = part && part.dimensions ? parseDimensionsString(part.dimensions) : null;
+    if (pr && dims) {
+      const chk = checkPartFitsPrinter(dims, pr);
+      if (chk && !chk.fits) {
+        const partTxt = dims.z > 0 ? `${dims.x}×${dims.y}×${dims.z} mm` : `${dims.x}×${dims.y} mm`;
+        warnings.push(`• Fuori piatto su ${pr.name}: il ricambio (${partTxt}) supera il volume di stampa (${formatPrinterBed(pr, true)}).`);
+      }
+    }
+    return warnings;
+  }
+
   async function updateJobStatus(jobId, newStatus, opts = {}) {
     const job = state.printQueue.find((j) => j.id === jobId);
     if (!job) return;
     const prevStatus = job.status;
     if (prevStatus === newStatus) return;
+
+    // Controllo Pre-Stampa automatico prima di avviare "In stampa"
+    if (newStatus === 'In stampa' && !(opts && opts.skipPreCheck)) {
+      const warnings = await runPrePrintCheck(job);
+      if (warnings.length > 0) {
+        playWorkshopBeep('warn');
+        const proceed = await showConfirm({
+          title: 'Controllo pre-stampa',
+          message: `Rilevati avvisi prima di avviare "${job.partName || job.partId}":\n\n${warnings.join('\n')}\n\nVuoi passare comunque a "In stampa"?`,
+          okText: 'Avvia comunque',
+          danger: true
+        });
+        if (!proceed) return;
+      }
+    }
+
     job.status = newStatus;
     job.updatedAt = new Date().toISOString();
     await savePrintQueueToStorage(true);
     renderQueueView();
+    updateNavCounts();
+    playWorkshopBeep('ok');
     if (opts && opts.skipUndo) {
       showToast(`Ordine ${job.partId} ripristinato su ${newStatus}.`, 'info');
     } else {
       showToast(`Ordine ${job.partId} → ${newStatus}.`, 'success', {
         label: 'Annulla',
-        onClick: () => updateJobStatus(jobId, prevStatus, { skipUndo: true })
+        onClick: () => updateJobStatus(jobId, prevStatus, { skipUndo: true, skipPreCheck: true })
       });
     }
   }
@@ -4488,6 +4637,9 @@
   async function completeJobOrder(jobId, incrementStock) {
     const job = state.printQueue.find((j) => j.id === jobId);
     if (!job) return;
+    const prevStatus = job.status;
+    const prevHadFil = !!job.filamentDeductedGrams;
+    const prevHadPrn = !!job.printerMinutesLogged;
     const qty = Math.max(1, parseInt(job.qty || 1, 10) || 1);
     const now = new Date().toISOString();
     const part = job.partId ? await PartDB.getPart(job.partId) : null;
@@ -4558,10 +4710,53 @@
     await savePrintQueueToStorage(true);
     await reloadData();
 
+    playWorkshopBeep('ok');
     const baseMsg = incrementStock
       ? `Ordine completato: +${qty} pz aggiunti allo stock di ${job.partId}.`
       : `Ordine ${job.partId} chiuso come consegnato.`;
-    showToast(notesExtra.length > 0 ? `${baseMsg} ${notesExtra.join(' · ')}` : baseMsg, 'success');
+    showToast(notesExtra.length > 0 ? `${baseMsg} ${notesExtra.join(' · ')}` : baseMsg, 'success', {
+      label: 'Annulla',
+      onClick: async () => {
+        const undoNow = new Date().toISOString();
+        job.status = prevStatus || 'Pronto';
+        delete job.completedAt;
+        delete job.closedResolution;
+        if (incrementStock && part) {
+          const freshPart = await PartDB.getPart(part.id);
+          if (freshPart) {
+            freshPart.stock = Math.max(0, (parseInt(freshPart.stock || 0, 10) || 0) - qty);
+            freshPart.stockUpdatedAt = undoNow;
+            freshPart.updatedAt = undoNow;
+            await PartDB.savePart(freshPart);
+          }
+        }
+        if (!prevHadFil && job.filamentDeductedGrams && targetFilId) {
+          const fil = findFilamentById(targetFilId);
+          if (fil) {
+            const sp = getFilamentSpoolMetrics(fil);
+            fil.remainingGrams = Math.round((sp.remaining + job.filamentDeductedGrams) * 10) / 10;
+            if (fil.remainingGrams > sp.threshold) fil.availability = 'Disponibile';
+            else if (fil.remainingGrams > 0) fil.availability = 'In esaurimento';
+            fil.updatedAt = undoNow;
+            await saveFilamentsToStorage(false);
+          }
+          delete job.filamentDeductedGrams;
+        }
+        if (!prevHadPrn && job.printerMinutesLogged && targetPrnId) {
+          const prn = findPrinterById(targetPrnId);
+          if (prn) {
+            prn.totalPrintMinutes = Math.max(0, (Number(prn.totalPrintMinutes) || 0) - job.printerMinutesLogged);
+            prn.updatedAt = undoNow;
+            await savePrintersToStorage(false);
+          }
+          delete job.printerMinutesLogged;
+        }
+        job.updatedAt = undoNow;
+        await savePrintQueueToStorage(true);
+        await reloadData();
+        showToast(`Chiusura ordine ${job.partId} annullata.`, 'info');
+      }
+    });
   }
 
   function updateQueueModalEstimate() {
@@ -5581,6 +5776,16 @@
     $('fil-stat-avail').textContent = cntAvail;
     $('fil-stat-low').textContent = cntLow;
     $('fil-stat-out').textContent = cntOut;
+    $('fil-stat-avail').classList.toggle('is-zero', cntAvail === 0);
+    $('fil-stat-low').classList.toggle('is-zero', cntLow === 0);
+    $('fil-stat-out').classList.toggle('is-zero', cntOut === 0);
+    if ($('fil-summary-text')) {
+      const bits = [`${active.length} ${active.length === 1 ? 'bobina' : 'bobine'}`];
+      if (cntLow > 0) bits.push(`<strong class="sum-warn">${cntLow} in esaurimento</strong>`);
+      if (cntOut > 0) bits.push(`<strong class="sum-danger">${cntOut} ${cntOut === 1 ? 'esaurita' : 'esaurite'}</strong>`);
+      if (cntLow === 0 && cntOut === 0 && cntAvail > 0) bits.push(`${cntAvail} disponibili`);
+      $('fil-summary-text').innerHTML = bits.join(' · ');
+    }
     $('fil-stat-avgprice').textContent = prices.length > 0
       ? formatMoney(prices.reduce((a, b) => a + b, 0) / prices.length)
       : '—';
@@ -6753,6 +6958,7 @@
     $('asset-stat-assets').textContent = totalAssets;
     $('asset-stat-size').textContent = formatBytes(totalBytes);
     $('orphan-count-btn').textContent = orphans.length;
+    if ($('btn-clean-orphans')) $('btn-clean-orphans').disabled = orphans.length === 0;
 
     $('leg-photo-size').textContent = formatBytes(photoBytes);
     $('leg-file-size').textContent = formatBytes(fileBytes);
@@ -7369,21 +7575,15 @@
   }
 
   function updateNotesTabDots() {
-    $('tab-btn-internal').classList.toggle('has-content', !!$('f-notes').value.trim());
-    $('tab-btn-client').classList.toggle('has-content', !!$('f-client-notes').value.trim());
-    $('tab-btn-revisions').classList.toggle('has-content', state.editorRevisionHistory.length > 0);
-    const hasStockVal = $('f-stock').value !== '' || $('f-stock-min').value !== '' || !!$('f-stock-loc').value.trim();
-    $('tab-btn-stock').classList.toggle('has-content', hasStockVal);
+    if ($('tab-btn-internal')) $('tab-btn-internal').classList.toggle('has-content', !!$('f-notes').value.trim());
+    if ($('tab-btn-client')) $('tab-btn-client').classList.toggle('has-content', !!$('f-client-notes').value.trim());
+    if ($('tab-btn-revisions')) $('tab-btn-revisions').classList.toggle('has-content', state.editorRevisionHistory.length > 0);
   }
 
   function switchNotesTab(tabName) {
-    ['internal', 'client', 'revisions', 'stock'].forEach((t) => {
-      $('tab-btn-' + t).classList.toggle('active', t === tabName);
-    });
-    $('f-notes').classList.toggle('hidden', tabName !== 'internal');
-    $('f-client-notes').classList.toggle('hidden', tabName !== 'client');
-    $('f-revisions-panel').classList.toggle('hidden', tabName !== 'revisions');
-    $('f-stock-panel').classList.toggle('hidden', tabName !== 'stock');
+    if ($('acc-internal')) $('acc-internal').open = tabName === 'internal' || !!$('f-notes').value.trim();
+    if ($('acc-client')) $('acc-client').open = tabName === 'client' || !!$('f-client-notes').value.trim();
+    if ($('acc-revisions')) $('acc-revisions').open = tabName === 'revisions';
   }
 
   function captureCurrentEditorSnapshot() {
@@ -7830,7 +8030,7 @@
 
     if (!sourceId) {
       const defaultBrand = state.taxonomy.brands.length === 1 ? state.taxonomy.brands[0].name : '';
-      $('editor-title').textContent = 'Nuova Scheda';
+      $('editor-title').textContent = 'Nuovo Ricambio';
       $('f-name').value = '';
       brandCombo.setValue(defaultBrand);
       syncModelComboboxForBrand(defaultBrand);
@@ -7890,7 +8090,7 @@
         $('btn-editor-print-qr').classList.add('hidden');
         $('btn-regen-id').classList.add('hidden');
       } else {
-        $('editor-title').textContent = 'Modifica Scheda';
+        $('editor-title').textContent = 'Modifica Ricambio';
         $('f-id').value = part.id;
         $('f-name').value = part.name || '';
         state.editorRevision = part.revision || 'Rev. A';
@@ -8936,35 +9136,35 @@
     if (!part) return;
     state.currentClientPart = part;
 
-    $('cm-id').textContent = part.id;
-    $('cm-name').textContent = part.name;
-    $('cm-brand-model').textContent = part.model ? `${part.brand} · ${part.model}` : part.brand;
+    if ($('cm-id')) $('cm-id').textContent = part.id;
+    $('cm-name').textContent = part.name || 'Prodotto';
+    $('cm-brand-model').textContent = part.model ? `${part.brand || ''} · ${part.model}`.trim() : (part.brand || '');
     $('cm-price').textContent = part.price !== '' && part.price !== null ? formatMoney(part.price) : 'Su richiesta';
 
     const statusWrap = $('cm-status-wrap');
     statusWrap.innerHTML = '';
-    if (!state.clientMode || part.status !== 'Da sistemare') {
+    const hideWip = state.settings.hideWipInClientMode !== false;
+    const isInternalStatus = part.status === 'Da sistemare' || (hideWip && (part.status === 'In revisione' || part.status === 'Bozza' || part.status === 'Prototipo'));
+    if (part.status && !isInternalStatus) {
       const sb = document.createElement('span');
       sb.className = statusBadgeClass(part.status);
       sb.textContent = displayProjectStatus(part.status);
       statusWrap.appendChild(sb);
     }
 
-    $('cm-spec-id').textContent = part.id;
-    $('cm-spec-brand').textContent = part.brand || '—';
-    $('cm-row-model').classList.toggle('hidden', !part.model);
-    if (part.model) $('cm-spec-model').textContent = part.model;
+    if ($('cm-row-brand')) $('cm-row-brand').classList.toggle('hidden', !part.brand);
+    if ($('cm-spec-brand')) $('cm-spec-brand').textContent = part.brand || '—';
 
-    const mat = getPartMaterial(part);
-    $('cm-row-material').classList.toggle('hidden', !mat);
-    if (mat) $('cm-spec-material').textContent = mat;
+    if ($('cm-row-model')) $('cm-row-model').classList.toggle('hidden', !part.model);
+    if (part.model && $('cm-spec-model')) $('cm-spec-model').textContent = part.model;
 
-    $('cm-row-dims').classList.toggle('hidden', !part.dimensions);
-    if (part.dimensions) $('cm-spec-dims').textContent = part.dimensions;
+    if ($('cm-row-dims')) $('cm-row-dims').classList.toggle('hidden', !part.dimensions);
+    if (part.dimensions && $('cm-spec-dims')) $('cm-spec-dims').textContent = part.dimensions;
 
-    const hasW = part.weight !== '' && part.weight !== null && part.weight !== undefined;
-    $('cm-row-weight').classList.toggle('hidden', !hasW);
-    if (hasW) $('cm-spec-weight').textContent = part.weight + ' g';
+    if ($('cm-meta-grid')) {
+      const hasAnyMeta = !!(part.brand || part.model || part.dimensions);
+      $('cm-meta-grid').classList.toggle('hidden', !hasAnyMeta);
+    }
 
     $('cm-desc-wrap').classList.toggle('hidden', !part.clientNotes);
     if (part.clientNotes) $('cm-desc').textContent = part.clientNotes;
@@ -9026,17 +9226,16 @@
 
     const header = document.createElement('div');
     header.className = 'print-header';
-    header.innerHTML = `<div class="print-company"></div><div class="print-meta">Scheda Prodotto · ${today}<br>Rif. <strong></strong></div>`;
+    header.innerHTML = `<div class="print-company"></div><div class="print-meta">Scheda Prodotto<br><strong>${today}</strong></div>`;
     appendPrintBrandBlock(header, company);
-    header.querySelector('.print-meta strong').textContent = part.id;
 
     const title = document.createElement('h1');
     title.className = 'print-title';
-    title.textContent = part.name;
+    title.textContent = part.name || 'Prodotto';
 
     const sub = document.createElement('p');
     sub.className = 'print-sub';
-    sub.textContent = part.model ? `${part.brand} — ${part.model}` : part.brand;
+    sub.textContent = part.model ? `${part.brand || ''} — ${part.model}`.trim() : (part.brand || '');
 
     sheet.append(header, title, sub);
 
@@ -9057,28 +9256,25 @@
     priceBox.innerHTML = `<div class="lbl">Prezzo</div><div class="val">${part.price !== '' && part.price !== null ? formatMoney(part.price) : 'Su richiesta'}</div>`;
     sheet.appendChild(priceBox);
 
-    const tbl = document.createElement('table');
-    tbl.className = 'print-specs';
-    const rows = [
-      ['Codice Riferimento', part.id],
-      ['Marca', part.brand || '—']
-    ];
+    const rows = [];
+    if (part.brand) rows.push(['Marca', part.brand]);
     if (part.model) rows.push(['Modello / Linea', part.model]);
-    const mat = getPartMaterial(part);
-    if (mat) rows.push(['Materiale consigliato', mat]);
-    if (part.dimensions) rows.push(['Misure', part.dimensions]);
-    if (part.weight !== '' && part.weight !== null) rows.push(['Peso indicativo', part.weight + ' g']);
-    rows.forEach(([k, v]) => {
-      const tr = document.createElement('tr');
-      const td1 = document.createElement('td');
-      td1.textContent = k;
-      const td2 = document.createElement('td');
-      td2.textContent = v;
-      td2.style.fontWeight = '700';
-      tr.append(td1, td2);
-      tbl.appendChild(tr);
-    });
-    sheet.appendChild(tbl);
+    if (part.dimensions) rows.push(['Dimensioni', part.dimensions]);
+    if (rows.length > 0) {
+      const tbl = document.createElement('table');
+      tbl.className = 'print-specs';
+      rows.forEach(([k, v]) => {
+        const tr = document.createElement('tr');
+        const td1 = document.createElement('td');
+        td1.textContent = k;
+        const td2 = document.createElement('td');
+        td2.textContent = v;
+        td2.style.fontWeight = '700';
+        tr.append(td1, td2);
+        tbl.appendChild(tr);
+      });
+      sheet.appendChild(tbl);
+    }
 
     if (part.clientNotes) {
       const desc = document.createElement('div');
@@ -9092,7 +9288,7 @@
     const fLeft = document.createElement('span');
     fLeft.textContent = company;
     const fRight = document.createElement('span');
-    fRight.textContent = `Scheda informativa cliente — Rif. ${part.id}`;
+    fRight.textContent = `Scheda informativa cliente · ${today}`;
     foot.append(fLeft, fRight);
     sheet.appendChild(foot);
 
@@ -9102,17 +9298,15 @@
   async function copyWhatsAppSummary() {
     const p = state.currentClientPart;
     if (!p) return;
-    const mat = getPartMaterial(p);
+    const company = state.settings.companyName || 'PartVault Studio';
     const lines = [
-      `*${p.name}*`,
-      `Codice: ${p.id}`,
-      `Marca: ${p.brand}${p.model ? ' — ' + p.model : ''}`
-    ];
-    if (mat) lines.push(`Materiale consigliato: ${mat}`);
-    if (p.dimensions) lines.push(`Misure: ${p.dimensions}`);
-    if (p.weight !== '' && p.weight !== null) lines.push(`Peso: ${p.weight} g`);
+      `*${p.name || 'Prodotto'}*`,
+      p.model ? `${p.brand || ''} — ${p.model}`.trim() : (p.brand || '')
+    ].filter(Boolean);
+    if (p.dimensions) lines.push(`Dimensioni: ${p.dimensions}`);
     lines.push(`Prezzo: *${p.price !== '' && p.price !== null ? formatMoney(p.price) : 'Su richiesta'}*`);
     if (p.clientNotes) lines.push('', p.clientNotes);
+    lines.push('', `— ${company}`);
 
     try {
       await navigator.clipboard.writeText(lines.join('\n'));
@@ -9682,7 +9876,7 @@
       };
       const manifest = {
         app: 'PartVault',
-        version: '5.4.5',
+        version: '5.5.0',
         format: 'zip-v1',
         exportedAt: new Date().toISOString(),
         studioPrefs,
@@ -10991,9 +11185,15 @@
     });
 
     // Notes, Revisions & Stock tabs
-    $('notes-tabs').addEventListener('click', (e) => {
-      const btn = e.target.closest('button[data-ntab]');
-      if (btn) switchNotesTab(btn.dataset.ntab);
+    document.querySelectorAll('[data-toggle-kpi]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const target = $(btn.dataset.toggleKpi);
+        if (!target) return;
+        const nowExpanded = target.classList.toggle('kpi-collapsed') === false;
+        btn.setAttribute('aria-expanded', String(nowExpanded));
+        const caret = btn.querySelector('.pv-kpi-strip-caret');
+        if (caret) caret.textContent = nowExpanded ? 'Chiudi ▴' : 'Dettagli ▾';
+      });
     });
     ['f-notes', 'f-client-notes', 'f-stock', 'f-stock-min', 'f-stock-loc'].forEach((id) => {
       $(id).addEventListener('input', updateNotesTabDots);
@@ -11203,7 +11403,7 @@
 
     $('btn-copy-apps-script').addEventListener('click', async () => {
       await navigator.clipboard.writeText(DriveSync.APPS_SCRIPT_TEMPLATE);
-      showToast('Script v5.4.5 copiato! Incollalo su script.google.com.', 'success');
+      showToast('Script v5.5.0 copiato! Incollalo su script.google.com.', 'success');
     });
 
     const onAutoSyncSettingChange = async () => {
@@ -11393,6 +11593,7 @@
       if ($('s-qr-label-format')) state.settings.qrLabelFormat = $('s-qr-label-format').value || '50x30';
       state.settings.compressPhotos = $('s-compress-photos').value === 'true';
       state.settings.hideWipInClientMode = $('s-hide-wip-client').value === 'true';
+      if ($('s-sound-feedback')) state.settings.soundFeedback = $('s-sound-feedback').value === 'true';
       if ($('s-gemini-api-key')) state.settings.geminiApiKey = $('s-gemini-api-key').value.trim();
       if ($('s-gemini-model')) state.settings.geminiModel = $('s-gemini-model').value || 'gemini-3.5-flash-lite';
       state.settings.studioSettingsUpdatedAt = new Date().toISOString();
@@ -11715,5 +11916,13 @@
     document.body.dataset.pvAppReady = '1';
   }
 
+  if (window.matchMedia) {
+    try {
+      const mqDark = window.matchMedia('(prefers-color-scheme: dark)');
+      mqDark.addEventListener('change', () => {
+        if ((state.settings.theme || 'auto') === 'auto') applyThemeAndBrand();
+      });
+    } catch { /* ignore */ }
+  }
   document.addEventListener('DOMContentLoaded', init);
 })();

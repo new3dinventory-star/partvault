@@ -1,8 +1,9 @@
-// PartVault Studio v5.4.5 — Scheda Cliente Grafica HD per WhatsApp (Zero Dati Sensibili)
-// Genera una locandina prodotto ad alta risoluzione (1080px, stile Piano di Stampa / Atelier)
-// esattamente come la Vista Cliente (Foto, Galleria miniature, Nome, Marca/Modello, Prezzo,
-// Specifiche pubbliche, Dettagli cliente, Logo Studio e QR Code), senza mai esporre costi,
-// margini, tempi stampa, giacenza, ubicazione o note interne officina.
+// PartVault Studio v5.4.6 — Scheda Cliente Grafica HD per WhatsApp (Showroom Editorial)
+// Genera una locandina prodotto HD (1080px) pulita ed elegante per il cliente finale:
+// espone esclusivamente Foto (Hero + miniature), Marca, Modello/Linea, Nome Prodotto,
+// Stato pubblico, Prezzo (opzionale), Dimensioni e Dettagli cliente.
+// Esclude sempre: codice di riferimento interno, materiale, peso, QR interno, costi,
+// margini, tempi stampa, giacenza, ubicazione e note officina.
 window.PVClientCardShare = (() => {
   const $ = (id) => document.getElementById(id);
 
@@ -45,12 +46,6 @@ window.PVClientCardShare = (() => {
     };
   }
 
-  function getPublicMaterial(part) {
-    const bridge = window.PartVaultClientCardBridge;
-    if (bridge && bridge.getPartMaterial) return String(bridge.getPartMaterial(part) || '').trim();
-    return String(part.recommendedMaterial || part.material || '').trim();
-  }
-
   function getPublicStatus(part, hideWip) {
     const raw = String(part.status || '').trim();
     if (!raw) return '';
@@ -61,15 +56,11 @@ window.PVClientCardShare = (() => {
 
   function buildWhatsAppCaption(part, { showPrice = true } = {}) {
     const studio = getStudioInfo();
-    const mat = getPublicMaterial(part);
     const lines = [
-      `*${part.name || part.id}*`,
-      `Codice: ${part.id}`,
+      `*${part.name || 'Prodotto'}*`,
       part.model ? `${part.brand || ''} — ${part.model}`.trim() : (part.brand || '')
     ].filter(Boolean);
-    if (mat) lines.push(`Materiale: ${mat}`);
-    if (part.dimensions) lines.push(`Misure: ${part.dimensions}`);
-    if (part.weight !== '' && part.weight !== null && part.weight !== undefined) lines.push(`Peso: ${part.weight} g`);
+    if (part.dimensions) lines.push(`Dimensioni: ${part.dimensions}`);
     if (showPrice) {
       lines.push(`Prezzo: *${formatMoneyIT(part.price)}*`);
     }
@@ -193,16 +184,16 @@ window.PVClientCardShare = (() => {
     ctx.fillRect(x, y, w, h);
     try {
       ctx.save();
-      ctx.filter = 'blur(26px) brightness(0.92)';
-      ctx.globalAlpha = 0.28;
-      const bgScale = Math.max(w / img.width, h / img.height) * 1.08;
+      ctx.filter = 'blur(28px) brightness(0.92)';
+      ctx.globalAlpha = 0.30;
+      const bgScale = Math.max(w / img.width, h / img.height) * 1.1;
       const bw = img.width * bgScale;
       const bh = img.height * bgScale;
       ctx.drawImage(img, x + (w - bw) * 0.5, y + (h - bh) * 0.5, bw, bh);
       ctx.restore();
     } catch { /* ignore */ }
 
-    const pad = 16;
+    const pad = 18;
     const availW = w - pad * 2;
     const availH = h - pad * 2;
     const scale = Math.min(availW / img.width, availH / img.height);
@@ -212,16 +203,16 @@ window.PVClientCardShare = (() => {
     const dy = Math.round(y + (h - dh) * 0.5);
 
     ctx.save();
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.22)';
-    ctx.shadowBlur = 24;
-    ctx.shadowOffsetY = 8;
-    roundRectPath(ctx, dx, dy, dw, dh, 14);
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.24)';
+    ctx.shadowBlur = 28;
+    ctx.shadowOffsetY = 10;
+    roundRectPath(ctx, dx, dy, dw, dh, 16);
     ctx.fillStyle = bgFill;
     ctx.fill();
     ctx.restore();
 
     ctx.save();
-    roundRectPath(ctx, dx, dy, dw, dh, 14);
+    roundRectPath(ctx, dx, dy, dw, dh, 16);
     ctx.clip();
     ctx.drawImage(img, dx, dy, dw, dh);
     ctx.restore();
@@ -257,73 +248,46 @@ window.PVClientCardShare = (() => {
     ctx.restore();
   }
 
-  function drawQrMatrix(ctx, text, x, y, boxSize) {
-    if (typeof QRCodeGen === 'undefined' || !QRCodeGen.encodeMatrix) return;
-    try {
-      const mat = QRCodeGen.encodeMatrix(String(text || ''));
-      const n = mat.length;
-      const pad = 8;
-      const cell = (boxSize - pad * 2) / n;
-      ctx.save();
-      roundRectPath(ctx, x, y, boxSize, boxSize, 12);
-      ctx.fillStyle = '#FFFFFF';
-      ctx.fill();
-      ctx.fillStyle = '#11151B';
-      for (let r = 0; r < n; r++) {
-        for (let c = 0; c < n; c++) {
-          if (mat[r][c] === 2) {
-            ctx.fillRect(
-              Math.floor(x + pad + c * cell),
-              Math.floor(y + pad + r * cell),
-              Math.ceil(cell),
-              Math.ceil(cell)
-            );
-          }
-        }
-      }
-      ctx.restore();
-    } catch { /* ignore */ }
-  }
-
   async function generateClientCardBlob(part, { theme = 'light', showPrice = true } = {}) {
     if (!part) throw new Error('Articolo non trovato.');
     const studio = getStudioInfo();
     const isDark = theme === 'dark';
 
     const PAL = isDark ? {
-      bg: '#14181F',
-      surface: '#1C222B',
-      surfaceAlt: '#232B36',
-      border: '#2E3847',
-      headerBg: '#0F1319',
-      headerBorder: '#28313E',
-      text: '#F3F6FA',
-      textSec: '#BCC6D4',
-      textMuted: '#8895A7',
+      bg: '#13171E',
+      surface: '#1C222C',
+      surfaceAlt: '#171C24',
+      border: '#2D3746',
+      headerBg: '#0E1218',
+      headerBorder: '#26303D',
+      text: '#F5F7FA',
+      textSec: '#C2CCD9',
+      textMuted: '#8996A8',
       accent: '#34C3B4',
+      accentSoft: 'rgba(52, 195, 180, 0.14)',
       copper: '#E39A5C',
       priceBg: 'rgba(52, 195, 180, 0.13)',
-      priceBorder: 'rgba(52, 195, 180, 0.42)',
-      heroBg: '#0F1319'
+      priceBorder: 'rgba(52, 195, 180, 0.45)',
+      heroBg: '#0E1218'
     } : {
-      bg: '#F4F6F9',
+      bg: '#F3F5F8',
       surface: '#FFFFFF',
-      surfaceAlt: '#F8FAFC',
-      border: '#E1E7EF',
-      headerBg: '#181D24',
+      surfaceAlt: '#ECEFF4',
+      border: '#DFE5EE',
+      headerBg: '#171C23',
       headerBorder: '#2B3340',
-      text: '#141921',
-      textSec: '#3F4B5B',
-      textMuted: '#69778A',
+      text: '#131820',
+      textSec: '#3E4A5A',
+      textMuted: '#687689',
       accent: '#188E82',
+      accentSoft: 'rgba(24, 142, 130, 0.10)',
       copper: '#B8642B',
-      priceBg: '#EEF8F6',
-      priceBorder: '#A9DFD9',
-      heroBg: '#EBEEF3'
+      priceBg: '#ECF8F6',
+      priceBorder: '#A3DDD6',
+      heroBg: '#E9EDF3'
     };
 
     const FONT = '"Fira Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-    const MONO = 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
 
     const [photos, logoImg] = await Promise.all([
       loadPartPhotoImages(part, 4),
@@ -331,42 +295,41 @@ window.PVClientCardShare = (() => {
     ]);
 
     const W = 1080;
-    const M = 48;
-    const INNER_W = W - M * 2;
+    const M = 52;
+    const INNER_W = W - M * 2; // 976
 
-    const mat = getPublicMaterial(part);
-    const specs = [
-      { label: 'CODICE RIFERIMENTO', value: part.id || '—' },
-      { label: 'MARCA', value: part.brand || '—' }
-    ];
+    // Strictly commercial public attributes only (NO internal ID, NO material, NO weight)
+    const specs = [];
+    if (part.brand) specs.push({ label: 'MARCA', value: part.brand });
     if (part.model) specs.push({ label: 'MODELLO / LINEA', value: part.model });
-    if (mat) specs.push({ label: 'MATERIALE CONSIGLIATO', value: mat });
-    if (part.dimensions) specs.push({ label: 'MISURE', value: part.dimensions });
-    if (part.weight !== '' && part.weight !== null && part.weight !== undefined) {
-      specs.push({ label: 'PESO INDICATIVO', value: `${part.weight} g` });
-    }
+    if (part.dimensions) specs.push({ label: 'DIMENSIONI', value: part.dimensions });
 
     const clientDesc = String(part.clientNotes || '').trim();
     const pubStatus = getPublicStatus(part, studio.hideWipInClientMode);
 
     const measCanvas = document.createElement('canvas');
     const mctx = measCanvas.getContext('2d');
-    const titleMaxW = showPrice ? INNER_W - 310 : INNER_W;
-    mctx.font = `700 42px ${FONT}`;
-    const titleLines = wrapLines(mctx, part.name || part.id, titleMaxW, 2);
-    mctx.font = `400 24px ${FONT}`;
-    const descLines = clientDesc ? wrapLines(mctx, clientDesc, INNER_W - 60, 6) : [];
+    const titleMaxW = showPrice ? INNER_W - 314 : INNER_W;
+    mctx.font = `700 44px ${FONT}`;
+    const titleLines = wrapLines(mctx, part.name || 'Prodotto', titleMaxW, 2);
+    mctx.font = `400 25px ${FONT}`;
+    const descLines = clientDesc ? wrapLines(mctx, clientDesc, INNER_W - 64, 8) : [];
 
-    const headerH = 148;
-    const heroH = photos.length > 0 ? 540 : 250;
-    const extraThumbsH = photos.length > 1 ? 112 : 0;
-    const titleBlockH = Math.max(showPrice ? 124 : 84, 34 + titleLines.length * 52 + 12);
-    const specRows = Math.ceil(specs.length / 2);
-    const specsH = specRows * 96 + (specRows - 1) * 16;
-    const descH = descLines.length > 0 ? (64 + descLines.length * 34 + 26) : 0;
-    const footerH = 128;
+    const headerH = 144;
+    const heroH = photos.length > 0 ? 600 : 270;
+    const extraThumbsH = photos.length > 1 ? 120 : 0;
+    const titleBlockH = Math.max(showPrice ? 124 : 88, 34 + titleLines.length * 54 + 10);
+    const specsH = specs.length > 0 ? 104 : 0;
+    const descH = descLines.length > 0 ? (68 + descLines.length * 36 + 28) : 0;
+    const footerH = 104;
 
-    const totalH = headerH + 34 + heroH + (extraThumbsH ? extraThumbsH + 18 : 0) + 34 + titleBlockH + 28 + specsH + (descH ? 24 + descH : 0) + 34 + footerH;
+    const totalH = headerH
+      + 36 + heroH
+      + (extraThumbsH ? extraThumbsH + 18 : 0)
+      + 36 + titleBlockH
+      + (specsH ? 28 + specsH : 0)
+      + (descH ? 24 + descH : 0)
+      + 38 + footerH;
 
     const canvas = document.createElement('canvas');
     canvas.width = W;
@@ -376,19 +339,21 @@ window.PVClientCardShare = (() => {
     ctx.fillStyle = PAL.bg;
     ctx.fillRect(0, 0, W, totalH);
 
-    // Header
+    // 1) Showroom Header (Logo + Studio Name + Optional Public Status Pill, zero internal IDs)
     ctx.fillStyle = PAL.headerBg;
     ctx.fillRect(0, 0, W, headerH);
+
     const barGrad = ctx.createLinearGradient(0, 0, W, 0);
     barGrad.addColorStop(0, '#34C3B4');
-    barGrad.addColorStop(0.65, '#34C3B4');
+    barGrad.addColorStop(0.62, '#34C3B4');
     barGrad.addColorStop(1, '#E09156');
     ctx.fillStyle = barGrad;
     ctx.fillRect(0, 0, W, 8);
+
     ctx.fillStyle = PAL.headerBorder;
     ctx.fillRect(0, headerH - 2, W, 2);
 
-    const logoX = M, logoY = 36, logoS = 78;
+    const logoX = M, logoY = 34, logoS = 78;
     ctx.save();
     roundRectPath(ctx, logoX, logoY, logoS, logoS, 18);
     ctx.fillStyle = '#222933';
@@ -410,77 +375,60 @@ window.PVClientCardShare = (() => {
     const brandTextX = logoX + logoS + 22;
     ctx.fillStyle = '#F3F6FA';
     ctx.font = `700 32px ${FONT}`;
+    ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
     const compClip = studio.companyName.length > 26 ? studio.companyName.slice(0, 25) + '…' : studio.companyName;
-    ctx.fillText(compClip, brandTextX, 43);
+    ctx.fillText(compClip, brandTextX, 42);
 
     ctx.fillStyle = '#9BA7B8';
-    ctx.font = `600 16px ${FONT}`;
-    ctx.fillText('SCHEDA TECNICA PRODOTTO', brandTextX, 85);
-
-    ctx.font = `700 23px ${MONO}`;
-    const idText = String(part.id || '').toUpperCase();
-    const idW = Math.max(130, ctx.measureText(idText).width + 38);
-    const idX = W - M - idW;
-    const idY = pubStatus ? 34 : 52;
-    ctx.save();
-    roundRectPath(ctx, idX, idY, idW, 44, 12);
-    ctx.fillStyle = 'rgba(52, 195, 180, 0.16)';
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(52, 195, 180, 0.6)';
-    ctx.lineWidth = 2;
-    ctx.stroke();
-    ctx.fillStyle = '#7CEAE0';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(idText, idX + idW / 2, idY + 23);
-    ctx.restore();
+    ctx.font = `600 15.5px ${FONT}`;
+    ctx.fillText('SCHEDA PRODOTTO', brandTextX, 84);
 
     if (pubStatus) {
       ctx.save();
-      ctx.font = `700 15px ${FONT}`;
+      ctx.font = `700 16px ${FONT}`;
       const stTxt = pubStatus.toUpperCase();
-      const stW = ctx.measureText(stTxt).width + 26;
+      const stW = Math.max(132, ctx.measureText(stTxt).width + 36);
       const stX = W - M - stW;
-      const stY = idY + 54;
-      roundRectPath(ctx, stX, stY, stW, 28, 999);
-      ctx.fillStyle = 'rgba(245, 200, 66, 0.16)';
+      const stY = 53;
+      roundRectPath(ctx, stX, stY, stW, 40, 999);
+      ctx.fillStyle = 'rgba(52, 195, 180, 0.16)';
       ctx.fill();
-      ctx.strokeStyle = 'rgba(245, 200, 66, 0.55)';
-      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = 'rgba(52, 195, 180, 0.62)';
+      ctx.lineWidth = 2;
       ctx.stroke();
-      ctx.fillStyle = '#F5C842';
+      ctx.fillStyle = '#7CEAE0';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(stTxt, stX + stW / 2, stY + 14.5);
+      ctx.fillText(stTxt, stX + stW / 2, stY + 20.5);
       ctx.restore();
     }
 
-    let y = headerH + 34;
+    let y = headerH + 36;
 
-    // Hero photo
+    // 2) Hero Photo Showcase
     if (photos.length > 0) {
-      drawContainHeroImage(ctx, photos[0], M, y, INNER_W, heroH, 24, PAL.heroBg);
+      drawContainHeroImage(ctx, photos[0], M, y, INNER_W, heroH, 26, PAL.heroBg);
       ctx.save();
-      roundRectPath(ctx, M, y, INNER_W, heroH, 24);
+      roundRectPath(ctx, M, y, INNER_W, heroH, 26);
       ctx.strokeStyle = PAL.border;
       ctx.lineWidth = 2;
       ctx.stroke();
       ctx.restore();
     } else {
       ctx.save();
-      roundRectPath(ctx, M, y, INNER_W, heroH, 24);
+      roundRectPath(ctx, M, y, INNER_W, heroH, 26);
       ctx.fillStyle = PAL.surface;
       ctx.fill();
       ctx.strokeStyle = PAL.border;
       ctx.lineWidth = 2;
       ctx.stroke();
-      drawDefaultEmblem(ctx, W / 2, y + heroH * 0.42, 92);
+      drawDefaultEmblem(ctx, W / 2, y + heroH * 0.42, 94);
       ctx.fillStyle = PAL.textMuted;
       ctx.font = `500 22px ${FONT}`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('Immagine prodotto non ancora associata', W / 2, y + heroH * 0.74);
+      ctx.fillText('Immagine prodotto in preparazione', W / 2, y + heroH * 0.75);
       ctx.restore();
     }
     y += heroH;
@@ -504,9 +452,9 @@ window.PVClientCardShare = (() => {
       y += extraThumbsH;
     }
 
-    y += 34;
+    y += 36;
 
-    // Title & Price
+    // 3) Product Identity + Price Feature Box
     const bmText = (part.model ? `${part.brand || ''} · ${part.model}` : (part.brand || '')).trim().toUpperCase();
     ctx.save();
     ctx.textAlign = 'left';
@@ -516,19 +464,19 @@ window.PVClientCardShare = (() => {
     if (bmText) ctx.fillText(bmText, M, y);
 
     ctx.fillStyle = PAL.text;
-    ctx.font = `700 42px ${FONT}`;
-    let ty = y + (bmText ? 30 : 2);
+    ctx.font = `700 44px ${FONT}`;
+    let ty = y + (bmText ? 32 : 2);
     for (const line of titleLines) {
       ctx.fillText(line, M, ty);
-      ty += 52;
+      ty += 54;
     }
     ctx.restore();
 
     if (showPrice) {
-      const pW = 286, pH = 114;
+      const pW = 290, pH = 116;
       const pX = W - M - pW, pY = y;
       ctx.save();
-      roundRectPath(ctx, pX, pY, pW, pH, 20);
+      roundRectPath(ctx, pX, pY, pW, pH, 22);
       ctx.fillStyle = PAL.priceBg;
       ctx.fill();
       ctx.strokeStyle = PAL.priceBorder;
@@ -539,64 +487,65 @@ window.PVClientCardShare = (() => {
       ctx.font = `700 15px ${FONT}`;
       ctx.textAlign = 'right';
       ctx.textBaseline = 'top';
-      ctx.fillText('PREZZO', pX + pW - 24, pY + 20);
+      ctx.fillText('PREZZO', pX + pW - 26, pY + 20);
 
       const priceStr = formatMoneyIT(part.price);
-      const pFontSize = priceStr.length > 10 ? 32 : 42;
+      const pFontSize = priceStr.length > 10 ? 33 : 43;
       ctx.fillStyle = PAL.text;
       ctx.font = `700 ${pFontSize}px ${FONT}`;
       ctx.textBaseline = 'bottom';
-      ctx.fillText(priceStr, pX + pW - 24, pY + pH - 20);
+      ctx.fillText(priceStr, pX + pW - 26, pY + pH - 20);
       ctx.restore();
     }
 
-    y += titleBlockH + 28;
+    y += titleBlockH;
 
-    // Specs grid
-    const colGap = 18, rowGap = 16;
-    const tileW = (INNER_W - colGap) / 2;
-    const tileH = 96;
+    // 4) Balanced Single-Row Spec Bar (1, 2, or 3 equal-width cards)
+    if (specs.length > 0) {
+      y += 28;
+      const colGap = 16;
+      const tileW = (INNER_W - colGap * (specs.length - 1)) / specs.length;
+      const tileH = specsH;
 
-    for (let i = 0; i < specs.length; i++) {
-      const col = i % 2;
-      const row = Math.floor(i / 2);
-      const isLastSingle = (i === specs.length - 1) && (specs.length % 2 === 1);
-      const tx = M + col * (tileW + colGap);
-      const tw = isLastSingle ? INNER_W : tileW;
-      const ty2 = y + row * (tileH + rowGap);
+      for (let i = 0; i < specs.length; i++) {
+        const tx = M + i * (tileW + colGap);
+        ctx.save();
+        roundRectPath(ctx, tx, y, tileW, tileH, 18);
+        ctx.fillStyle = PAL.surface;
+        ctx.fill();
+        ctx.strokeStyle = PAL.border;
+        ctx.lineWidth = 1.8;
+        ctx.stroke();
 
-      ctx.save();
-      roundRectPath(ctx, tx, ty2, tw, tileH, 16);
-      ctx.fillStyle = PAL.surface;
-      ctx.fill();
-      ctx.strokeStyle = PAL.border;
-      ctx.lineWidth = 1.8;
-      ctx.stroke();
+        roundRectPath(ctx, tx + 22, y + 18, 28, 4, 2);
+        ctx.fillStyle = i === specs.length - 1 && specs[i].label === 'DIMENSIONI' ? PAL.accent : PAL.copper;
+        ctx.fill();
 
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'top';
-      ctx.fillStyle = PAL.textMuted;
-      ctx.font = `700 14px ${FONT}`;
-      ctx.fillText(specs[i].label, tx + 22, ty2 + 18);
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'top';
+        ctx.fillStyle = PAL.textMuted;
+        ctx.font = `700 13.5px ${FONT}`;
+        ctx.fillText(specs[i].label, tx + 22, y + 30);
 
-      ctx.fillStyle = PAL.text;
-      ctx.font = `600 25px ${FONT}`;
-      let valStr = String(specs[i].value || '—');
-      const maxValW = tw - 44;
-      while (valStr.length > 4 && ctx.measureText(valStr).width > maxValW) {
-        valStr = valStr.slice(0, -1).trimEnd();
+        ctx.fillStyle = PAL.text;
+        ctx.font = `600 25px ${FONT}`;
+        let valStr = String(specs[i].value || '—');
+        const maxValW = tileW - 44;
+        while (valStr.length > 4 && ctx.measureText(valStr).width > maxValW) {
+          valStr = valStr.slice(0, -1).trimEnd();
+        }
+        if (valStr !== String(specs[i].value || '—')) valStr += '…';
+        ctx.fillText(valStr, tx + 22, y + 56);
+        ctx.restore();
       }
-      if (valStr !== String(specs[i].value || '—')) valStr += '…';
-      ctx.fillText(valStr, tx + 22, ty2 + 46);
-      ctx.restore();
+      y += specsH;
     }
 
-    y += specsH;
-
+    // 5) Client Details Card
     if (descLines.length > 0) {
       y += 24;
       ctx.save();
-      roundRectPath(ctx, M, y, INNER_W, descH, 18);
+      roundRectPath(ctx, M, y, INNER_W, descH, 20);
       ctx.fillStyle = PAL.surface;
       ctx.fill();
       ctx.strokeStyle = PAL.border;
@@ -611,40 +560,42 @@ window.PVClientCardShare = (() => {
       ctx.textBaseline = 'top';
       ctx.fillStyle = PAL.accent;
       ctx.font = `700 15px ${FONT}`;
-      ctx.fillText('DETTAGLI PRODOTTO', M + 30, y + 22);
+      ctx.fillText('DETTAGLI', M + 32, y + 22);
 
       ctx.fillStyle = PAL.textSec;
-      ctx.font = `400 24px ${FONT}`;
-      let dy = y + 54;
+      ctx.font = `400 25px ${FONT}`;
+      let dy = y + 56;
       for (const ln of descLines) {
-        ctx.fillText(ln, M + 30, dy);
-        dy += 34;
+        ctx.fillText(ln, M + 32, dy);
+        dy += 36;
       }
       ctx.restore();
       y += descH;
     }
 
-    // Footer + QR Code
-    y += 34;
+    // 6) Clean Showroom Footer (NO internal reference code, NO QR)
+    y += 38;
     ctx.fillStyle = PAL.surfaceAlt;
     ctx.fillRect(0, y, W, footerH);
     ctx.fillStyle = PAL.border;
     ctx.fillRect(0, y, W, 2);
 
-    const qrSize = 90;
-    drawQrMatrix(ctx, part.id || studio.companyName, W - M - qrSize, y + (footerH - qrSize) / 2, qrSize);
-
     ctx.save();
     ctx.textAlign = 'left';
-    ctx.textBaseline = 'top';
+    ctx.textBaseline = 'middle';
     ctx.fillStyle = PAL.text;
     ctx.font = `700 22px ${FONT}`;
-    ctx.fillText(studio.companyName, M, y + 32);
+    ctx.fillText(studio.companyName, M, y + footerH * 0.38);
+
+    ctx.fillStyle = PAL.textMuted;
+    ctx.font = `500 17.5px ${FONT}`;
+    ctx.fillText('Scheda informativa cliente', M, y + footerH * 0.69);
 
     const todayStr = new Date().toLocaleDateString('it-IT');
+    ctx.textAlign = 'right';
     ctx.fillStyle = PAL.textMuted;
-    ctx.font = `500 18px ${FONT}`;
-    ctx.fillText(`Scheda informativa cliente · Rif. ${part.id} · ${todayStr}`, M, y + 66);
+    ctx.font = `600 17.5px ${FONT}`;
+    ctx.fillText(todayStr, W - M, y + footerH * 0.52);
     ctx.restore();
 
     return new Promise((resolve, reject) => {
@@ -672,7 +623,6 @@ window.PVClientCardShare = (() => {
         <div class="modal-header">
           <h3 class="modal-title">
             <span>Scheda Cliente WhatsApp</span>
-            <span id="pv-wa-id-chip" class="id-chip"></span>
           </h3>
           <button type="button" id="pv-wa-close" class="btn btn-sm">Chiudi</button>
         </div>
@@ -691,7 +641,7 @@ window.PVClientCardShare = (() => {
             <div id="pv-wa-loader" class="pv-wa-loader">Generazione scheda grafica HD…</div>
             <img id="pv-wa-preview-img" class="pv-wa-preview-img hidden" alt="Anteprima scheda cliente">
           </div>
-          <div class="pv-wa-safe-note">Solo dati pubblici (foto, codice, materiale, misure, peso, prezzo e dettagli cliente). Costi, margini, stock e note officina sono sempre esclusi.</div>
+          <div class="pv-wa-safe-note">Solo dati cliente (foto, marca, modello, dimensioni, prezzo e dettagli). Codici interni, materiale, peso, costi, stock e note officina sono sempre esclusi.</div>
         </div>
         <div class="modal-footer pv-wa-footer">
           <div class="pv-wa-sec-acts">
@@ -752,7 +702,7 @@ window.PVClientCardShare = (() => {
       }
       st.lastBlob = blob;
       st.lastUrl = URL.createObjectURL(blob);
-      const safeName = `${st.part.id || 'Scheda'}_${st.part.name || 'Articolo'}`.replace(/[^a-zA-Z0-9._-]+/g, '_').slice(0, 64);
+      const safeName = `${st.part.brand || ''}_${st.part.name || 'Prodotto'}`.replace(/[^a-zA-Z0-9._-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 64) || 'Prodotto';
       st.lastFilename = `Scheda_${safeName}.png`;
       st.lastCaption = buildWhatsAppCaption(st.part, { showPrice: st.showPrice });
 
@@ -806,10 +756,9 @@ window.PVClientCardShare = (() => {
   async function sendCardToWhatsApp() {
     if (!st.part || !st.lastBlob) return;
     const file = new File([st.lastBlob], st.lastFilename || 'Scheda_Cliente.png', { type: 'image/png' });
-    const title = `${st.part.name || st.part.id} (${st.part.id})`;
+    const title = st.part.name || 'Scheda Prodotto';
     const text = st.lastCaption;
 
-    // 1) Smartphone / PWA: Native Share Sheet with HD PNG + Caption -> tap WhatsApp!
     if (navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
       try {
         await navigator.share({ title, text, files: [file] });
@@ -819,7 +768,6 @@ window.PVClientCardShare = (() => {
       }
     }
 
-    // 2) Desktop PC (Chrome Extension / Desktop Browser): Copy HD PNG to clipboard + open WhatsApp!
     let copied = false;
     if (navigator.clipboard && window.ClipboardItem) {
       try {
@@ -864,7 +812,6 @@ window.PVClientCardShare = (() => {
     st.open = true;
     st.part = part;
     st.partId = part.id;
-    $('pv-wa-id-chip').textContent = part.id || '';
     $('pv-wa-show-price').checked = st.showPrice;
     $('pv-wa-card-modal').classList.remove('hidden');
     await renderPreview();

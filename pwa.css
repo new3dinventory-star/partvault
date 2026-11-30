@@ -1459,3 +1459,86 @@ body.is-pwa .quote-dock.hidden {
     box-shadow: 0 -6px 18px -10px rgba(0, 0, 0, 0.32);
   }
 }
+
+/* ==========================================================================
+   PartVault Studio v5.5.0 — Thumb-Zone Scan Bar, Compact Header & Legibility
+   ========================================================================== */
+.pv-nav-scan-btn { display: none; }
+@media (max-width: 1180px) {
+  body.is-pwa #pv-hero { padding: 8px 16px 6px !important; }
+  body.is-pwa #pv-hero h1 { font-size: 22px !important; }
+  body.is-pwa .workspace > .view-header { margin-bottom: 10px !important; }
+  body.is-pwa .workspace > .view-header p { display: none !important; }
+  /* 5-slot thumb-zone bottom bar: Ricambi | Ordini | [Scansiona] | Filamenti | Impostazioni */
+  body.is-pwa .sidebar-nav { grid-template-columns: repeat(5, 1fr) !important; }
+  body.is-pwa .sidebar-nav .nav-item[data-view="assets"] { display: none !important; }
+  body.is-pwa .sidebar-nav .pv-nav-scan-btn {
+    display: flex !important;
+    color: var(--frame-accent) !important;
+  }
+  body.is-pwa .sidebar-nav .pv-nav-scan-btn .nav-item-left {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+  }
+  body.is-pwa .sidebar-nav .pv-nav-scan-btn svg {
+    width: 24px !important;
+    height: 24px !important;
+    padding: 5px;
+    border-radius: 999px;
+    background: var(--frame-accent);
+    color: var(--frame-on-accent);
+    box-sizing: content-box;
+    transform: translateY(-2px);
+  }
+  body.is-pwa .sidebar-nav .nav-item span {
+    font-size: 12px !important;
+    font-weight: 600 !important;
+  }
+  /* On mobile card footer: keep only Metti in coda + ⋯ (tapping card opens details; ⋯ has Share/QR/Cliente/Modifica) */
+  body.is-pwa .part-card .card-actions .pv-card-share,
+  body.is-pwa .part-card .card-actions [data-action="edit"] {
+    display: none !important;
+  }
+}
+
+.pv-scan-hub-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  padding: 8px 12px;
+  background: var(--frame-2);
+  border-bottom: 1px solid var(--frame-line);
+  flex-shrink: 0;
+}
+.pv-scan-hub-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 40px;
+  padding: 0 8px;
+  border-radius: 10px;
+  border: 1px solid var(--frame-line);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--frame-text);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.pv-scan-hub-tab svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.pv-scan-hub-tab.active {
+  background: var(--frame-accent);
+  border-color: var(--frame-accent);
+  color: var(--frame-on-accent);
+}

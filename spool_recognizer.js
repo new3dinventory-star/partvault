@@ -672,6 +672,7 @@ window.PVSpoolRecognizer = (() => {
     if (parsed.code === st.detectedCode) return;
 
     buzz([12, 35, 16]);
+    if (window.PVWorkshopFeedback) window.PVWorkshopFeedback.beep('ok');
     st.detectedCode = parsed.code;
     st.detectedKind = sourceHint === 'nfc' ? 'nfc' : parsed.kind;
     st.detectedHintText = parsed.hintText || '';
@@ -2187,7 +2188,23 @@ window.PVSpoolRecognizer = (() => {
     }
   }
 
+  let _autoWakeLock = null;
+  async function acquireAutoWakeLock() {
+    if (!('wakeLock' in navigator) || _autoWakeLock) return;
+    try {
+      _autoWakeLock = await navigator.wakeLock.request('screen');
+      _autoWakeLock.addEventListener('release', () => { _autoWakeLock = null; });
+    } catch { _autoWakeLock = null; }
+  }
+  function releaseAutoWakeLock() {
+    if (_autoWakeLock) {
+      try { _autoWakeLock.release(); } catch { /* ignore */ }
+      _autoWakeLock = null;
+    }
+  }
+
   async function open({ tab = 'local', onClose = null } = {}) {
+    acquireAutoWakeLock();
     buildUI();
     st.open = true;
     st.onCloseHook = typeof onClose === 'function' ? onClose : null;
@@ -2232,6 +2249,7 @@ window.PVSpoolRecognizer = (() => {
 
   function close() {
     if (!st.open) return;
+    releaseAutoWakeLock();
     st.open = false;
     stopCamera();
     stopNfcScan();

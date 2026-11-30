@@ -5644,3 +5644,274 @@ svg.ico { stroke-width: var(--ico-stroke); }
   .v3d-est-result { margin-left: 0; width: 100%; justify-content: flex-start; }
   #btn-v3d-apply-weight { width: 100%; }
 }
+
+/* v5.4.6 — Restyling Showroom Scheda Cliente (pulita, senza dati interni) */
+.client-showroom-modal .client-hero {
+  grid-template-columns: 1.2fr 1fr;
+  gap: 24px;
+  align-items: start;
+}
+.client-showroom-modal .client-main-photo {
+  height: 340px;
+  border-radius: 14px;
+  box-shadow: var(--shadow-sm);
+}
+.client-info-col {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.client-eyebrow-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.client-brand-eyebrow {
+  color: var(--copper);
+  font-size: 12px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.client-product-title {
+  margin: -4px 0 0;
+  font-size: 24px;
+  line-height: 1.18;
+  letter-spacing: -0.025em;
+  color: var(--text);
+}
+.client-showroom-modal .client-price-box {
+  margin: 2px 0;
+  padding: 14px 18px;
+  border-radius: 14px;
+  background: var(--primary-soft);
+  border: 1.5px solid rgb(var(--primary-rgb) / 0.35);
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.client-showroom-modal .client-price-label {
+  color: var(--primary);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+}
+.client-showroom-modal .client-price-value {
+  font-size: 28px;
+  margin-top: 0;
+  color: var(--text);
+}
+.client-meta-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(126px, 1fr));
+  gap: 10px;
+}
+.client-meta-tile {
+  padding: 11px 13px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.client-meta-tile.hidden { display: none; }
+.client-meta-lbl {
+  font-size: 10px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+}
+.client-meta-val {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.client-desc-card {
+  padding: 13px 15px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--primary);
+}
+.client-desc-card.hidden { display: none; }
+.client-desc-lbl {
+  font-size: 10.5px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--primary);
+  margin-bottom: 5px;
+}
+.client-desc-text {
+  white-space: pre-wrap;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+/* ==========================================================================
+   PartVault Studio v5.5.0 — UX/UI Discipline, Content-First & Workshop Ergonomics
+   ========================================================================== */
+.pv-kpi-strip { margin-bottom: 10px; }
+.pv-kpi-strip-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 40px;
+  padding: 8px 13px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+.pv-kpi-strip-btn:hover { border-color: var(--primary); }
+.pv-kpi-strip-text {
+  font-weight: 500;
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pv-kpi-strip-text .sum-danger { color: var(--danger); font-weight: 700; }
+.pv-kpi-strip-text .sum-warn { color: var(--warning); font-weight: 700; }
+.pv-kpi-strip-text .sum-ok { color: var(--success); font-weight: 700; }
+.pv-kpi-strip-caret { font-size: 12px; font-weight: 600; color: var(--text-muted); flex-shrink: 0; }
+.metrics-row.kpi-collapsed { display: none !important; }
+
+/* Semantic colors only: neutral zeros, uniform cost inputs, flat cards */
+.metric-val.is-zero { color: var(--text-muted) !important; }
+.metric-icon {
+  background: var(--surface-2) !important;
+  color: var(--text-secondary) !important;
+  border-color: var(--border) !important;
+}
+.metric-card,
+.part-card,
+.studio-panel { box-shadow: var(--shadow-xs) !important; }
+.cost-input-mat,
+.cost-input-pow,
+.cost-input-wear,
+.cost-input-hw,
+.cost-input-lab {
+  border-color: var(--border-strong) !important;
+  border-left-width: 1px !important;
+}
+.cost-input-mat:focus,
+.cost-input-pow:focus,
+.cost-input-wear:focus,
+.cost-input-hw:focus,
+.cost-input-lab:focus { border-color: var(--primary) !important; }
+
+.nav-badge.hidden { display: none !important; }
+.nav-badge.badge-alert { background: var(--danger-soft) !important; color: var(--danger) !important; border: 1px solid rgb(226 85 95 / 0.45); }
+.nav-badge.badge-ready { background: var(--primary-soft) !important; color: var(--primary) !important; border: 1px solid rgb(var(--primary-rgb) / 0.45); }
+
+/* Unambiguous status selector in Editor */
+.status-opt {
+  border: 1px solid var(--border) !important;
+  background: transparent !important;
+  color: var(--text-muted) !important;
+  min-height: 38px;
+}
+.status-opt[data-val="Definitivo"].active {
+  background: var(--success) !important;
+  border-color: var(--success) !important;
+  color: #081c14 !important;
+}
+.status-opt[data-val="Adattabile"].active {
+  background: var(--warning) !important;
+  border-color: var(--warning) !important;
+  color: #1c1404 !important;
+}
+.status-opt[data-val="Da sistemare"].active {
+  background: var(--danger) !important;
+  border-color: var(--danger) !important;
+  color: #ffffff !important;
+}
+
+/* Editor Name-First layout & collapsible <details> accordions */
+.form-grid-name-first {
+  display: grid;
+  grid-template-columns: 1.55fr 1fr;
+  gap: 10px;
+}
+@media (max-width: 720px) {
+  .form-grid-name-first { grid-template-columns: 1fr; }
+}
+.ed-accordions { display: flex; flex-direction: column; gap: 8px; }
+.ed-accordion {
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  overflow: hidden;
+}
+.ed-acc-summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 11px 14px;
+  min-height: 44px;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+  user-select: none;
+}
+.ed-acc-summary::-webkit-details-marker { display: none; }
+.ed-acc-left { display: inline-flex; align-items: center; gap: 8px; }
+.ed-acc-summary .note-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--border-strong); }
+.ed-acc-summary.has-content .note-dot { background: var(--primary); }
+.ed-acc-caret { font-size: 12px; color: var(--text-muted); transition: transform 0.16s ease; }
+.ed-accordion[open] > .ed-acc-summary .ed-acc-caret { transform: rotate(180deg); }
+.ed-acc-body { padding: 0 14px 14px; }
+
+/* Legibility floor (>= 12px) & glove-friendly stock stepper targets */
+.metric-top,
+.card-meta,
+.onboarding-sub,
+.form-hint,
+.sidebar-section-label { font-size: max(12px, 0.75rem) !important; }
+.stock-step-wrap,
+.card-stock-controls { display: inline-flex; align-items: center; gap: 8px !important; }
+.stock-step-btn {
+  min-width: 34px !important;
+  min-height: 34px !important;
+  width: 34px !important;
+  height: 34px !important;
+  font-size: 16px !important;
+  border-radius: 8px !important;
+}
+@media (pointer: coarse), (max-width: 760px) {
+  .stock-step-btn {
+    min-width: 48px !important;
+    min-height: 48px !important;
+    width: 48px !important;
+    height: 48px !important;
+    font-size: 20px !important;
+    border-radius: 10px !important;
+  }
+  .btn-xs { min-height: 40px; padding: 6px 12px; font-size: 12.5px; }
+}
+.btn:disabled { opacity: 0.42; cursor: not-allowed; pointer-events: none; }
+
+/* Decluttered Ricambio card footer: tapping card opens full summary; keep only primary "Metti in coda" (+ ⋯ on mobile / Apri on PC) */
+.part-card .card-actions .btn { min-height: 34px; padding: 5px 11px; font-size: 12px; }
+.part-card .card-actions [data-action="print-qr"],
+.part-card .card-actions [data-action="client-view"] { display: none; }

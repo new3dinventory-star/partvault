@@ -1372,7 +1372,23 @@ window.PVColorMatcher = (() => {
   // ---------------------------------------------------------------------------
   // API pubblica: open({ mode, onSelect, onClose }) / close() / isOpen()
   // ---------------------------------------------------------------------------
+  let _autoWakeLock = null;
+  async function acquireAutoWakeLock() {
+    if (!('wakeLock' in navigator) || _autoWakeLock) return;
+    try {
+      _autoWakeLock = await navigator.wakeLock.request('screen');
+      _autoWakeLock.addEventListener('release', () => { _autoWakeLock = null; });
+    } catch { _autoWakeLock = null; }
+  }
+  function releaseAutoWakeLock() {
+    if (_autoWakeLock) {
+      try { _autoWakeLock.release(); } catch { /* ignore */ }
+      _autoWakeLock = null;
+    }
+  }
+
   async function open({ mode = 'match', onSelect = null, onClose = null } = {}) {
+    acquireAutoWakeLock();
     buildUI();
     st.mode = mode;
     st.onSelectCb = typeof onSelect === 'function' ? onSelect : null;
@@ -1424,6 +1440,7 @@ window.PVColorMatcher = (() => {
 
   function close() {
     if (!st.open) return;
+    releaseAutoWakeLock();
     st.open = false;
     stopCamera();
     hideArOverlay();

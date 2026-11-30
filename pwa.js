@@ -1,4 +1,4 @@
-// PartVault Studio v5.4.5 — Shell App Nativa 10/10 (PWA)
+// PartVault Studio v5.5.0 — Shell App Nativa 10/10 (PWA)
 // Non modifica app.js: mantiene 100% compatibilità con l'estensione Chrome.
 // Novità v4.3.7-app:
 //  - Condivisione nativa Foto + Scheda su WhatsApp (navigator.share con File)
@@ -423,16 +423,14 @@
   }
 
   function buildWhatsAppPartText(part) {
-    const brandModel = part.model ? `${part.brand} — ${part.model}` : (part.brand || '');
-    const mat = part.recommendedMaterial || part.material || '';
-    const specs = [mat, part.dimensions].filter(Boolean).join(' · ');
+    const brandModel = part.model ? `${part.brand || ''} — ${part.model}`.trim() : (part.brand || '');
     const lines = [
-      `*${part.name || part.id}* (${part.id})`,
+      `*${part.name || 'Prodotto'}*`,
       brandModel,
-      specs,
+      part.dimensions ? `Dimensioni: ${part.dimensions}` : '',
       `Prezzo: *${formatMoneyIT(part.price)}*`
     ].filter(Boolean);
-    const clientDesc = String(part.clientNotes || part.description || '').trim();
+    const clientDesc = String(part.clientNotes || '').trim();
     if (clientDesc) {
       lines.push('', clientDesc);
     }
@@ -528,11 +526,16 @@
     wrap.setAttribute('aria-label', 'Scansiona etichetta QR');
     wrap.innerHTML = `
       <div class="pwa-scan-top">
-        <strong>Inquadra QR o Barcode</strong>
+        <strong>Hub Scansione</strong>
         <div class="pwa-scan-top-acts">
           <button type="button" class="btn btn-sm pwa-torch-btn hidden" id="pwa-scan-torch" aria-label="Accendi o spegni torcia" aria-pressed="false">${ICON.torch}<span>Torcia</span></button>
           <button type="button" class="btn btn-sm" id="pwa-scan-close">Chiudi</button>
         </div>
+      </div>
+      <div class="pv-scan-hub-tabs" role="tablist" aria-label="Modalità scansione">
+        <button type="button" class="pv-scan-hub-tab active" data-hub="qr">${ICON.scan}<span>QR / Codice</span></button>
+        <button type="button" class="pv-scan-hub-tab" data-hub="spool">${ICON.spool}<span>Bobina AI</span></button>
+        <button type="button" class="pv-scan-hub-tab" data-hub="color">${ICON.pipette}<span>Colore</span></button>
       </div>
       <div class="pwa-scan-stage">
         <video id="pwa-scan-video" playsinline muted autoplay></video>
@@ -549,6 +552,18 @@
       </form>`;
     document.body.appendChild(wrap);
     $('pwa-scan-close').addEventListener('click', closeScanner);
+    wrap.querySelectorAll('.pv-scan-hub-tab').forEach((tb) => {
+      tb.addEventListener('click', () => {
+        const mode = tb.dataset.hub;
+        if (mode === 'spool') {
+          closeScanner();
+          if (window.PVSpoolRecognizer) window.PVSpoolRecognizer.open({ tab: 'local', onClose: updateModalState });
+        } else if (mode === 'color') {
+          closeScanner();
+          openColorMatcher({ mode: 'match' });
+        }
+      });
+    });
     $('pwa-scan-torch').addEventListener('click', toggleScanTorch);
     $('pwa-scan-form').addEventListener('submit', (e) => {
       e.preventDefault();
@@ -594,6 +609,7 @@
   async function openScanner() {
     const mySession = ++scanSessionId;
     $('pwa-scan').classList.remove('hidden');
+    if ('wakeLock' in navigator && !wakeLockSentinel) { navigator.wakeLock.request('screen').then((s) => { wakeLockSentinel = s; s.addEventListener('release', () => { wakeLockSentinel = null; }); }).catch(() => {}); }
     $('pwa-scan-code').value = '';
     scanTorchOn = false;
     const tBtn = $('pwa-scan-torch');
@@ -744,12 +760,14 @@
     const v = $('pwa-scan-video');
     if (v) v.srcObject = null;
     $('pwa-scan').classList.add('hidden');
+    if (!wakeLockWanted && wakeLockSentinel) { try { wakeLockSentinel.release(); } catch {} wakeLockSentinel = null; }
     updateModalState();
   }
 
   async function openCode(raw) {
     const code = String(raw || '').trim();
     if (!code) return;
+    if (window.PVWorkshopFeedback) window.PVWorkshopFeedback.beep('ok');
     let isFilament = false;
     let isKnownBarcode = false;
     try {
@@ -801,7 +819,7 @@
   };
 
   const VIEWS = {
-    catalog: { title: 'Progetti', fab: ['btn-new-part', 'Nuovo articolo'] },
+    catalog: { title: 'Ricambi', fab: ['btn-new-part', 'Nuovo ricambio'] },
     queue: { title: 'Ordini', fab: ['btn-new-job', 'Nuovo ordine'] },
     filaments: { title: 'Filamenti', fab: ['btn-new-filament', 'Nuova bobina'] },
     assets: { title: 'Archivio' },
@@ -911,7 +929,7 @@
       : 'icons/icon-192.png';
     bar.innerHTML = `
       <img class="pv-logo" src="${initLogoSrc}" alt="">
-      <div class="pv-bar-title" id="pv-bar-title" aria-live="polite">Progetti</div>
+      <div class="pv-bar-title" id="pv-bar-title" aria-live="polite">Ricambi</div>
       <button type="button" class="pv-icon-btn" id="pv-act-sync" aria-label="Sincronizza con Google Drive">${ICON.sync}<span class="pv-dot"></span></button>
       <button type="button" class="pv-icon-btn" id="pv-act-more" aria-label="Altre azioni" aria-haspopup="dialog">${ICON.more}</button>
       <button type="button" class="pv-icon-btn" id="pv-act-exit">Esci</button>`;
@@ -919,7 +937,7 @@
 
     const hero = document.createElement('div');
     hero.id = 'pv-hero';
-    hero.innerHTML = '<h1 id="pv-hero-title">Progetti</h1><div class="pv-hero-sub" id="pv-hero-sub"><i></i><span id="pv-hero-status"></span></div>';
+    hero.innerHTML = '<h1 id="pv-hero-title">Ricambi</h1><div class="pv-hero-sub" id="pv-hero-sub"><i></i><span id="pv-hero-status"></span></div>';
     const stage = document.querySelector('.main-stage');
     const cmd = document.querySelector('.command-bar');
     if (stage) stage.insertBefore(hero, cmd || stage.firstChild);
@@ -949,6 +967,7 @@
         <button type="button" class="pv-sheet-item" data-pv="scan">${ICON.scan}<span>Scansiona etichetta QR</span></button>
         <button type="button" class="pv-sheet-item" data-pv="colormatch">${ICON.pipette}<span>Campiona Colore (Color Matcher)</span></button>
         <button type="button" class="pv-sheet-item" data-pv="spoolrec">${ICON.spool}<span>Riconosci Bobina (Smart)</span></button>
+        <button type="button" class="pv-sheet-item" data-pv="assets">${ICON.spool}<span>Archivio File &amp; Media</span></button>
         <button type="button" class="pv-sheet-item" data-pv="client">${ICON.eye}<span>Vista Cliente</span></button>
         <button type="button" class="pv-sheet-item" data-pv="wakelock">${ICON.sun}<span>Schermo sempre acceso</span><small id="pv-menu-wake">Spento</small></button>
         <button type="button" class="pv-sheet-item" data-pv="theme">${ICON.theme}<span>Tema</span><small id="pv-menu-theme"></small></button>
@@ -1019,6 +1038,7 @@
         if (act === 'scan') openScanner();
         else if (act === 'colormatch') openColorMatcher({ mode: 'match' });
         else if (act === 'spoolrec') { if (window.PVSpoolRecognizer) window.PVSpoolRecognizer.open({ tab: 'local', onClose: updateModalState }); updateModalState(); }
+        else if (act === 'assets') { const b = document.querySelector('#main-nav-tabs [data-view="assets"]'); if (b) b.click(); }
         else if (act === 'client') $('btn-showroom-enter') && $('btn-showroom-enter').click();
         else if (act === 'wakelock') toggleWakeLock();
         else if (act === 'theme') $('btn-theme-toggle') && $('btn-theme-toggle').click();
@@ -1080,6 +1100,43 @@
     });
 
     const nav = $('main-nav-tabs');
+    if (nav && !$('pv-nav-scan-center')) {
+      const scanNavBtn = document.createElement('button');
+      scanNavBtn.type = 'button';
+      scanNavBtn.id = 'pv-nav-scan-center';
+      scanNavBtn.className = 'nav-item pv-nav-scan-btn';
+      scanNavBtn.title = 'Scansiona QR / Bobina / Colore (tieni premuto per + Nuovo Ricambio)';
+      scanNavBtn.setAttribute('aria-label', 'Scansiona QR, Bobina o Colore');
+      scanNavBtn.innerHTML = `<span class="nav-item-left">${ICON.scan}<span>Scansiona</span></span>`;
+      const filNav = nav.querySelector('[data-view="filaments"]');
+      if (filNav) nav.insertBefore(scanNavBtn, filNav);
+      else nav.appendChild(scanNavBtn);
+
+      let lpTimer = null;
+      let lpFired = false;
+      scanNavBtn.addEventListener('pointerdown', () => {
+        lpFired = false;
+        lpTimer = setTimeout(() => {
+          lpFired = true;
+          buzz([12, 30, 12]);
+          const bNew = $('btn-new-part');
+          if (bNew) bNew.click();
+        }, 520);
+      });
+      const clearLp = () => { if (lpTimer) { clearTimeout(lpTimer); lpTimer = null; } };
+      scanNavBtn.addEventListener('pointerup', clearLp);
+      scanNavBtn.addEventListener('pointercancel', clearLp);
+      scanNavBtn.addEventListener('pointerleave', clearLp);
+      scanNavBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        if (lpFired) { lpFired = false; return; }
+        buzz(8);
+        openScanner();
+      });
+    }
+    if ($('queue-empty')) {
+      new MutationObserver(updateView).observe($('queue-empty'), { attributes: true, attributeFilter: ['class'] });
+    }
     if (nav) new MutationObserver(updateView).observe(nav, { subtree: true, attributes: true, attributeFilter: ['class'] });
 
     lastClientMode = document.body.classList.contains('client-mode');
@@ -1134,7 +1191,8 @@
     const fab = $('pv-fab');
     if (fab) {
       fabTarget = meta.fab ? meta.fab[0] : null;
-      fab.classList.toggle('hidden', !meta.fab);
+      const isQueueEmpty = view === 'queue' && $('queue-empty') && !$('queue-empty').classList.contains('hidden');
+      fab.classList.toggle('hidden', !meta.fab || isQueueEmpty);
       fab.querySelector('.pv-fab-label').textContent = meta.fab ? meta.fab[1] : '';
       fab.setAttribute('aria-label', meta.fab ? meta.fab[1] : '');
     }
