@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <title>PartVault Studio v5.6.0</title>
-  <meta name="theme-color" content="#15191E">
+  <title>PartVault Studio v5.7.0</title>
+  <meta name="theme-color" content="#FFFFFF">
   <meta name="description" content="PartVault Studio: catalogo ricambi, bobine e coda di stampa dell'officina 3D, sincronizzati con Google Drive.">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" type="image/svg+xml" href="icons/favicon.svg">
@@ -17,6 +17,7 @@
   <meta name="format-detection" content="telephone=no">
   <link rel="stylesheet" href="styles.css">
   <link rel="stylesheet" href="pwa.css">
+  <link rel="stylesheet" href="theme.css">
   <link rel="stylesheet" href="color_matcher.css">
   <link rel="stylesheet" href="spool_recognizer.css">
   <link rel="stylesheet" href="client_card_share.css">
@@ -51,7 +52,7 @@
         <div class="sidebar-brand-text" style="min-width:0; flex:1;">
           <div class="brand-name" id="brand-name-display">PartVault Studio</div>
           <div class="brand-meta">
-            <span class="ver-pill">v5.6.0</span>
+            <span class="ver-pill">v5.7.0</span>
             <span id="sidebar-operator-label" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">Operatore</span>
           </div>
         </div>
@@ -284,29 +285,118 @@
         </section>
 
         <div id="active-filters-bar" class="active-filters-bar hidden"></div>
-        <div id="catalog-grid" class="parts-grid"></div>
+        <div id="catalog-split-shell" class="catalog-split-shell">
+          <div class="catalog-split-main">
+            <div id="catalog-grid" class="parts-grid"></div>
 
-        <div id="catalog-table-wrap" class="table-wrap hidden">
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th>Foto</th>
-                <th>Codice / Rev</th>
-                <th>Denominazione</th>
-                <th>Marca / Modello</th>
-                <th>Stato</th>
-                <th>Materiale &amp; Stampa</th>
-                <th class="staff-only">Stock</th>
-                <th class="staff-only">Costo Prod.</th>
-                <th>Prezzo</th>
-                <th>Azioni</th>
-              </tr>
-            </thead>
-            <tbody id="catalog-table-body"></tbody>
-          </table>
+            <div id="catalog-table-wrap" class="table-wrap hidden">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Foto</th>
+                    <th>Codice / Rev</th>
+                    <th>Denominazione</th>
+                    <th>Marca / Modello</th>
+                    <th>Stato</th>
+                    <th>Materiale &amp; Stampa</th>
+                    <th class="staff-only">Stock</th>
+                    <th class="staff-only">Costo Prod.</th>
+                    <th>Prezzo</th>
+                    <th>Azioni</th>
+                  </tr>
+                </thead>
+                <tbody id="catalog-table-body"></tbody>
+              </table>
+            </div>
+
+            <div id="catalog-load-more" class="catalog-load-more hidden"></div>
+          </div>
+
+          <aside id="part-inspector" class="part-inspector hidden staff-only" aria-label="Ispettore rapido ricambio">
+            <div class="pi-header">
+              <div class="pi-header-left">
+                <button type="button" id="pi-id" class="id-pill pi-id-btn" title="Clicca per copiare il codice">—</button>
+                <span id="pi-rev" class="rev-pill">Rev. A</span>
+                <span id="pi-status-wrap"></span>
+              </div>
+              <button type="button" id="btn-pi-close" class="btn btn-xs btn-ghost pi-close-btn" title="Chiudi ispettore (Esc)" aria-label="Chiudi ispettore">&times;</button>
+            </div>
+
+            <div class="pi-body">
+              <div class="pi-media-box" id="pi-media-box">
+                <img id="pi-photo" class="pi-photo hidden" alt="Foto ricambio">
+                <div id="pi-photo-empty" class="pi-photo-empty">
+                  <svg class="ico" viewBox="0 0 24 24"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>
+                  <span>Nessuna foto</span>
+                </div>
+                <button type="button" id="btn-pi-3d-overlay" class="pi-3d-chip hidden" title="Apri anteprima 3D interattiva">3D Interattivo</button>
+              </div>
+              <div id="pi-thumbs" class="pi-thumbs hidden"></div>
+
+              <div class="pi-title-block">
+                <h3 id="pi-name" class="pi-name">—</h3>
+                <div id="pi-brand-model" class="pi-brand-model"></div>
+              </div>
+
+              <div class="pi-econ-grid">
+                <div class="pi-econ-box">
+                  <span class="pi-lbl">Prezzo</span>
+                  <strong id="pi-price" class="pi-val-price">—</strong>
+                </div>
+                <div class="pi-econ-box">
+                  <span class="pi-lbl">Costo · Margine</span>
+                  <strong id="pi-cost-margin" class="pi-val-cost">—</strong>
+                </div>
+              </div>
+
+              <div class="pi-stock-card" id="pi-stock-card">
+                <div class="pi-stock-info">
+                  <span class="pi-lbl" id="pi-stock-lbl">Giacenza</span>
+                  <span class="pi-stock-loc" id="pi-stock-loc">Magazzino</span>
+                </div>
+                <div class="pi-stock-stepper">
+                  <button type="button" id="btn-pi-stock-dec" class="stock-step-btn" title="Riduci giacenza di 1" aria-label="Riduci giacenza">&minus;</button>
+                  <span id="pi-stock-val" class="stock-qty-val">0</span>
+                  <button type="button" id="btn-pi-stock-inc" class="stock-step-btn" title="Aumenta giacenza di 1" aria-label="Aumenta giacenza">+</button>
+                </div>
+              </div>
+
+              <div class="pi-section" id="pi-filament-section">
+                <div class="pi-section-head">
+                  <span class="pi-lbl">Bobina Collegata</span>
+                  <button type="button" id="btn-pi-weigh-fil" class="btn btn-xs btn-ghost hidden" title="Pesa bobina collegata">Pesa</button>
+                </div>
+                <div id="pi-filament-card" class="pi-filament-card"></div>
+              </div>
+
+              <div class="pi-section hidden" id="pi-printer-section">
+                <div class="pi-section-head">
+                  <span class="pi-lbl">Stampante &amp; Piatto</span>
+                </div>
+                <div id="pi-printer-name" class="pi-printer-name"></div>
+                <div id="pi-bed-fit" class="bed-fit-badge hidden"></div>
+              </div>
+
+              <div class="pi-specs-grid" id="pi-specs-grid">
+                <div class="pi-spec-cell"><span class="pi-lbl">Materiale</span><strong id="pi-spec-mat">—</strong></div>
+                <div class="pi-spec-cell"><span class="pi-lbl">Stampa</span><strong id="pi-spec-time">—</strong></div>
+                <div class="pi-spec-cell"><span class="pi-lbl">Peso</span><strong id="pi-spec-weight">—</strong></div>
+                <div class="pi-spec-cell"><span class="pi-lbl">Misure</span><strong id="pi-spec-dims">—</strong></div>
+              </div>
+
+              <div class="pi-primary-actions">
+                <button type="button" id="btn-pi-3d" class="btn btn-sm btn-copper hidden">Anteprima 3D</button>
+                <button type="button" id="btn-pi-queue" class="btn btn-sm btn-primary">+ Metti in Coda</button>
+                <button type="button" id="btn-pi-edit" class="btn btn-sm">Apri Editor</button>
+              </div>
+              <div class="pi-secondary-actions">
+                <button type="button" id="btn-pi-client" class="btn btn-xs">Scheda Cliente</button>
+                <button type="button" id="btn-pi-qr" class="btn btn-xs">Etichetta QR</button>
+                <button type="button" id="btn-pi-dup" class="btn btn-xs">Duplica</button>
+              </div>
+            </div>
+          </aside>
         </div>
-
-        <div id="catalog-load-more" class="catalog-load-more hidden"></div>
 
         <div id="empty-state" class="empty-state hidden">
           <svg class="empty-illus" viewBox="0 0 120 84" fill="none" aria-hidden="true">
@@ -809,7 +899,7 @@
 
             <div id="sync-panel-bridge">
               <div class="info-banner success">
-                <strong>Zero Google Cloud Console e Zero Drive Desktop:</strong> 1) Clicca <em>Copia Script v5.6.0 (.gs)</em> &rarr; 2) Incollalo su <strong>script.google.com</strong> (imposta <code>SECRET_KEY</code>) &rarr; 3) <em>Deployment &rarr; App Web</em> &rarr; 4) Incolla URL e chiave qui sotto.
+                <strong>Zero Google Cloud Console e Zero Drive Desktop:</strong> 1) Clicca <em>Copia Script v5.7.0 (.gs)</em> &rarr; 2) Incollalo su <strong>script.google.com</strong> (imposta <code>SECRET_KEY</code>) &rarr; 3) <em>Deployment &rarr; App Web</em> &rarr; 4) Incolla URL e chiave qui sotto.
               </div>
               <div class="form-grid">
                 <div class="form-group">
@@ -822,7 +912,7 @@
                 </div>
               </div>
               <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:11px;">
-                <button type="button" id="btn-copy-apps-script" class="btn btn-sm">Copia Script v5.6.0 (.gs)</button>
+                <button type="button" id="btn-copy-apps-script" class="btn btn-sm">Copia Script v5.7.0 (.gs)</button>
                 <button type="button" id="btn-save-sync-config" class="btn btn-sm">Salva Configurazione</button>
                 <button type="button" id="btn-test-bridge" class="btn btn-sm">Testa Connessione</button>
                 <button type="button" id="btn-run-bridge-sync" class="btn btn-sm btn-primary">Sincronizza Ora</button>
@@ -989,7 +1079,7 @@
                 </select>
               </div>
               <div class="form-group full" style="margin-top:8px; padding-top:12px; border-top:1px solid var(--border);">
-                <label for="s-gemini-api-key">Gemini Vision AI — Team Bridge o Chiave Locale <span class="opt">(con Bridge Apps Script v5.6.0 è automatico per tutto il team)</span></label>
+                <label for="s-gemini-api-key">Gemini Vision AI — Team Bridge o Chiave Locale <span class="opt">(con Bridge Apps Script v5.7.0 è automatico per tutto il team)</span></label>
                 <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
                   <input id="s-gemini-api-key" class="form-control" type="password" autocomplete="off" placeholder="Lascia vuoto se usi GEMINI_API_KEY nel Bridge Team, oppure inserisci chiave locale AIzaSy..." style="flex:1 1 260px;">
                   <select id="s-gemini-model" class="form-control" style="flex:0 1 230px;" aria-label="Modello Gemini Vision">
@@ -999,7 +1089,7 @@
                   </select>
                   <button type="button" id="btn-test-gemini" class="btn btn-sm btn-copper">Testa / Verifica</button>
                 </div>
-                <small class="form-hint" id="s-gemini-status"><strong>Consigliato per tutto il Team:</strong> incolla la chiave gratuita una sola volta in <code>GEMINI_API_KEY</code> dentro il tuo <strong>Apps Script Bridge</strong> (Cloud Drive → Copia Script v5.6.0) e aggiorna il deployment: tutti i colleghi (PC e PWA) useranno AI Vision automaticamente senza inserire chiavi né esporle su GitHub.</small>
+                <small class="form-hint" id="s-gemini-status"><strong>Consigliato per tutto il Team:</strong> incolla la chiave gratuita una sola volta in <code>GEMINI_API_KEY</code> dentro il tuo <strong>Apps Script Bridge</strong> (Cloud Drive → Copia Script v5.7.0) e aggiorna il deployment: tutti i colleghi (PC e PWA) useranno AI Vision automaticamente senza inserire chiavi né esporle su GitHub.</small>
               </div>
             </div>
             <div style="margin-top:12px;">
@@ -1777,7 +1867,7 @@
     </div>
   </div>
 
-  <!-- Part Summary Modal (Scheda Riassuntiva Catalogo v5.6.0) -->
+  <!-- Part Summary Modal (Scheda Riassuntiva Catalogo v5.7.0) -->
   <div id="part-summary-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Scheda Riassuntiva Articolo">
     <div class="modal psm-modal">
       <div class="modal-header">
@@ -2530,6 +2620,33 @@
 
   <!-- Print Sheet A4 -->
   <div id="print-sheet"></div>
+
+  <!-- GLOBAL WINDOW 3D DRAG-AND-DROP OVERLAY (v5.7.0) -->
+  <div id="global-3d-drop-overlay" class="global-3d-drop-overlay hidden" aria-hidden="true">
+    <div class="g3d-overlay-inner">
+      <div class="g3d-overlay-head">
+        <span class="g3d-badge">.3MF · .STL · .GCODE</span>
+        <h3>Rilascia il file 3D su un'azione</h3>
+        <p>Puoi creare subito un nuovo ricambio precompilato oppure aprire il modello nel Viewer 3D interattivo.</p>
+      </div>
+      <div class="g3d-drop-zones">
+        <div id="g3d-zone-new" class="g3d-zone staff-only" data-drop-mode="new-part">
+          <div class="g3d-zone-ico">
+            <svg class="ico ico-lg" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+          </div>
+          <strong>Crea Nuovo Ricambio</strong>
+          <span>Apre l'Editor e autocompila peso, tempo di stampa, misure, materiale e anteprima.</span>
+        </div>
+        <div id="g3d-zone-viewer" class="g3d-zone" data-drop-mode="viewer">
+          <div class="g3d-zone-ico">
+            <svg class="ico ico-lg" viewBox="0 0 24 24"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>
+          </div>
+          <strong>Apri nel Viewer 3D</strong>
+          <span>Ispeziona subito il modello, controlla le misure e verifica il piatto di stampa.</span>
+        </div>
+      </div>
+    </div>
+  </div>
 
   <!-- Toasts -->
   <div id="toast-container" class="toast-container"></div>

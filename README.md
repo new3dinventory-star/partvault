@@ -1,4 +1,28 @@
-# PartVault Studio – Web App Nativa (PWA v5.3.3-app)
+# PartVault Studio – Web App (PWA v5.7.0 · aspetto "Tavolo Tecnico")
+
+## Aspetto "Tavolo Tecnico" (theme.css)
+Restyling completo per telefono, tablet e PC. Tutto il nuovo aspetto sta in **`theme.css`**,
+caricato per ultimo in `index.html`: per tornare a quello precedente basta togliere quella riga.
+
+- **Linguaggio visivo:** superfici chiare come carta da disegno, testo color inchiostro, linee
+  sottili, una sola ombra. Tema scuro "Turno di notte" con gli stessi rapporti.
+- **Colori con un significato:** blu cobalto per tutte le azioni, giallo solo sui codici-etichetta,
+  rosso/ambra/verde solo per gli stati. Numeri degli indicatori neutri.
+- **Caratteri (licenza SIL OFL, in `fonts/`):** DM Sans per titoli e numeri grandi, Source Sans 3
+  per testo e dati (cifre in colonna, zero barrato nei codici).
+- **PC:** barra laterale verticale chiara con Nuovo Ricambio, sezioni e stato del Sync; barra di
+  ricerca in alto e lo stesso titolo di sezione del telefono; ispettore rapido ridisegnato.
+- **Tablet:** menu laterale a icone chiaro.
+- **Telefono:** barra app e barra in basso traslucide, Scansiona al centro in risalto, chip di stato
+  pieni, schede compatte con giacenza ± da 44 px, editor con linguette a segmenti, fogli chiari.
+
+Correzioni incluse:
+- Chiudere l'editor (Chiudi, Annulla, Esc, tocco fuori) dava l'errore "fromEditor is not defined"
+  e la scheda restava aperta (`app.js`, `requestCloseEditor`).
+- "Tema" nel menu non faceva nulla al primo tocco con il tema su Automatico (`app.js`).
+- Colore della barra di stato del telefono allineato al nuovo aspetto.
+- Service worker: `pv-studio-5.7.0-tt1`, con `theme.css` e i nuovi caratteri in cache.
+
 
 Lo Studio completo di PartVault, installabile su telefono, tablet e PC come app nativa
 (modalità **standalone** senza barra del browser) e allineato 1:1 con l'estensione Chrome **v5.3.3**.

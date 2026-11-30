@@ -1,14 +1,15 @@
-// PartVault Studio PWA — service worker v5.6.0
+// PartVault Studio PWA — service worker v5.7.0
 // Per pubblicare un aggiornamento incrementa VERSION.
 // L'installazione scarica i file scavalcando la cache HTTP del browser (GitHub Pages
 // la tiene 10 minuti): senza { cache: 'reload' } la nuova versione partiva con file vecchi.
-const VERSION = 'pv-studio-5.6.0-app1';
+const VERSION = 'pv-studio-5.7.0-tt1';
 const ASSETS = [
   './',
   './index.html',
   './manifest.webmanifest',
   './styles.css',
   './pwa.css',
+  './theme.css',
   './color_matcher.css',
   './spool_recognizer.css',
   './client_card_share.css',
@@ -33,6 +34,8 @@ const ASSETS = [
   './fonts/FiraSans-Medium.woff2',
   './fonts/FiraSans-SemiBold.woff2',
   './fonts/FiraSans-Bold.woff2',
+  './fonts/DMSans-VF.woff',
+  './fonts/SourceSans3-VF.woff',
   './icons/apple-touch-icon.png',
   './icons/favicon.svg',
   './icons/favicon-32.png',

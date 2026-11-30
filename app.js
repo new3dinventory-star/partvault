@@ -59,7 +59,7 @@
     hasPendingSync: false
   };
 
-  // ---------- Feedback Sonoro & Aptico Officina (v5.6.0) ----------
+  // ---------- Feedback Sonoro & Aptico Officina (v5.7.0) ----------
   let _audioCtx = null;
   function playWorkshopBeep(kind = 'ok') {
     try { if (navigator.vibrate) navigator.vibrate(kind === 'warn' ? [18, 40, 18] : 9); } catch { /* ignore */ }
@@ -1703,6 +1703,7 @@
   function switchView(viewName) {
     if (state.clientMode && viewName !== 'catalog') return;
     state.activeView = viewName;
+    if (viewName !== 'catalog' && typeof closePartInspector === 'function') closePartInspector();
 
     document.querySelectorAll('#main-nav-tabs .nav-item').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.view === viewName);
@@ -2067,6 +2068,7 @@
       stockOpt.hidden = enabled;
     }
     if (enabled) {
+      if (typeof closePartInspector === 'function') closePartInspector();
       closeModal('editor-modal');
       if (state.sortBy === 'stock-asc') {
         state.sortBy = 'updated-desc';
@@ -2153,7 +2155,7 @@
     $('theme-toggle-label').textContent = isDark ? 'Chiaro' : 'Scuro';
 
     const metaTheme = document.querySelector('meta[name="theme-color"]');
-    if (metaTheme) metaTheme.setAttribute('content', isDark ? '#15191E' : '#E4E7EA');
+    if (metaTheme) metaTheme.setAttribute('content', isDark ? '#10151C' : '#FFFFFF');
 
     const isCompact = state.settings.density === 'compact';
     document.body.classList.toggle('density-compact', isCompact);
@@ -2479,6 +2481,10 @@
       }
     } else if (state.activeView === 'catalog') {
       renderCatalog();
+    }
+
+    if (state.inspectedPartId === partId && typeof syncPartInspectorStockUI === 'function') {
+      syncPartInspectorStockUI(part);
     }
 
     await PartDB.savePart(part);
@@ -4131,6 +4137,13 @@
     };
 
     loadNextChunk();
+    if (state.inspectedPartId) {
+      if (isDesktopInspectorMode() && state.parts.some((p) => p.id === state.inspectedPartId)) {
+        highlightInspectedCatalogItem(state.inspectedPartId);
+      } else {
+        closePartInspector();
+      }
+    }
   }
 
   // ---------- VIEW 1A: REGISTRO ORDINI & CODA DI STAMPA (JOB QUEUE) ----------
@@ -8186,12 +8199,8 @@
         try { URL.revokeObjectURL(ph.url); } catch { /* ignore */ }
       }
     }
-    if (fromEditor) {
-      setEditorDirty(false);
-      closeModal('editor-modal');
-    } else {
-      closeModal('part-summary-modal');
-    }
+    setEditorDirty(false);
+    closeModal('editor-modal');
   }
 
   function getEditorTotalProductionCost() {
@@ -8449,6 +8458,80 @@
     }
   }
 
+  async function autoExtractFromSTL(file) {
+    if (!/\.stl$/i.test(file.name)) return;
+    try {
+      const filled = [];
+      if (!$('f-name').value.trim()) {
+        const cleanTitle = file.name.replace(/\.stl$/i, '').replace(/[_-]+/g, ' ').trim();
+        if (cleanTitle) {
+          $('f-name').value = cleanTitle;
+          filled.push('Denominazione');
+        }
+      }
+      if (!$('f-dimensions').value.trim()) {
+        const buf = await file.arrayBuffer();
+        const byteLen = buf.byteLength;
+        let minX = Infinity, minY = Infinity, minZ = Infinity;
+        let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+        let parsedVerts = 0;
+
+        if (byteLen >= 84) {
+          const dv = new DataView(buf);
+          const triCount = dv.getUint32(80, true);
+          const expected = 84 + triCount * 50;
+          if (triCount > 0 && triCount < 5000000 && (expected === byteLen || Math.abs(expected - byteLen) <= 4)) {
+            let off = 84;
+            for (let t = 0; t < triCount; t++) {
+              off += 12;
+              for (let v = 0; v < 3; v++) {
+                const x = dv.getFloat32(off, true);
+                const y = dv.getFloat32(off + 4, true);
+                const z = dv.getFloat32(off + 8, true);
+                off += 12;
+                if (x < minX) minX = x; if (x > maxX) maxX = x;
+                if (y < minY) minY = y; if (y > maxY) maxY = y;
+                if (z < minZ) minZ = z; if (z > maxZ) maxZ = z;
+                parsedVerts++;
+              }
+              off += 2;
+            }
+          }
+        }
+        if (parsedVerts === 0 && byteLen < 40 * 1024 * 1024) {
+          const txt = new TextDecoder('utf-8').decode(buf);
+          const rx = /vertex\s+([-+]?\d*\.?\d+(?:[eE][-+]?\d+)?)\s+([-+]?\d*\.?\d+(?:[eE][-+]?\d+)?)\s+([-+]?\d*\.?\d+(?:[eE][-+]?\d+)?)/g;
+          let m;
+          while ((m = rx.exec(txt)) !== null) {
+            const x = parseFloat(m[1]), y = parseFloat(m[2]), z = parseFloat(m[3]);
+            if (x < minX) minX = x; if (x > maxX) maxX = x;
+            if (y < minY) minY = y; if (y > maxY) maxY = y;
+            if (z < minZ) minZ = z; if (z > maxZ) maxZ = z;
+            parsedVerts++;
+          }
+        }
+        if (parsedVerts > 0 && Number.isFinite(maxX - minX)) {
+          const dx = Math.round((maxX - minX) * 10) / 10;
+          const dy = Math.round((maxY - minY) * 10) / 10;
+          const dz = Math.round((maxZ - minZ) * 10) / 10;
+          if (dx > 0 || dy > 0 || dz > 0) {
+            const dimStr = `${dx} × ${dy} × ${dz} mm`;
+            $('f-dimensions').value = dimStr;
+            updateEditorBedFitBadge();
+            filled.push(dimStr);
+          }
+        }
+      }
+      if (filled.length > 0) {
+        setEditorDirty(true);
+        recomputeEditorFilenames();
+        showToast(`Estratti da .stl: ${filled.join(' · ')}`, 'success');
+      }
+    } catch (err) {
+      console.warn('Auto-lettura .stl parziale:', err);
+    }
+  }
+
   async function autoExtractFromF3D(file) {
     if (!isF3DFile(file.name)) return;
     try {
@@ -8504,6 +8587,8 @@
 
       if (kind === 'attachment' && /\.3mf$/i.test(file.name)) {
         await autoExtractFrom3MF(file);
+      } else if (kind === 'attachment' && /\.stl$/i.test(file.name)) {
+        await autoExtractFromSTL(file);
       } else if (kind === 'attachment' && isF3DFile(file.name)) {
         await autoExtractFromF3D(file);
       }
@@ -9014,6 +9099,205 @@
   }
 
   // ---------- Client View, Print PDF & WhatsApp ----------
+  // ---------- DESKTOP SPLIT VIEW QUICK INSPECTOR (v5.7.0) ----------
+  function isDesktopInspectorMode() {
+    return !state.clientMode && window.innerWidth >= 1025;
+  }
+
+  function highlightInspectedCatalogItem(partId) {
+    document.querySelectorAll('#catalog-grid .part-card.is-inspected, #catalog-table-body tr.is-inspected').forEach((el) => {
+      el.classList.remove('is-inspected');
+    });
+    if (!partId) return;
+    const esc = CSS.escape(partId);
+    const card = $('catalog-grid') && $('catalog-grid').querySelector(`article.part-card[data-part-id="${esc}"]`);
+    if (card) card.classList.add('is-inspected');
+    const row = $('catalog-table-body') && $('catalog-table-body').querySelector(`tr[data-part-id="${esc}"]`);
+    if (row) row.classList.add('is-inspected');
+  }
+
+  function syncPartInspectorStockUI(part) {
+    if (!part || state.inspectedPartId !== part.id) return;
+    const curStock = part.stock !== '' && part.stock !== null && part.stock !== undefined ? Number(part.stock) : 0;
+    const valEl = $('pi-stock-val');
+    if (valEl) {
+      valEl.textContent = String(curStock);
+      valEl.classList.remove('pv-bump');
+      void valEl.offsetWidth;
+      valEl.classList.add('pv-bump');
+    }
+    const low = isPartLowStock(part);
+    const card = $('pi-stock-card');
+    if (card) card.classList.toggle('is-low', low);
+    const lbl = $('pi-stock-lbl');
+    if (lbl) lbl.textContent = low ? 'Giacenza · Sotto scorta' : 'Giacenza';
+    const loc = $('pi-stock-loc');
+    if (loc) loc.textContent = part.stockLocation ? `Pos: ${part.stockLocation}` : (part.stockMin ? `Soglia min: ${part.stockMin} pz` : 'Magazzino');
+  }
+
+  function closePartInspector() {
+    state.inspectedPartId = null;
+    const panel = $('part-inspector');
+    const shell = $('catalog-split-shell');
+    if (panel) panel.classList.add('hidden');
+    if (shell) shell.classList.remove('is-inspector-open');
+    highlightInspectedCatalogItem(null);
+  }
+
+  async function openPartInspector(partId) {
+    const part = state.parts.find((p) => p.id === partId);
+    if (!part) {
+      closePartInspector();
+      return;
+    }
+    state.inspectedPartId = part.id;
+    const panel = $('part-inspector');
+    const shell = $('catalog-split-shell');
+    if (!panel || !shell) return;
+
+    $('pi-id').textContent = part.id;
+    $('pi-rev').textContent = part.revision || 'Rev. A';
+    $('pi-name').textContent = part.name || part.id;
+    $('pi-brand-model').textContent = part.model ? `${part.brand} · ${part.model}` : (part.brand || '');
+
+    const stWrap = $('pi-status-wrap');
+    stWrap.innerHTML = '';
+    const sb = document.createElement('span');
+    sb.className = statusBadgeClass(part.status);
+    sb.textContent = displayProjectStatus(part.status);
+    stWrap.appendChild(sb);
+
+    const hasPrice = part.price !== '' && part.price !== null && part.price !== undefined && !isNaN(Number(part.price));
+    $('pi-price').textContent = hasPrice ? formatMoney(part.price) : 'Su richiesta';
+    const totCost = getPartTotalProductionCost(part);
+    if (totCost !== null && totCost > 0 && hasPrice) {
+      const diff = Number(part.price) - totCost;
+      $('pi-cost-margin').textContent = `${formatMoney(totCost)} · ${diff >= 0 ? '+' : ''}${formatMoney(diff)}`;
+    } else if (totCost !== null && totCost > 0) {
+      $('pi-cost-margin').textContent = formatMoney(totCost);
+    } else {
+      $('pi-cost-margin').textContent = '—';
+    }
+
+    syncPartInspectorStockUI(part);
+
+    const fil = part.filamentId ? findFilamentById(part.filamentId) : null;
+    const filCard = $('pi-filament-card');
+    const weighBtn = $('btn-pi-weigh-fil');
+    filCard.innerHTML = '';
+    if (fil) {
+      const spM = getFilamentSpoolMetrics(fil);
+      filCard.classList.add('is-clickable');
+      filCard.dataset.filId = fil.id;
+      const sw = document.createElement('span');
+      sw.className = 'pi-fil-swatch';
+      sw.style.backgroundColor = fil.colorHex || '#6b7280';
+      const meta = document.createElement('div');
+      meta.className = 'pi-fil-meta';
+      const top = document.createElement('div');
+      top.className = 'pi-fil-top';
+      const cd = document.createElement('strong');
+      cd.textContent = `${fil.model} ${fil.type || ''}`.trim();
+      const pct = document.createElement('span');
+      pct.className = 'pi-fil-pct' + (spM.level !== 'ok' ? ' is-' + spM.level : '');
+      pct.textContent = `${spM.remaining}g (${spM.pct}%)`;
+      top.append(cd, pct);
+      const sub = document.createElement('div');
+      sub.className = 'pi-fil-sub';
+      sub.textContent = `${fil.colorName} · ${fil.code}${fil.location ? ' · ' + fil.location : ''}`;
+      const bar = document.createElement('div');
+      bar.className = 'pi-fil-bar';
+      const fill = document.createElement('span');
+      fill.className = 'pi-fil-bar-fill' + (spM.level !== 'ok' ? ' is-' + spM.level : '');
+      fill.style.width = `${spM.pct}%`;
+      bar.appendChild(fill);
+      meta.append(top, sub, bar);
+      filCard.append(sw, meta);
+      if (weighBtn) {
+        weighBtn.dataset.filId = fil.id;
+        weighBtn.classList.remove('hidden');
+      }
+    } else {
+      filCard.classList.remove('is-clickable');
+      delete filCard.dataset.filId;
+      const emptyF = document.createElement('div');
+      emptyF.className = 'pi-fil-empty';
+      emptyF.textContent = part.filamentCode ? `Codice: ${part.filamentCode} (non collegata)` : 'Nessuna bobina collegata';
+      filCard.appendChild(emptyF);
+      if (weighBtn) weighBtn.classList.add('hidden');
+    }
+
+    const prn = part.printerId ? findPrinterById(part.printerId) : null;
+    const prnSec = $('pi-printer-section');
+    if (prn) {
+      prnSec.classList.remove('hidden');
+      $('pi-printer-name').textContent = `${prn.name} · ${formatPrinterBed(prn, true)}`;
+      const dims = parseDimensionsString(part.dimensions);
+      renderBedFitBadge($('pi-bed-fit'), dims, prn.id);
+    } else {
+      prnSec.classList.add('hidden');
+    }
+
+    $('pi-spec-mat').textContent = getPartMaterial(part) || '—';
+    $('pi-spec-time').textContent = part.printTime || (part.printTimeMinutes ? formatPrintTime(part.printTimeMinutes) : '—');
+    const hasW = part.weight !== '' && part.weight !== null && part.weight !== undefined;
+    $('pi-spec-weight').textContent = hasW ? `${part.weight} g` : '—';
+    $('pi-spec-dims').textContent = part.dimensions || '—';
+
+    const ref3D = getFirst3DFileRef(part);
+    $('btn-pi-3d').classList.toggle('hidden', !ref3D);
+    $('btn-pi-3d-overlay').classList.toggle('hidden', !ref3D);
+
+    panel.classList.remove('hidden');
+    shell.classList.add('is-inspector-open');
+    highlightInspectedCatalogItem(part.id);
+
+    const imgEl = $('pi-photo');
+    const emptyEl = $('pi-photo-empty');
+    const thumbsEl = $('pi-thumbs');
+    thumbsEl.innerHTML = '';
+    thumbsEl.classList.add('hidden');
+    const photos = Array.isArray(part.photos) ? part.photos : [];
+    const cover = getCoverPhotoRef(part);
+
+    if (cover) {
+      imgEl.classList.add('hidden');
+      emptyEl.classList.remove('hidden');
+      const url = await getPhotoUrl(cover.id);
+      if (state.inspectedPartId !== part.id) return;
+      if (url) {
+        imgEl.src = url;
+        imgEl.classList.remove('hidden');
+        emptyEl.classList.add('hidden');
+      }
+      if (photos.length > 1) {
+        thumbsEl.classList.remove('hidden');
+        for (const ph of photos.slice(0, 5)) {
+          const tb = document.createElement('button');
+          tb.type = 'button';
+          tb.className = 'pi-thumb-btn' + (ph.id === cover.id ? ' active' : '');
+          const tim = document.createElement('img');
+          tim.alt = '';
+          tb.appendChild(tim);
+          thumbsEl.appendChild(tb);
+          getPhotoUrl(ph.id).then((u) => {
+            if (!u || state.inspectedPartId !== part.id) return;
+            tim.src = u;
+            tb.addEventListener('click', () => {
+              imgEl.src = u;
+              thumbsEl.querySelectorAll('.pi-thumb-btn').forEach((b) => b.classList.remove('active'));
+              tb.classList.add('active');
+            });
+          });
+        }
+      }
+    } else {
+      imgEl.src = '';
+      imgEl.classList.add('hidden');
+      emptyEl.classList.remove('hidden');
+    }
+  }
+
   async function openPartSummaryModal(partId) {
     const part = state.parts.find((p) => p.id === partId);
     if (!part) return;
@@ -9878,7 +10162,7 @@
       };
       const manifest = {
         app: 'PartVault',
-        version: '5.6.0',
+        version: '5.7.0',
         format: 'zip-v1',
         exportedAt: new Date().toISOString(),
         studioPrefs,
@@ -10339,7 +10623,7 @@
     $('lock-cancel-btn').addEventListener('click', hideLockScreen);
     $('btn-lock-now').addEventListener('click', () => showLockScreen('startup'));
 
-    // Desktop Topbar Utility Popover Menu (v5.6.0)
+    // Desktop Topbar Utility Popover Menu (v5.7.0)
     const utilBtn = $('btn-desktop-util-menu');
     const utilPop = $('desktop-util-popover');
     if (utilBtn && utilPop) {
@@ -10371,7 +10655,7 @@
     $('btn-exit-showroom').addEventListener('click', () => showLockScreen('exit-client'));
 
     $('btn-theme-toggle').addEventListener('click', async () => {
-      state.settings.theme = state.settings.theme === 'light' ? 'dark' : 'light';
+      state.settings.theme = resolveEffectiveDarkTheme() ? 'light' : 'dark';
       await saveSettings();
       if (state.activeView === 'settings') $('s-theme').value = state.settings.theme;
     });
@@ -10574,10 +10858,67 @@
       if (!item) return;
       const pid = item.dataset.partId;
       if (state.clientMode) openClientModal(pid);
+      else if (isDesktopInspectorMode()) openPartInspector(pid);
       else openPartSummaryModal(pid);
     };
     $('catalog-grid').addEventListener('click', handleCatalogClick);
     $('catalog-table-body').addEventListener('click', handleCatalogClick);
+
+    const handleCatalogDblClick = (e) => {
+      if (state.clientMode || e.target.closest('[data-action]')) return;
+      const item = e.target.closest('[data-part-id]');
+      if (item && item.dataset.partId) openEditor(item.dataset.partId);
+    };
+    $('catalog-grid').addEventListener('dblclick', handleCatalogDblClick);
+    $('catalog-table-body').addEventListener('dblclick', handleCatalogDblClick);
+
+    // Split View Inspector Event Bindings (v5.7.0)
+    if ($('btn-pi-close')) $('btn-pi-close').addEventListener('click', closePartInspector);
+    if ($('pi-id')) {
+      $('pi-id').addEventListener('click', async () => {
+        if (!state.inspectedPartId) return;
+        try {
+          await navigator.clipboard.writeText(state.inspectedPartId);
+          showToast(`Codice ${state.inspectedPartId} copiato!`, 'success');
+        } catch { /* ignore */ }
+      });
+    }
+    if ($('pi-photo')) {
+      $('pi-photo').addEventListener('click', () => {
+        const src = $('pi-photo').getAttribute('src');
+        if (src) openLightbox(src, false);
+      });
+    }
+    if ($('btn-pi-stock-dec')) $('btn-pi-stock-dec').addEventListener('click', () => { if (state.inspectedPartId) adjustPartStock(state.inspectedPartId, -1); });
+    if ($('btn-pi-stock-inc')) $('btn-pi-stock-inc').addEventListener('click', () => { if (state.inspectedPartId) adjustPartStock(state.inspectedPartId, 1); });
+    const triggerPi3D = async () => {
+      const p = state.parts.find((x) => x.id === state.inspectedPartId);
+      const ref3D = p ? getFirst3DFileRef(p) : null;
+      if (ref3D) await open3DViewerForFileId(ref3D.id, ref3D.name, p.id);
+    };
+    if ($('btn-pi-3d')) $('btn-pi-3d').addEventListener('click', triggerPi3D);
+    if ($('btn-pi-3d-overlay')) $('btn-pi-3d-overlay').addEventListener('click', triggerPi3D);
+    if ($('btn-pi-queue')) $('btn-pi-queue').addEventListener('click', () => { if (state.inspectedPartId) openQueueModal(null, state.inspectedPartId); });
+    if ($('btn-pi-edit')) $('btn-pi-edit').addEventListener('click', () => { if (state.inspectedPartId) openEditor(state.inspectedPartId); });
+    if ($('btn-pi-client')) $('btn-pi-client').addEventListener('click', () => { if (state.inspectedPartId) openClientModal(state.inspectedPartId); });
+    if ($('btn-pi-qr')) $('btn-pi-qr').addEventListener('click', () => {
+      const p = state.parts.find((x) => x.id === state.inspectedPartId);
+      if (p) printWarehouseQrLabels([p]);
+    });
+    if ($('btn-pi-dup')) $('btn-pi-dup').addEventListener('click', () => { if (state.inspectedPartId) openEditor(null, state.inspectedPartId); });
+    if ($('pi-filament-card')) {
+      $('pi-filament-card').addEventListener('click', () => {
+        const fid = $('pi-filament-card').dataset.filId;
+        if (fid) openFilamentModal(fid, false);
+      });
+    }
+    if ($('btn-pi-weigh-fil')) {
+      $('btn-pi-weigh-fil').addEventListener('click', (e) => {
+        e.stopPropagation();
+        const fid = $('btn-pi-weigh-fil').dataset.filId;
+        if (fid) openWeighSpoolModal({ mode: 'direct', filId: fid });
+      });
+    }
 
     // Floating Multi-Select Dock (Quote Builder + Batch QR Labels)
     $('btn-open-quote-builder').addEventListener('click', openQuoteBuilderModal);
@@ -11379,6 +11720,71 @@
       }
     });
 
+    // Global Window 3D Drag-and-Drop (.3mf / .stl / .gcode) — v5.7.0
+    const g3dOverlay = $('global-3d-drop-overlay');
+    if (g3dOverlay) {
+      let winDragDepth = 0;
+      const canAcceptGlobal3dDrop = (e) => {
+        if (!e.dataTransfer || !Array.from(e.dataTransfer.types || []).includes('Files')) return false;
+        if (!$('lock-screen').classList.contains('hidden')) return false;
+        if (!$('editor-modal').classList.contains('hidden')) return false;
+        return true;
+      };
+      const setZoneHover = (targetEl) => {
+        g3dOverlay.querySelectorAll('.g3d-zone').forEach((z) => z.classList.remove('is-hover'));
+        const z = targetEl && targetEl.closest ? targetEl.closest('.g3d-zone') : null;
+        if (z) z.classList.add('is-hover');
+      };
+      const hideG3dOverlay = () => {
+        winDragDepth = 0;
+        g3dOverlay.classList.add('hidden');
+        g3dOverlay.querySelectorAll('.g3d-zone').forEach((z) => z.classList.remove('is-hover'));
+      };
+
+      window.addEventListener('dragenter', (e) => {
+        if (!canAcceptGlobal3dDrop(e)) return;
+        e.preventDefault();
+        winDragDepth++;
+        g3dOverlay.classList.remove('hidden');
+        setZoneHover(e.target);
+      });
+      window.addEventListener('dragover', (e) => {
+        if (!canAcceptGlobal3dDrop(e)) return;
+        e.preventDefault();
+        try { e.dataTransfer.dropEffect = 'copy'; } catch { /* ignore */ }
+        setZoneHover(e.target);
+      });
+      window.addEventListener('dragleave', (e) => {
+        if (winDragDepth <= 0) return;
+        winDragDepth = Math.max(0, winDragDepth - 1);
+        if (winDragDepth === 0 || (e.clientX === 0 && e.clientY === 0)) {
+          hideG3dOverlay();
+        }
+      });
+      window.addEventListener('drop', async (e) => {
+        if (g3dOverlay.classList.contains('hidden')) return;
+        e.preventDefault();
+        const zone = e.target && e.target.closest ? e.target.closest('.g3d-zone') : null;
+        const dropMode = zone ? zone.dataset.dropMode : (state.clientMode ? 'viewer' : 'new-part');
+        hideG3dOverlay();
+
+        const dropped = Array.from((e.dataTransfer && e.dataTransfer.files) || []);
+        if (dropped.length === 0) return;
+        const files3d = dropped.filter((f) => /\.(3mf|stl|gcode)$/i.test(f.name || ''));
+        if (files3d.length === 0) {
+          showToast('Trascina un file .3mf, .stl o .gcode per creare un ricambio o aprire il Viewer 3D.', 'info');
+          return;
+        }
+        if (dropMode === 'viewer' || state.clientMode) {
+          await open3DViewerForBlob(files3d[0], files3d[0].name, null);
+        } else {
+          await openEditor(null);
+          switchMediaDockTab('attachment');
+          await addGenericFilesToEditor('attachment', files3d);
+        }
+      });
+    }
+
     window.addEventListener('paste', (e) => {
       if ($('editor-modal').classList.contains('hidden')) return;
       if (!e.clipboardData || !e.clipboardData.items) return;
@@ -11430,7 +11836,7 @@
 
     $('btn-copy-apps-script').addEventListener('click', async () => {
       await navigator.clipboard.writeText(DriveSync.APPS_SCRIPT_TEMPLATE);
-      showToast('Script v5.6.0 copiato! Incollalo su script.google.com.', 'success');
+      showToast('Script v5.7.0 copiato! Incollalo su script.google.com.', 'success');
     });
 
     const onAutoSyncSettingChange = async () => {
@@ -11647,8 +12053,8 @@
                 if (stEl) stEl.textContent = `✓ Modalità Team attiva via Apps Script Bridge (chiave protetta lato server) · Modello: ${model}.`;
                 showToast('Gemini Vision Team attivo sul Bridge Apps Script per tutti i dispositivi!', 'success');
               } else {
-                if (stEl) stEl.textContent = 'Bridge connesso, ma GEMINI_API_KEY non è ancora impostata nello script Apps Script (aggiorna lo script v5.6.0).';
-                showToast('Incolla GEMINI_API_KEY nello script Apps Script Bridge (v5.6.0) e pubblica una nuova versione.', 'info');
+                if (stEl) stEl.textContent = 'Bridge connesso, ma GEMINI_API_KEY non è ancora impostata nello script Apps Script (aggiorna lo script v5.7.0).';
+                showToast('Incolla GEMINI_API_KEY nello script Apps Script Bridge (v5.7.0) e pubblica una nuova versione.', 'info');
               }
             } catch (err) {
               showToast('Errore test Bridge Team: ' + (err && err.message ? err.message : String(err)), 'error');
@@ -11880,6 +12286,7 @@
         else if (!$('part-summary-modal').classList.contains('hidden')) closeModal('part-summary-modal');
         else if (!$('client-modal').classList.contains('hidden')) closeModal('client-modal');
         else if (editorOpen) requestCloseEditor();
+        else if (state.inspectedPartId) closePartInspector();
         else if (document.activeElement === $('search-input')) {
           if (state.search.trim()) {
             state.search = '';
@@ -11947,6 +12354,7 @@
     window.addEventListener('resize', debounce(() => {
       syncSlidingTabInk($('main-nav-tabs'), '.nav-item.active');
       if (state.activeView === 'settings') syncSlidingTabInk($('settings-tabs'), '.settings-tab-btn.active');
+      if (state.inspectedPartId && !isDesktopInspectorMode()) closePartInspector();
     }, 100), { passive: true });
     if ('launchQueue' in window && window.launchQueue && typeof window.launchQueue.setConsumer === 'function') {
       window.launchQueue.setConsumer(async (launchParams) => {
