@@ -1713,7 +1713,7 @@
       $('view-' + v).classList.toggle('hidden', v !== viewName);
     });
 
-    const labels = { catalog: 'Progetti', queue: 'Ordini & Stampa', filaments: 'Libreria Filamenti', assets: 'Archivio Media', settings: 'Impostazioni' };
+    const labels = { catalog: 'Ricambi', queue: 'Ordini & Stampa', filaments: 'Libreria Filamenti', assets: 'Archivio Media', settings: 'Impostazioni' };
     $('topbar-view-label').textContent = labels[viewName] || 'Studio';
 
     updateSearchPlaceholder();
@@ -2153,7 +2153,7 @@
     $('theme-toggle-label').textContent = isDark ? 'Chiaro' : 'Scuro';
 
     const metaTheme = document.querySelector('meta[name="theme-color"]');
-    if (metaTheme) metaTheme.setAttribute('content', isDark ? '#15191E' : '#E4E7EA');
+    if (metaTheme) metaTheme.setAttribute('content', isDark ? '#0C0F14' : '#F4F6F9');
 
     const isCompact = state.settings.density === 'compact';
     document.body.classList.toggle('density-compact', isCompact);
@@ -9876,7 +9876,7 @@
       };
       const manifest = {
         app: 'PartVault',
-        version: '5.5.0',
+        version: '6.0.0',
         format: 'zip-v1',
         exportedAt: new Date().toISOString(),
         studioPrefs,
@@ -10115,7 +10115,7 @@
     const actions = [];
     if (!state.clientMode) {
       actions.push(
-        { id: 'act-new-part', group: 'Azioni Rapide', title: 'Nuovo Articolo', sub: 'Crea una nuova scheda in Progetti', badge: 'N', run: () => openEditor(null) },
+        { id: 'act-new-part', group: 'Azioni Rapide', title: 'Nuovo Ricambio', sub: 'Crea un nuovo ricambio in magazzino', badge: 'N', run: () => openEditor(null) },
         { id: 'act-new-job', group: 'Azioni Rapide', title: 'Nuovo Ordine in Coda di Stampa', sub: 'Pianifica un pezzo da stampare per un cliente', badge: 'Coda', run: () => openQueueModal(null, null) },
         { id: 'act-smart-spool', group: 'Azioni Rapide', title: 'Riconosci Bobina (Smart Scan)', sub: 'Identifica o registra bobine da Barcode, QR, Colore CIEDE2000 e NFC', badge: 'SMART', run: () => { if (window.PVSpoolRecognizer) window.PVSpoolRecognizer.open({ tab: 'local' }); } },
         { id: 'act-new-fil', group: 'Azioni Rapide', title: 'Nuovo Filamento in Libreria', sub: 'Registra una bobina con codice Modello-Tipo-Colore', badge: 'Bobina', run: () => openFilamentModal(null, false) },
@@ -10127,7 +10127,7 @@
           { id: 'act-sidepanel', group: 'Azioni Rapide', title: 'Apri Pannello Laterale Chrome', sub: 'Versione compatta accanto a WhatsApp Web, Gmail o Amazon (Alt+Shift+P)', badge: 'Panel', run: openChromeSidePanel }
         ] : []),
         { id: 'act-client-mode', group: 'Azioni Rapide', title: 'Attiva Vista Cliente', sub: 'Oscura costi interni, tempi e note riservate', badge: 'Showroom', run: () => { setClientMode(true); showToast('Vista Cliente attiva.', 'info'); } },
-        { id: 'act-nav-cat', group: 'Navigazione', title: 'Vai a Progetti', sub: 'Vista principale articoli', badge: 'Alt+1', run: () => switchView('catalog') },
+        { id: 'act-nav-cat', group: 'Navigazione', title: 'Vai a Ricambi', sub: 'Vista principale ricambi', badge: 'Alt+1', run: () => switchView('catalog') },
         { id: 'act-nav-queue', group: 'Navigazione', title: 'Vai a Ordini & Stampa', sub: 'Registro ordini e coda di stampa', badge: 'Alt+2', run: () => switchView('queue') },
         { id: 'act-nav-fil', group: 'Navigazione', title: 'Vai a Libreria Filamenti', sub: 'Bobine, residui in grammi e link acquisto', badge: 'Alt+3', run: () => switchView('filaments') },
         { id: 'act-nav-assets', group: 'Navigazione', title: 'Vai a Archivio Media', sub: 'Bundle unificati e tabella DB completa', badge: 'Alt+4', run: () => switchView('assets') },
@@ -11403,7 +11403,7 @@
 
     $('btn-copy-apps-script').addEventListener('click', async () => {
       await navigator.clipboard.writeText(DriveSync.APPS_SCRIPT_TEMPLATE);
-      showToast('Script v5.5.0 copiato! Incollalo su script.google.com.', 'success');
+      showToast('Script v6.0.0 copiato! Incollalo su script.google.com.', 'success');
     });
 
     const onAutoSyncSettingChange = async () => {

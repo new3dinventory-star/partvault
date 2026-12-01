@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <title>PartVault Studio v5.5.0</title>
+  <title>PartVault Studio v6.0.0 — Officina 3D</title>
   <meta name="theme-color" content="#15191E">
   <meta name="description" content="PartVault Studio: catalogo ricambi, bobine e coda di stampa dell'officina 3D, sincronizzati con Google Drive.">
   <link rel="manifest" href="manifest.webmanifest">
@@ -20,6 +20,7 @@
   <link rel="stylesheet" href="color_matcher.css">
   <link rel="stylesheet" href="spool_recognizer.css">
   <link rel="stylesheet" href="client_card_share.css">
+  <link rel="stylesheet" href="atelier_v6.css">
 </head>
 <body>
 
@@ -51,7 +52,7 @@
         <div class="sidebar-brand-text" style="min-width:0; flex:1;">
           <div class="brand-name" id="brand-name-display">PartVault Studio</div>
           <div class="brand-meta">
-            <span class="ver-pill">v5.5.0</span>
+            <span class="ver-pill">v6.0.0</span>
             <span id="sidebar-operator-label" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">Operatore</span>
           </div>
         </div>
@@ -179,16 +180,17 @@
 
         <div class="search-wrap">
           <svg class="ico search-ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
-          <input type="search" id="search-input" enterkeyhint="search" placeholder="Cerca per codice, denominazione, marca, modello, materiale, ubicazione o QR...">
+          <input type="search" id="search-input" enterkeyhint="search" placeholder="Cerca ricambi, codici, marca, modello, posizione o QR…">
           <button type="button" id="btn-search-clear" class="search-clear-btn hidden" title="Pulisci ricerca (Esc)" aria-label="Pulisci ricerca">×</button>
           <button type="button" id="btn-open-cmd-palette" class="search-kbd-btn" title="Apri Command Palette rapida (Ctrl+K)">Ctrl+K</button>
         </div>
 
         <div class="command-bar-right">
+          <button type="button" id="btn-desktop-scan-hub" class="btn btn-xs pv-desktop-scan-btn staff-only" title="Apri Hub Scansione (QR, Bobina AI Vision, Color Matcher)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/><line x1="7" y1="12" x2="17" y2="12"/></svg><span>Scansiona</span></button>
           <button type="button" id="btn-reset-filters" class="btn btn-xs btn-ghost hidden">Azzera filtri</button>
           <button type="button" id="btn-density-toggle" class="btn btn-xs" title="Alterna densità Comoda / Compatta">Compatta</button>
           <button type="button" id="btn-open-shortcuts" class="btn btn-xs staff-only" title="Scorciatoie da tastiera (?)">?</button>
-          <span class="operator-chip staff-only" id="topbar-view-label">Progetti</span>
+          <span class="operator-chip staff-only" id="topbar-view-label">Ricambi</span>
         </div>
       </header>
 
@@ -804,7 +806,7 @@
 
             <div id="sync-panel-bridge">
               <div class="info-banner success">
-                <strong>Zero Google Cloud Console e Zero Drive Desktop:</strong> 1) Clicca <em>Copia Script v5.5.0 (.gs)</em> &rarr; 2) Incollalo su <strong>script.google.com</strong> (imposta <code>SECRET_KEY</code>) &rarr; 3) <em>Deployment &rarr; App Web</em> &rarr; 4) Incolla URL e chiave qui sotto.
+                <strong>Zero Google Cloud Console e Zero Drive Desktop:</strong> 1) Clicca <em>Copia Script v6.0.0 (.gs)</em> &rarr; 2) Incollalo su <strong>script.google.com</strong> (imposta <code>SECRET_KEY</code>) &rarr; 3) <em>Deployment &rarr; App Web</em> &rarr; 4) Incolla URL e chiave qui sotto.
               </div>
               <div class="form-grid">
                 <div class="form-group">
@@ -817,7 +819,7 @@
                 </div>
               </div>
               <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:11px;">
-                <button type="button" id="btn-copy-apps-script" class="btn btn-sm">Copia Script v5.5.0 (.gs)</button>
+                <button type="button" id="btn-copy-apps-script" class="btn btn-sm">Copia Script v6.0.0 (.gs)</button>
                 <button type="button" id="btn-save-sync-config" class="btn btn-sm">Salva Configurazione</button>
                 <button type="button" id="btn-test-bridge" class="btn btn-sm">Testa Connessione</button>
                 <button type="button" id="btn-run-bridge-sync" class="btn btn-sm btn-primary">Sincronizza Ora</button>
@@ -881,7 +883,7 @@
             <div class="team-setup-box" style="margin-top:0; border-top:none; padding-top:0;">
               <div class="team-subcard">
                 <div class="team-subcard-title">Distribuisci al Team (Zero-Setup)</div>
-                <p>Genera un <strong>Codice Invito</strong> da inviare su WhatsApp/Email oppure esporta <code>team_config.js</code> da inserire nella cartella dell'estensione.</p>
+                <p>Genera un <strong>Codice Invito</strong> da inviare su WhatsApp/Email per collegare istantaneamente qualsiasi smartphone, tablet o PC del team.</p>
                 <div style="display:flex; gap:7px; flex-wrap:wrap;">
                   <button type="button" id="btn-copy-invite" class="btn btn-xs btn-primary">Copia Codice Invito Team</button>
                   <button type="button" id="btn-export-team-config" class="btn btn-xs">Esporta team_config.js</button>
@@ -889,7 +891,7 @@
               </div>
               <div class="team-subcard">
                 <div class="team-subcard-title">Hai ricevuto un Codice Invito Team?</div>
-                <p>Incolla il codice <code>PVTEAM-1-...</code> qui sotto per collegare e sincronizzare questo PC in 1 secondo.</p>
+                <p>Incolla il codice <code>PVTEAM-1-...</code> qui sotto per collegare e sincronizzare questo dispositivo in 1 secondo.</p>
                 <div class="input-row">
                   <input id="s-invite-code-input" class="form-control" type="text" placeholder="PVTEAM-1-...">
                   <button type="button" id="btn-apply-invite" class="btn btn-xs btn-primary">Applica &amp; Sync</button>
@@ -984,7 +986,7 @@
                 </select>
               </div>
               <div class="form-group full" style="margin-top:8px; padding-top:12px; border-top:1px solid var(--border);">
-                <label for="s-gemini-api-key">Gemini Vision AI — Team Bridge o Chiave Locale <span class="opt">(con Bridge Apps Script v5.5.0 è automatico per tutto il team)</span></label>
+                <label for="s-gemini-api-key">Gemini Vision AI — Team Bridge o Chiave Locale <span class="opt">(con Bridge Apps Script v6.0.0 è automatico per tutto il team)</span></label>
                 <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
                   <input id="s-gemini-api-key" class="form-control" type="password" autocomplete="off" placeholder="Lascia vuoto se usi GEMINI_API_KEY nel Bridge Team, oppure inserisci chiave locale AIzaSy..." style="flex:1 1 260px;">
                   <select id="s-gemini-model" class="form-control" style="flex:0 1 230px;" aria-label="Modello Gemini Vision">
@@ -994,7 +996,7 @@
                   </select>
                   <button type="button" id="btn-test-gemini" class="btn btn-sm btn-copper">Testa / Verifica</button>
                 </div>
-                <small class="form-hint" id="s-gemini-status"><strong>Consigliato per tutto il Team:</strong> incolla la chiave gratuita una sola volta in <code>GEMINI_API_KEY</code> dentro il tuo <strong>Apps Script Bridge</strong> (Cloud Drive → Copia Script v5.5.0) e aggiorna il deployment: tutti i colleghi (PC e PWA) useranno AI Vision automaticamente senza inserire chiavi né esporle su GitHub.</small>
+                <small class="form-hint" id="s-gemini-status"><strong>Consigliato per tutto il Team:</strong> incolla la chiave gratuita una sola volta in <code>GEMINI_API_KEY</code> dentro il tuo <strong>Apps Script Bridge</strong> (Cloud Drive → Copia Script v6.0.0) e aggiorna il deployment: tutti i colleghi (PC e PWA) useranno AI Vision automaticamente senza inserire chiavi né esporle su GitHub.</small>
               </div>
             </div>
             <div style="margin-top:12px;">
@@ -1772,7 +1774,7 @@
     </div>
   </div>
 
-  <!-- Part Summary Modal (Scheda Riassuntiva Catalogo v5.5.0) -->
+  <!-- Part Summary Modal (Scheda Riassuntiva Catalogo v6.0.0) -->
   <div id="part-summary-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Scheda Riassuntiva Articolo">
     <div class="modal psm-modal">
       <div class="modal-header">
