@@ -1,4 +1,4 @@
-// PartVault Studio v6.0.0 — Shell App Nativa 10/10 (PWA)
+// PartVault Studio v6.1.0 — Shell App Nativa 10/10 (PWA)
 // Non modifica app.js: mantiene 100% compatibilità con l'estensione Chrome.
 // Novità v4.3.7-app:
 //  - Condivisione nativa Foto + Scheda su WhatsApp (navigator.share con File)
@@ -293,7 +293,7 @@
     const hadController = !!navigator.serviceWorker.controller;
     navigator.serviceWorker.addEventListener('controllerchange', () => {
       if (!hadController) return;
-      if (swReloading || (performance.now() < 8000 && !hasWorkInProgress())) {
+      if (swReloading || !hasWorkInProgress()) {
         swReloading = true;
         location.reload();
         return;
@@ -1030,6 +1030,22 @@
     $('pv-act-exit').addEventListener('click', () => { const b = $('btn-exit-showroom'); if (b) b.click(); });
     $('pv-act-more').addEventListener('click', openMenu);
     if ($('btn-desktop-scan-hub')) $('btn-desktop-scan-hub').addEventListener('click', () => { buzz(8); openScanner(); });
+    if ($('btn-force-pwa-refresh')) {
+      $('btn-force-pwa-refresh').addEventListener('click', async () => {
+        toast('Aggiornamento interfaccia in corso…', 'info');
+        try {
+          if ('caches' in window) {
+            const keys = await caches.keys();
+            await Promise.all(keys.filter((k) => k.startsWith('pv-studio-')).map((k) => caches.delete(k)));
+          }
+          if ('serviceWorker' in navigator) {
+            const regs = await navigator.serviceWorker.getRegistrations();
+            await Promise.all(regs.map((r) => r.unregister()));
+          }
+        } catch { /* ignore */ }
+        location.reload();
+      });
+    }
     fab.addEventListener('click', () => { buzz(10); const b = fabTarget && $(fabTarget); if (b) b.click(); });
     back.addEventListener('click', (e) => { if (e.target === back) closeMenu(); });
     back.querySelectorAll('[data-pv]').forEach((item) => item.addEventListener('click', () => {

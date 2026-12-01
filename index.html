@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <title>PartVault Studio v6.0.0 — Officina 3D</title>
+  <title>PartVault Studio v6.1.0 — Officina 3D</title>
   <meta name="theme-color" content="#15191E">
   <meta name="description" content="PartVault Studio: catalogo ricambi, bobine e coda di stampa dell'officina 3D, sincronizzati con Google Drive.">
   <link rel="manifest" href="manifest.webmanifest">
@@ -15,12 +15,12 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="PartVault">
   <meta name="format-detection" content="telephone=no">
-  <link rel="stylesheet" href="styles.css">
-  <link rel="stylesheet" href="pwa.css">
-  <link rel="stylesheet" href="color_matcher.css">
-  <link rel="stylesheet" href="spool_recognizer.css">
-  <link rel="stylesheet" href="client_card_share.css">
-  <link rel="stylesheet" href="atelier_v6.css">
+  <link rel="stylesheet" href="styles.css?v=6.1.0">
+  <link rel="stylesheet" href="pwa.css?v=6.1.0">
+  <link rel="stylesheet" href="color_matcher.css?v=6.1.0">
+  <link rel="stylesheet" href="spool_recognizer.css?v=6.1.0">
+  <link rel="stylesheet" href="client_card_share.css?v=6.1.0">
+  <link rel="stylesheet" href="atelier_v6.css?v=6.1.0">
 </head>
 <body>
 
@@ -52,7 +52,7 @@
         <div class="sidebar-brand-text" style="min-width:0; flex:1;">
           <div class="brand-name" id="brand-name-display">PartVault Studio</div>
           <div class="brand-meta">
-            <span class="ver-pill">v6.0.0</span>
+            <span class="ver-pill">v6.1.0</span>
             <span id="sidebar-operator-label" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">Operatore</span>
           </div>
         </div>
@@ -806,7 +806,7 @@
 
             <div id="sync-panel-bridge">
               <div class="info-banner success">
-                <strong>Zero Google Cloud Console e Zero Drive Desktop:</strong> 1) Clicca <em>Copia Script v6.0.0 (.gs)</em> &rarr; 2) Incollalo su <strong>script.google.com</strong> (imposta <code>SECRET_KEY</code>) &rarr; 3) <em>Deployment &rarr; App Web</em> &rarr; 4) Incolla URL e chiave qui sotto.
+                <strong>Zero Google Cloud Console e Zero Drive Desktop:</strong> 1) Clicca <em>Copia Script v6.1.0 (.gs)</em> &rarr; 2) Incollalo su <strong>script.google.com</strong> (imposta <code>SECRET_KEY</code>) &rarr; 3) <em>Deployment &rarr; App Web</em> &rarr; 4) Incolla URL e chiave qui sotto.
               </div>
               <div class="form-grid">
                 <div class="form-group">
@@ -819,7 +819,7 @@
                 </div>
               </div>
               <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:11px;">
-                <button type="button" id="btn-copy-apps-script" class="btn btn-sm">Copia Script v6.0.0 (.gs)</button>
+                <button type="button" id="btn-copy-apps-script" class="btn btn-sm">Copia Script v6.1.0 (.gs)</button>
                 <button type="button" id="btn-save-sync-config" class="btn btn-sm">Salva Configurazione</button>
                 <button type="button" id="btn-test-bridge" class="btn btn-sm">Testa Connessione</button>
                 <button type="button" id="btn-run-bridge-sync" class="btn btn-sm btn-primary">Sincronizza Ora</button>
@@ -986,7 +986,7 @@
                 </select>
               </div>
               <div class="form-group full" style="margin-top:8px; padding-top:12px; border-top:1px solid var(--border);">
-                <label for="s-gemini-api-key">Gemini Vision AI — Team Bridge o Chiave Locale <span class="opt">(con Bridge Apps Script v6.0.0 è automatico per tutto il team)</span></label>
+                <label for="s-gemini-api-key">Gemini Vision AI — Team Bridge o Chiave Locale <span class="opt">(con Bridge Apps Script v6.1.0 è automatico per tutto il team)</span></label>
                 <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
                   <input id="s-gemini-api-key" class="form-control" type="password" autocomplete="off" placeholder="Lascia vuoto se usi GEMINI_API_KEY nel Bridge Team, oppure inserisci chiave locale AIzaSy..." style="flex:1 1 260px;">
                   <select id="s-gemini-model" class="form-control" style="flex:0 1 230px;" aria-label="Modello Gemini Vision">
@@ -996,7 +996,7 @@
                   </select>
                   <button type="button" id="btn-test-gemini" class="btn btn-sm btn-copper">Testa / Verifica</button>
                 </div>
-                <small class="form-hint" id="s-gemini-status"><strong>Consigliato per tutto il Team:</strong> incolla la chiave gratuita una sola volta in <code>GEMINI_API_KEY</code> dentro il tuo <strong>Apps Script Bridge</strong> (Cloud Drive → Copia Script v6.0.0) e aggiorna il deployment: tutti i colleghi (PC e PWA) useranno AI Vision automaticamente senza inserire chiavi né esporle su GitHub.</small>
+                <small class="form-hint" id="s-gemini-status"><strong>Consigliato per tutto il Team:</strong> incolla la chiave gratuita una sola volta in <code>GEMINI_API_KEY</code> dentro il tuo <strong>Apps Script Bridge</strong> (Cloud Drive → Copia Script v6.1.0) e aggiorna il deployment: tutti i colleghi (PC e PWA) useranno AI Vision automaticamente senza inserire chiavi né esporle su GitHub.</small>
               </div>
             </div>
             <div style="margin-top:12px;">
@@ -1038,6 +1038,7 @@
             </div>
             <hr style="border:none; border-top:1px solid var(--border); margin:14px 0;">
             <div style="display:flex; gap:7px; flex-wrap:wrap;">
+              <button type="button" id="btn-force-pwa-refresh" class="btn btn-sm" title="Scarica subito l'ultima versione dell'interfaccia senza perdere i tuoi dati">Aggiorna Interfaccia (Cache)</button>
               <button type="button" id="btn-export-json" class="btn btn-sm">Esporta Backup (.zip)</button>
               <button type="button" id="btn-import-merge" class="btn btn-sm">Importa e Unisci</button>
               <button type="button" id="btn-import-replace" class="btn btn-sm btn-danger">Sostituisci Tutto</button>
@@ -1774,7 +1775,7 @@
     </div>
   </div>
 
-  <!-- Part Summary Modal (Scheda Riassuntiva Catalogo v6.0.0) -->
+  <!-- Part Summary Modal (Scheda Riassuntiva Catalogo v6.1.0) -->
   <div id="part-summary-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Scheda Riassuntiva Articolo">
     <div class="modal psm-modal">
       <div class="modal-header">
@@ -2532,21 +2533,21 @@
   <div id="toast-container" class="toast-container"></div>
 
   <!-- External MV3 Scripts -->
-  <script src="platform.js"></script>
-  <script src="db.js"></script>
-  <script src="combobox.js"></script>
-  <script src="parser3mf.js"></script>
-  <script src="viewer3d.js"></script>
-  <script src="qrcode.js"></script>
-  <script src="drive_sync.js"></script>
-  <script src="sheets_sync.js"></script>
-  <script src="spoolmandb.js"></script>
-  <script src="team_config.js"></script>
-  <script src="app.js"></script>
-  <script src="qr_decoder.js"></script>
-  <script src="color_matcher.js"></script>
-  <script src="spool_recognizer.js"></script>
-  <script src="client_card_share.js"></script>
-  <script src="pwa.js"></script>
+  <script src="platform.js?v=6.1.0"></script>
+  <script src="db.js?v=6.1.0"></script>
+  <script src="combobox.js?v=6.1.0"></script>
+  <script src="parser3mf.js?v=6.1.0"></script>
+  <script src="viewer3d.js?v=6.1.0"></script>
+  <script src="qrcode.js?v=6.1.0"></script>
+  <script src="drive_sync.js?v=6.1.0"></script>
+  <script src="sheets_sync.js?v=6.1.0"></script>
+  <script src="spoolmandb.js?v=6.1.0"></script>
+  <script src="team_config.js?v=6.1.0"></script>
+  <script src="app.js?v=6.1.0"></script>
+  <script src="qr_decoder.js?v=6.1.0"></script>
+  <script src="color_matcher.js?v=6.1.0"></script>
+  <script src="spool_recognizer.js?v=6.1.0"></script>
+  <script src="client_card_share.js?v=6.1.0"></script>
+  <script src="pwa.js?v=6.1.0"></script>
 </body>
 </html>

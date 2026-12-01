@@ -1,12 +1,9 @@
-# PartVault Studio v6.0.0 — Precision Atelier (Standalone PWA)
+# PartVault Studio v6.1.0 — Studio Industrial (Standalone PWA)
 
-Web App progressiva autonoma per la gestione dell'officina di stampa 3D su **smartphone, tablet e PC** (installabile come app nativa senza barra del browser, 100% offline-first + sincronizzazione Team via Google Drive Apps Script Bridge).
+Web App progressiva autonoma per officina di stampa 3D (Smartphone, Tablet e PC) con restyling totale **Studio Industrial 6.1** (estetica *Teenage Engineering × Linear × Apple Pro*).
 
-## Novità del Restyling Totale v6.0.0 ("Precision Atelier")
-- **Design System unificato (`atelier_v6.css`):** superfici *Alabaster Ceramic* (tema chiaro per capannoni luminosi) e *Obsidian Graphite* (tema scuro OLED) con tema **Automatico** predefinito, numeri tabellari su tutti i valori e grammatica cromatica strettamente semantica (Teal per azioni primarie, Giallo nastro termico solo per codici macchina, Emerald/Amber/Crimson solo per stati).
-- **Shell PWA nativa multipiattaforma:** header vetrato traslucido adattivo al tema su Desktop, barra superiore sfumata e **dock flottante a pillola** su Smartphone con pulsante centrale **Scansiona** (Hub QR · Bobina AI · Color Matcher; pressione lunga = `+ Nuovo Ricambio`).
-- **Schede & Workbench ridisegnati:** card Ricambi pulite con fotogramma protagonista e controlli giacenza da guanto (`48 px` touch), card Filamenti con barra residuo, Kanban Ordini con controllo pre-stampa, Editor Ricambio *Nome-Prima* con magazzino visibile e sezioni `<details>`, e **Schermata PIN Vault** con tastierino circolare traslucido.
-- **Suite completa di officina:** Scheda Cliente Showroom HD per WhatsApp (senza codici/peso/materiale), Viewer 3D On-Demand in RAM con stima Shell+Core, Riconoscimento Bobine Gemini Vision Team + OCR offline + NFC, Color Matcher CIEDE2000 (213 RAL Classic) e Sincronizzazione Totale Team + PIN.
-
-## Pubblicazione / Aggiornamento
-Carica tutti i file estratti dallo ZIP nella radice del tuo hosting HTTPS (es. GitHub Pages): il Service Worker `pv-studio-6.0.0-app1` aggiornerà automaticamente tutti i 40 asset su ogni dispositivo del team.
+## Novità v6.1.0
+- **Nuova identità visiva ad alto contrasto:** temi automatici *Studio Ceramic* (chiaro `#F5F4F0`) e *Machined Carbon* (scuro `#0B0C0E`) con accento **Signal Orange** (`#E8521A` / `#FF6A33`) e badge codici tecnici anodizzati.
+- **Nuova architettura Desktop (>1180 px):** vera **sidebar laterale fissa da 256 px** (riducibile a icon-rail) con navigazione verticale, CTA primario `+ Nuovo Ricambio`, Vista Cliente e stato Google Drive Sync sempre leggibile.
+- **Card Ricambi verticali a vetrina:** foto `16:10` protagonista in alto, controllo giacenza da guanto (`48 px` su touch) e footer ordinato con prezzo tabellare e azione `Metti in coda`.
+- **Zero conflitti CSS e aggiornamento istantaneo:** alta specificità su `atelier_v6.css`, query cache-busting `?v=6.1.0`, attivazione immediata del Service Worker (`pv-studio-6.1.0-app1`) e tasto *Aggiorna Interfaccia (Cache)* in Impostazioni.

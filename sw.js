@@ -1,8 +1,8 @@
-// PartVault Studio PWA — service worker v6.0.0
+// PartVault Studio PWA — service worker v6.1.0
 // Per pubblicare un aggiornamento incrementa VERSION.
 // L'installazione scarica i file scavalcando la cache HTTP del browser (GitHub Pages
 // la tiene 10 minuti): senza { cache: 'reload' } la nuova versione partiva con file vecchi.
-const VERSION = 'pv-studio-6.0.0-app1';
+const VERSION = 'pv-studio-6.1.0-app1';
 const ASSETS = [
   './',
   './index.html',
@@ -49,11 +49,7 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(VERSION)
       .then((c) => c.addAll(ASSETS.map((u) => new Request(u, { cache: 'reload' }))))
-      .then(async () => {
-        // Activate immediately only on fresh install (no active clients yet); otherwise wait for SKIP_WAITING
-        const existingClients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-        if (existingClients.length === 0) return self.skipWaiting();
-      })
+      .then(() => self.skipWaiting())
   );
 });
 
@@ -98,7 +94,7 @@ self.addEventListener('fetch', (event) => {
     const cache = await caches.open(VERSION);
     // Strict Cache-First for versioned precached assets: guarantees atomic version consistency
     // (never mixes new index.html with old app.js during non-atomic deploys; updates happen via VERSION bump).
-    const cached = await cache.match(isPage ? './index.html' : req, { ignoreSearch: isPage });
+    const cached = await cache.match(isPage ? './index.html' : req, { ignoreSearch: true });
     if (cached) return cached;
     try {
       const res = await fetch(req, { cache: 'no-cache' });
