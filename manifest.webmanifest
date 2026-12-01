@@ -13,8 +13,8 @@
   ],
   "orientation": "any",
   "lang": "it",
-  "background_color": "#111821",
-  "theme_color": "#111821",
+  "background_color": "#15191E",
+  "theme_color": "#15191E",
   "categories": [
     "business",
     "productivity",
@@ -84,22 +84,5 @@
       "text": "text",
       "url": "url"
     }
-  },
-  "file_handlers": [
-    {
-      "action": "./",
-      "accept": {
-        "model/3mf": [
-          ".3mf"
-        ],
-        "model/stl": [
-          ".stl"
-        ],
-        "application/octet-stream": [
-          ".3mf",
-          ".stl"
-        ]
-      }
-    }
-  ]
+  }
 }

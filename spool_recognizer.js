@@ -809,13 +809,9 @@ window.PVSpoolRecognizer = (() => {
     const settings = (window.PartVaultSpoolActions && window.PartVaultSpoolActions.getSettings)
       ? window.PartVaultSpoolActions.getSettings()
       : {};
-    const rawModel = String(settings.geminiModel || 'gemini-2.5-flash-lite').trim();
-    const safeModel = rawModel === 'gemini-3.5-flash-lite' ? 'gemini-2.5-flash-lite'
-      : rawModel === 'gemini-3.8-flash' ? 'gemini-2.5-flash'
-      : (rawModel || 'gemini-2.5-flash-lite');
     return {
       apiKey: String(settings.geminiApiKey || '').trim(),
-      model: safeModel
+      model: String(settings.geminiModel || 'gemini-3.5-flash-lite').trim() || 'gemini-3.5-flash-lite'
     };
   }
 
@@ -851,7 +847,7 @@ window.PVSpoolRecognizer = (() => {
     ].join('\n');
 
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
-    const fetchOpts = {
+    const res = await fetch(url, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -870,24 +866,7 @@ window.PVSpoolRecognizer = (() => {
           responseMimeType: 'application/json'
         }
       })
-    };
-    let res;
-    if (typeof AbortController !== 'undefined') {
-      const ctrl = new AbortController();
-      const tm = setTimeout(() => ctrl.abort(), 30000);
-      try {
-        res = await fetch(url, Object.assign({}, fetchOpts, { signal: ctrl.signal }));
-      } catch (err) {
-        if (err && err.name === 'AbortError') {
-          throw new Error('Timeout Gemini Vision (30s): verifica la connessione e riprova.');
-        }
-        throw err;
-      } finally {
-        clearTimeout(tm);
-      }
-    } else {
-      res = await fetch(url, fetchOpts);
-    }
+    });
 
     if (!res.ok) {
       const errBody = await res.json().catch(() => ({}));
@@ -1025,7 +1004,7 @@ window.PVSpoolRecognizer = (() => {
         try {
           parsed = await callGeminiVisionOnce(cfg.apiKey, cfg.model, base64);
         } catch (err) {
-          const fallbackModel = cfg.model === 'gemini-2.5-flash-lite' ? 'gemini-2.5-flash' : 'gemini-2.5-flash-lite';
+          const fallbackModel = cfg.model === 'gemini-3.5-flash-lite' ? 'gemini-3.8-flash' : 'gemini-3.5-flash-lite';
           if (err && (err.httpStatus === 404 || err.httpStatus === 429)) {
             setOcrProgressUI(true, `Passaggio automatico a ${fallbackModel}…`, 0.72);
             modelUsed = fallbackModel;
@@ -1358,8 +1337,6 @@ window.PVSpoolRecognizer = (() => {
   // Fotocamera, Zoom Macro 1.8x, Torcia, Congela, Foto, Calibra Bianco, NFC, Voce
   // ---------------------------------------------------------------------------
   async function startCamera() {
-    st.camSessionId = (st.camSessionId || 0) + 1;
-    const mySession = st.camSessionId;
     const errEl = $('pv-sr-cam-err');
     errEl.classList.add('hidden');
     $('pv-sr-video').classList.remove('hidden');
@@ -1377,9 +1354,8 @@ window.PVSpoolRecognizer = (() => {
       $('pv-sr-quality').textContent = 'Modalità foto / etichetta pronta';
       return;
     }
-    let stream;
     try {
-      stream = await navigator.mediaDevices.getUserMedia({
+      st.stream = await navigator.mediaDevices.getUserMedia({
         video: {
           facingMode: { ideal: 'environment' },
           width: { ideal: 1920 },
@@ -1388,18 +1364,11 @@ window.PVSpoolRecognizer = (() => {
         audio: false
       });
     } catch {
-      if (mySession === st.camSessionId && st.open) {
-        errEl.textContent = 'Permesso fotocamera negato: consenti la fotocamera oppure carica una Foto della bobina.';
-        errEl.classList.remove('hidden');
-        $('pv-sr-quality').textContent = 'Usa Foto o testo etichetta';
-      }
+      errEl.textContent = 'Permesso fotocamera negato: consenti la fotocamera oppure carica una Foto della bobina.';
+      errEl.classList.remove('hidden');
+      $('pv-sr-quality').textContent = 'Usa Foto o testo etichetta';
       return;
     }
-    if (mySession !== st.camSessionId || !st.open) {
-      stream.getTracks().forEach((t) => t.stop());
-      return;
-    }
-    st.stream = stream;
 
     const track = st.stream.getVideoTracks()[0];
     const tBtn = $('pv-sr-torch');
@@ -1429,7 +1398,6 @@ window.PVSpoolRecognizer = (() => {
   }
 
   function stopCamera() {
-    st.camSessionId = (st.camSessionId || 0) + 1;
     if (st.rafTimer) { clearTimeout(st.rafTimer); st.rafTimer = null; }
     if (st.stream) {
       const track = st.stream.getVideoTracks()[0];
