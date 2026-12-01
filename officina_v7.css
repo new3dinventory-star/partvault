@@ -1,0 +1,847 @@
+/* ==========================================================================
+   PartVault Studio v7.0.0 — Identità "Strato"
+   Il marchio è una P affettata come in uno slicer: strati in alluminio,
+   l'ultimo strato appena deposto in ottone (il colore dell'ugello).
+
+   Palette
+     Inchiostro  #13212D  — telaio: rail desktop, barre mobile, codici
+     Ottone      #E2A93B  — azione primaria, stato attivo, strato fresco
+     Alluminio   #E8EAE7  — piano di lavoro (tema chiaro)
+     Notte       #0E1821  — piano di lavoro (tema scuro)
+   Tipografia
+     Archivo Black — titoli di vista, prezzi, numeri chiave, marchio
+     Fira Sans     — tutto il resto
+     Mono di sistema — solo codici tecnici (PAN-MON-001, REV)
+
+   Desktop (>1180px): rail Inchiostro fisso, contenuto sul piano chiaro.
+   Mobile (<=760px): barra superiore e dock inferiore Inchiostro che
+   incorniciano il piano, come il portale sopra il piatto di stampa.
+   Questo file è caricato per ultimo e prevale sugli strati precedenti.
+   ========================================================================== */
+
+@font-face {
+  font-family: "PV Archivo Black";
+  src: url("fonts/ArchivoBlack-Regular.woff") format("woff");
+  font-weight: 400 900; font-style: normal; font-display: swap;
+}
+
+/* --------------------------------------------------------------------------
+   TOKEN — TEMA CHIARO "ALLUMINIO"
+   -------------------------------------------------------------------------- */
+:root,
+html[data-theme="light"] {
+  --display: "PV Archivo Black", "Archivo Black", "Arial Black", var(--font);
+
+  --ink: #13212D;
+  --ink-2: #1B2D3C;
+  --ink-3: #26394A;
+  --ink-line: rgba(220, 232, 242, 0.10);
+  --ink-text: #E4E9EC;
+  --ink-muted: #8A9BAA;
+  --brass: #E2A93B;
+  --brass-hover: #EDB84F;
+  --brass-deep: #8F5F0C;
+  --brass-rgb: 226 169 59;
+  --alu: #E4E9EC;
+
+  --bg: #E8EAE7;
+  --bg-mesh: none;
+  --sidebar-bg: var(--ink);
+  --surface: #FBFBFA;
+  --surface-2: #F0F2EF;
+  --surface-3: #E1E5E2;
+  --surface-hover: #F5F6F4;
+  --glass: rgba(232, 234, 231, 0.92);
+  --chrome-bg: var(--ink);
+  --chrome-border: var(--ink-line);
+  --chrome-text: var(--ink-text);
+  --chrome-muted: var(--ink-muted);
+  --specular: none;
+  --border: rgba(19, 33, 45, 0.11);
+  --border-strong: rgba(19, 33, 45, 0.21);
+  --text: #13212D;
+  --text-secondary: #384957;
+  --text-muted: #5F6E7A;
+
+  --primary-rgb: 143 95 12;
+  --primary: #8F5F0C;
+  --primary-hover: #7A510A;
+  --primary-grad: var(--brass);
+  --primary-soft: rgba(226, 169, 59, 0.16);
+  --primary-ring: rgba(226, 169, 59, 0.45);
+  --on-primary: #13212D;
+
+  --copper-rgb: 143 95 12;
+  --copper: #8F5F0C;
+  --copper-soft: rgba(226, 169, 59, 0.16);
+  --copper-border: rgba(143, 95, 12, 0.32);
+  --on-copper: #13212D;
+
+  --tape: #13212D;
+  --tape-edge: #13212D;
+  --tape-ink: #E4E9EC;
+
+  --success: #23784A;
+  --success-soft: rgba(35, 120, 74, 0.12);
+  --warning: #C25A12;
+  --warning-soft: rgba(194, 90, 18, 0.12);
+  --danger: #B9302A;
+  --danger-soft: rgba(185, 48, 42, 0.11);
+
+  --frame: #13212D;
+  --frame-2: #1B2D3C;
+  --frame-3: #26394A;
+  --frame-line: rgba(220, 232, 242, 0.10);
+  --frame-text: #E4E9EC;
+  --frame-muted: #8A9BAA;
+  --frame-accent: #E2A93B;
+  --frame-on-accent: #13212D;
+
+  --radius-xl: 14px;
+  --radius-lg: 12px;
+  --radius: 9px;
+  --radius-sm: 6px;
+  --radius-ctrl: 7px;
+  --radius-card: 10px;
+  --sidebar-w: 248px;
+
+  --shadow-xs: none;
+  --shadow-sm: 0 1px 0 rgba(19, 33, 45, 0.05);
+  --shadow: 0 10px 28px -14px rgba(19, 33, 45, 0.28);
+  --shadow-lg: 0 30px 70px -20px rgba(10, 20, 30, 0.45);
+
+  /* Texture "strati": righe di deposizione, usate solo su lock e stati vuoti */
+  --layers: repeating-linear-gradient(180deg, rgba(228, 233, 236, 0.022) 0 2px, transparent 2px 8px);
+  --layers-light: repeating-linear-gradient(180deg, rgba(19, 33, 45, 0.035) 0 3px, transparent 3px 7px);
+}
+
+/* --------------------------------------------------------------------------
+   TOKEN — TEMA SCURO "NOTTE"
+   -------------------------------------------------------------------------- */
+html[data-theme="dark"] {
+  --ink: #0A131B;
+  --ink-2: #13202B;
+  --ink-3: #1D2E3C;
+  --ink-line: rgba(220, 232, 242, 0.08);
+
+  --bg: #0E1821;
+  --sidebar-bg: var(--ink);
+  --surface: #15222D;
+  --surface-2: #1B2A37;
+  --surface-3: #243645;
+  --surface-hover: #1A2834;
+  --glass: rgba(14, 24, 33, 0.92);
+  --border: rgba(196, 214, 230, 0.10);
+  --border-strong: rgba(196, 214, 230, 0.19);
+  --text: #E7ECEF;
+  --text-secondary: #B3C0CA;
+  --text-muted: #7F8E9B;
+
+  --primary-rgb: 232 176 74;
+  --primary: #E8B04A;
+  --primary-hover: #F0BE5F;
+  --primary-grad: var(--brass);
+  --primary-soft: rgba(232, 176, 74, 0.13);
+  --primary-ring: rgba(232, 176, 74, 0.40);
+  --on-primary: #13212D;
+
+  --copper-rgb: 232 176 74;
+  --copper: #E8B04A;
+  --copper-soft: rgba(232, 176, 74, 0.13);
+  --copper-border: rgba(232, 176, 74, 0.34);
+
+  --tape: #0A131B;
+  --tape-edge: rgba(196, 214, 230, 0.16);
+  --tape-ink: #E4E9EC;
+
+  --success: #5BC68C;
+  --success-soft: rgba(91, 198, 140, 0.14);
+  --warning: #F08B4C;
+  --warning-soft: rgba(240, 139, 76, 0.14);
+  --danger: #F07A70;
+  --danger-soft: rgba(240, 122, 112, 0.14);
+
+  --frame: #0A131B;
+  --frame-2: #13202B;
+  --frame-3: #1D2E3C;
+
+  --shadow-sm: none;
+  --shadow: 0 14px 34px -14px rgba(0, 0, 0, 0.7);
+  --shadow-lg: 0 34px 80px -20px rgba(0, 0, 0, 0.85);
+  --layers-light: repeating-linear-gradient(180deg, rgba(228, 233, 236, 0.03) 0 3px, transparent 3px 7px);
+}
+
+/* --------------------------------------------------------------------------
+   BASE
+   -------------------------------------------------------------------------- */
+html, html body {
+  background: var(--bg) !important;
+  color: var(--text) !important;
+  letter-spacing: 0 !important;
+}
+html body::before { background-image: none !important; opacity: 0 !important; }
+html body ::selection { background: rgba(var(--brass-rgb) / 0.38); color: inherit; }
+
+html body :focus-visible {
+  outline: 2px solid var(--brass) !important;
+  outline-offset: 2px !important;
+}
+
+html body .view-header h2,
+html body #pv-hero h1,
+html body .lock-card h2,
+html body .empty-state h3 {
+  font-family: var(--display) !important;
+  font-weight: 400 !important;
+  letter-spacing: -0.01em !important;
+}
+html body .view-header { align-items: flex-end !important; gap: 16px !important; margin-bottom: 20px !important; }
+html body .view-header h2 { font-size: 30px !important; line-height: 1.05 !important; color: var(--text) !important; }
+html body .view-header p { font-size: 13.5px !important; line-height: 1.5 !important; color: var(--text-muted) !important; max-width: 68ch !important; margin-top: 8px !important; }
+html body .view-header p strong { color: var(--text-secondary) !important; font-weight: 600 !important; }
+
+html body .price-main,
+html body .metric-val {
+  font-family: var(--display) !important;
+  font-weight: 400 !important;
+  letter-spacing: -0.01em !important;
+}
+
+/* --------------------------------------------------------------------------
+   CONTROLLI
+   -------------------------------------------------------------------------- */
+html body .btn,
+html body.is-pwa .btn {
+  border-radius: var(--radius-ctrl) !important;
+  font-weight: 600 !important;
+  border: 1px solid var(--border-strong) !important;
+  background: var(--surface) !important;
+  color: var(--text) !important;
+  box-shadow: none !important;
+}
+html body .btn:hover:not(:disabled) { background: var(--surface-2) !important; border-color: rgba(19, 33, 45, 0.32) !important; }
+html[data-theme="dark"] body .btn:hover:not(:disabled) { border-color: rgba(196, 214, 230, 0.3) !important; }
+
+html body .btn.btn-primary,
+html body.is-pwa .btn.btn-primary,
+html body .btn-cta-new {
+  background: var(--brass) !important;
+  border-color: var(--brass) !important;
+  color: #13212D !important;
+  box-shadow: inset 0 -2px 0 rgba(19, 33, 45, 0.16) !important;
+  font-weight: 700 !important;
+}
+html body .btn.btn-primary:hover:not(:disabled),
+html body .btn-cta-new:hover {
+  background: var(--brass-hover) !important;
+  border-color: var(--brass-hover) !important;
+  color: #13212D !important;
+  transform: none !important;
+}
+
+html body .btn.btn-copper,
+html body.is-pwa .btn.btn-copper,
+html body .pv-desktop-scan-btn {
+  background: var(--primary-soft) !important;
+  border-color: rgba(var(--brass-rgb) / 0.55) !important;
+  color: var(--text) !important;
+  box-shadow: none !important;
+}
+html body .btn.btn-copper:hover:not(:disabled),
+html body .pv-desktop-scan-btn:hover {
+  background: rgba(var(--brass-rgb) / 0.3) !important;
+  border-color: var(--brass) !important;
+  color: var(--text) !important;
+}
+
+html body .btn.btn-danger,
+html body.is-pwa .btn.btn-danger { background: transparent !important; border-color: rgba(185, 48, 42, 0.4) !important; color: var(--danger) !important; }
+html body .btn.btn-danger:hover:not(:disabled) { background: var(--danger) !important; border-color: var(--danger) !important; color: #fff !important; }
+
+html body .form-control,
+html body .select-pill,
+html body.is-pwa .form-control,
+html body.is-pwa .select-pill {
+  border-radius: var(--radius-ctrl) !important;
+  border: 1px solid var(--border-strong) !important;
+  background-color: var(--surface) !important;
+  color: var(--text) !important;
+  box-shadow: none !important;
+}
+html body .form-control:focus,
+html body .select-pill:focus {
+  border-color: var(--brass) !important;
+  box-shadow: 0 0 0 3px var(--primary-ring) !important;
+}
+
+html body .search-wrap input,
+html body.is-pwa .search-wrap input {
+  border-radius: 8px !important;
+  background: var(--surface) !important;
+  border: 1px solid var(--border-strong) !important;
+  box-shadow: none !important;
+}
+html body .search-wrap input:focus,
+html body.is-pwa .search-wrap input:focus { border-color: var(--brass) !important; box-shadow: 0 0 0 3px var(--primary-ring) !important; }
+html body .search-kbd-btn {
+  font-family: var(--mono) !important; font-size: 11px !important; border-radius: 4px !important;
+  background: var(--surface-2) !important; color: var(--text-muted) !important; border: 1px solid var(--border) !important;
+}
+
+/* Controllo segmentato: il segmento attivo è un blocco Inchiostro */
+html body .segmented,
+html body .settings-tabs {
+  background: var(--surface-2) !important;
+  border: 1px solid var(--border) !important;
+  border-radius: 9px !important;
+  padding: 3px !important;
+  gap: 2px !important;
+}
+html body .seg-btn,
+html body .settings-tab-btn { border-radius: 6px !important; color: var(--text-secondary) !important; font-weight: 600 !important; }
+html body .seg-btn:hover:not(.active),
+html body .settings-tab-btn:hover:not(.active) { color: var(--text) !important; background: rgba(19, 33, 45, 0.05) !important; }
+html body .seg-btn.active,
+html body .settings-tab-btn.active {
+  background: var(--ink) !important;
+  color: var(--ink-text) !important;
+  box-shadow: inset 0 -2px 0 var(--brass) !important;
+}
+html[data-theme="dark"] body .seg-btn.active,
+html[data-theme="dark"] body .settings-tab-btn.active { background: var(--surface-3) !important; color: var(--text) !important; }
+
+html body .sidebar-nav > .pv-tab-ink,
+html body .settings-tabs > .pv-tab-ink { display: none !important; }
+
+/* Codici tecnici: targhetta Inchiostro con tacca d'ottone */
+html body .id-pill,
+html body .id-chip {
+  background: var(--tape) !important;
+  color: var(--tape-ink) !important;
+  border: 1px solid var(--tape-edge) !important;
+  border-radius: 4px !important;
+  letter-spacing: 0.04em !important;
+}
+html body .id-pill::before,
+html body .id-chip::before {
+  width: 8px !important; height: 3px !important; border-radius: 1px !important; background: var(--brass) !important;
+}
+html body .rev-pill {
+  font-family: var(--mono) !important; border-radius: 4px !important; background: transparent !important;
+  border: 1px solid var(--border-strong) !important; color: var(--text-secondary) !important;
+}
+html body .micro-tag { border-radius: 4px !important; }
+html body .ver-pill {
+  background: transparent !important; color: var(--ink-muted) !important; border: 1px solid var(--ink-line) !important;
+  border-radius: 4px !important; font-weight: 600 !important;
+}
+
+html body .results-meta-pill {
+  font-family: var(--font) !important; font-weight: 600 !important; font-size: 12.5px !important;
+  background: transparent !important; border: 0 !important; color: var(--text-muted) !important; padding: 0 4px !important;
+}
+
+/* Riepilogo e KPI */
+html body .pv-kpi-strip-btn {
+  border-radius: 10px !important; background: var(--surface) !important; border: 1px solid var(--border) !important; box-shadow: none !important;
+}
+html body .pv-kpi-strip-text { font-weight: 600 !important; color: var(--text) !important; }
+html body .pv-kpi-strip-caret { border-radius: 5px !important; background: var(--surface-2) !important; color: var(--text-secondary) !important; }
+html body .metric-card {
+  border-radius: 10px !important; background: var(--surface) !important; border: 1px solid var(--border) !important; box-shadow: none !important;
+}
+html body .metric-card.kpi-active { border-color: var(--ink) !important; box-shadow: inset 0 -3px 0 var(--brass) !important; }
+html[data-theme="dark"] body .metric-card.kpi-active { border-color: var(--brass) !important; }
+html body .metric-top { text-transform: none !important; letter-spacing: 0 !important; font-weight: 600 !important; color: var(--text-muted) !important; font-size: 12.5px !important; }
+html body .metric-val { font-size: 24px !important; color: var(--text) !important; }
+html body .metric-icon { border-radius: 7px !important; }
+
+html body .active-filters-bar .chip,
+html body .filter-chip { border-radius: 5px !important; }
+
+/* --------------------------------------------------------------------------
+   SCHEDE RICAMBIO
+   -------------------------------------------------------------------------- */
+html body .part-card,
+html body.density-compact .part-card,
+html body.is-pwa .part-card,
+html body.is-pwa.density-compact .part-card {
+  border-radius: var(--radius-card) !important;
+  border: 1px solid var(--border) !important;
+  background: var(--surface) !important;
+  box-shadow: none !important;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease !important;
+}
+html body .part-card:hover {
+  transform: none !important;
+  border-color: var(--border-strong) !important;
+  box-shadow: var(--shadow) !important;
+}
+html body .part-card:hover .card-media img { transform: none !important; }
+html body .part-card.selected-quote { border-color: var(--brass) !important; box-shadow: 0 0 0 2px var(--primary-ring) !important; }
+
+html body .part-card .card-media,
+html body.is-pwa .part-card .card-media {
+  background: var(--surface-2) !important;
+  background-image: var(--layers-light) !important;
+  border-bottom: 1px solid var(--border) !important;
+}
+html body .part-card .card-media.no-photo { color: var(--text-muted) !important; }
+
+html body .part-card .card-brand-row,
+html body.is-pwa .part-card .card-brand-row {
+  text-transform: none !important;
+  letter-spacing: 0 !important;
+  font-size: 12.5px !important;
+  font-weight: 600 !important;
+  color: var(--text-muted) !important;
+  margin-bottom: -6px !important;
+}
+html body .part-card .card-title,
+html body.is-pwa .part-card .card-title {
+  font-size: 17.5px !important; font-weight: 700 !important; letter-spacing: -0.01em !important; line-height: 1.25 !important;
+}
+html body .part-card .spec-chip,
+html body .part-card .card-spec-chip,
+html body .part-card .spec-pill,
+html body .part-card .micro-tag {
+  border-radius: 4px !important;
+  background: transparent !important;
+  border: 1px solid var(--border-strong) !important;
+  color: var(--text-secondary) !important;
+  font-weight: 600 !important;
+}
+html body .part-card .micro-tag.mat { border-color: var(--ink) !important; background: var(--ink) !important; color: var(--ink-text) !important; }
+html[data-theme="dark"] body .part-card .micro-tag.mat { background: var(--surface-3) !important; border-color: var(--surface-3) !important; }
+html body .part-card .micro-tag.cad,
+html body .part-card .micro-tag.m3f { color: var(--primary) !important; border-color: var(--copper-border) !important; }
+
+html body .part-card .card-stock-row {
+  border-radius: 8px !important; background: var(--surface-2) !important; border: 1px solid var(--border) !important;
+}
+html body .part-card .card-stock-row.is-low { background: var(--danger-soft) !important; border-color: rgba(185, 48, 42, 0.35) !important; }
+html body .stock-step-btn,
+html body.is-pwa .stock-step-btn {
+  border-radius: 6px !important; background: var(--surface) !important; border: 1px solid var(--border-strong) !important; box-shadow: none !important;
+}
+html body .stock-step-btn:hover { background: var(--ink) !important; border-color: var(--ink) !important; color: var(--ink-text) !important; }
+html body .stock-qty-val { font-weight: 700 !important; }
+
+html body .part-card .card-footer { border-top: 1px dashed var(--border-strong) !important; }
+html body .part-card .price-main,
+html body.is-pwa .part-card .price-main { font-size: 21px !important; color: var(--text) !important; }
+html body .part-card .card-actions .btn { border-radius: 6px !important; }
+
+html body .part-card .quote-check,
+html body.is-pwa .part-card .quote-check { border-radius: 5px !important; background: rgba(19, 33, 45, 0.6) !important; }
+html body .part-card.selected-quote .quote-check { background: var(--brass) !important; border-color: var(--brass) !important; color: #13212D !important; }
+html body .part-card .card-3d-pill,
+html body .part-card .card-photo-pill { border-radius: 4px !important; background: rgba(19, 33, 45, 0.82) !important; }
+html body .part-card .card-3d-pill:hover { background: var(--brass) !important; border-color: var(--brass) !important; color: #13212D !important; }
+
+/* Tabella */
+html body .table-wrap { border-radius: 10px !important; border: 1px solid var(--border) !important; background: var(--surface) !important; box-shadow: none !important; }
+html body .data-table thead th {
+  background: var(--surface-2) !important; color: var(--text-muted) !important;
+  text-transform: none !important; letter-spacing: 0 !important; font-size: 12px !important; font-weight: 600 !important;
+}
+html body .data-table tbody tr:hover td { background: var(--surface-hover) !important; }
+
+/* --------------------------------------------------------------------------
+   FILAMENTI, ORDINI, ARCHIVIO, EDITOR
+   -------------------------------------------------------------------------- */
+html body .filament-card,
+html body.is-pwa .filament-card { border-radius: var(--radius-card) !important; box-shadow: none !important; border: 1px solid var(--border) !important; }
+html body .filament-card:hover { box-shadow: var(--shadow) !important; border-color: var(--border-strong) !important; transform: none !important; }
+html body .filament-card-ribbon { height: 8px !important; }
+
+html body .queue-col { border-radius: 12px !important; background: var(--surface-2) !important; }
+html body .queue-card { border-radius: 8px !important; box-shadow: none !important; border-left-width: 4px !important; }
+html body .queue-card.st-printing { border-left-color: var(--brass) !important; }
+
+html body .reliability-panel,
+html body .bundle-card,
+html body .studio-panel,
+html body .settings-card,
+html body .settings-section { border-radius: 12px !important; box-shadow: none !important; }
+html body #part-form .studio-panel .step-num { background: var(--ink) !important; color: var(--brass) !important; border-radius: 4px !important; font-family: var(--mono) !important; }
+
+html body .empty-state {
+  border-radius: 12px !important;
+  border: 1px dashed var(--border-strong) !important;
+  background: var(--surface) !important;
+  background-image: var(--layers-light) !important;
+}
+html body .empty-state h3 { font-size: 22px !important; color: var(--text) !important; }
+html body .empty-state p { color: var(--text-muted) !important; max-width: 56ch !important; }
+html body .empty-illus { color: var(--text-secondary) !important; }
+
+/* Modali e cassetti */
+html body .modal-backdrop,
+html body .drawer-backdrop,
+html body .cmd-backdrop { background: rgba(10, 19, 27, 0.62) !important; backdrop-filter: blur(6px) !important; -webkit-backdrop-filter: blur(6px) !important; }
+html body .modal,
+html body.is-pwa .modal { border-radius: var(--radius-xl) !important; border: 1px solid var(--border-strong) !important; box-shadow: var(--shadow-lg) !important; }
+html body .modal-header,
+html body .drawer-header,
+html body.is-pwa .drawer-header {
+  background: var(--surface) !important;
+  border-bottom: 1px solid var(--border) !important;
+  box-shadow: inset 0 3px 0 var(--brass) !important;
+}
+html body .modal-header .modal-title,
+html body .drawer-header h3 { font-weight: 700 !important; letter-spacing: -0.01em !important; }
+
+/* Toast */
+html body .toast,
+html body.is-pwa .toast {
+  border-radius: 8px !important;
+  background: var(--ink) !important;
+  color: var(--ink-text) !important;
+  border: 1px solid var(--ink-line) !important;
+  box-shadow: inset 3px 0 0 var(--brass), var(--shadow-lg) !important;
+}
+html body .toast-action-btn { border-radius: 5px !important; background: var(--brass) !important; color: #13212D !important; }
+
+/* Banner Vista Cliente e manutenzione */
+html body .client-banner { background: var(--ink) !important; color: var(--ink-text) !important; border-bottom: 3px solid var(--brass) !important; }
+html body .client-banner svg.ico { color: var(--brass) !important; }
+html body .maint-banner { border-radius: 10px !important; background: var(--warning-soft) !important; border: 1px solid rgba(194, 90, 18, 0.3) !important; }
+
+/* --------------------------------------------------------------------------
+   SCHERMATA PIN — il momento firma: piano Inchiostro a strati
+   -------------------------------------------------------------------------- */
+html body .lock-screen,
+html body.is-pwa .lock-screen {
+  --surface: var(--ink-2);
+  --surface-2: var(--ink-3);
+  --text: var(--ink-text);
+  --text-muted: var(--ink-muted);
+  --border: var(--ink-line);
+  --border-strong: rgba(220, 232, 242, 0.18);
+  background: var(--ink) !important;
+  background-image: radial-gradient(520px 360px at 50% 32%, rgba(var(--brass-rgb) / 0.10), transparent 70%), var(--layers) !important;
+  color: var(--ink-text) !important;
+}
+html body .lock-card,
+html body.is-pwa .lock-card {
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  color: var(--ink-text) !important;
+  width: min(100%, 360px) !important;
+}
+html body .lock-card img#lock-logo-img {
+  width: 88px !important; height: 88px !important; padding: 0 !important; border: 0 !important;
+  border-radius: 20px !important; background: transparent !important;
+  box-shadow: 0 0 0 1px var(--ink-line), 0 24px 50px -18px rgba(0, 0, 0, 0.8) !important;
+}
+html body .lock-card h2 { color: var(--ink-text) !important; font-size: 26px !important; margin-top: 18px !important; }
+html body .lock-card p { color: var(--ink-muted) !important; }
+html body .lock-card .pin-input,
+html body #lock-pin-input {
+  background: rgba(0, 0, 0, 0.25) !important; border: 1px solid rgba(220, 232, 242, 0.18) !important;
+  color: var(--ink-text) !important; border-radius: 8px !important; box-shadow: none !important;
+}
+html body #lock-pin-input:focus { border-color: var(--brass) !important; box-shadow: 0 0 0 3px rgba(226, 169, 59, 0.35) !important; }
+html body .lock-hint { color: var(--ink-muted) !important; }
+html body .lock-hint strong { background: var(--brass) !important; color: #13212D !important; border-radius: 3px !important; }
+html body .lock-error { color: #F2958D !important; }
+html body .lock-card .btn:not(.btn-primary) { background: transparent !important; color: var(--ink-text) !important; border-color: rgba(220, 232, 242, 0.2) !important; }
+
+html body .pv-pin-dots i { border-radius: 2px !important; width: 22px !important; height: 6px !important; border-width: 0 !important; background: rgba(228, 233, 236, 0.22) !important; opacity: 1 !important; }
+html body .pv-pin-dots i.on { background: var(--brass) !important; transform: none !important; }
+html body .pv-key {
+  border-radius: 14px !important;
+  background: rgba(228, 233, 236, 0.06) !important;
+  border: 1px solid rgba(228, 233, 236, 0.10) !important;
+  color: var(--ink-text) !important;
+  font-family: var(--font) !important;
+  font-weight: 500 !important;
+}
+html body .pv-key:active { background: rgba(226, 169, 59, 0.2) !important; border-color: var(--brass) !important; color: var(--ink-text) !important; }
+html body .pv-key-fn { background: transparent !important; border-color: transparent !important; }
+html body .pv-key-ok { background: var(--brass) !important; border-color: var(--brass) !important; color: #13212D !important; box-shadow: none !important; }
+html body .pv-pin-kbd-toggle { color: var(--ink-muted) !important; }
+
+html body #pv-splash { background: var(--ink) !important; background-image: var(--layers) !important; color: var(--ink-text) !important; }
+html body #pv-splash img { border-radius: 22px !important; }
+html body #pv-splash span { color: var(--ink-text) !important; font-family: var(--display) !important; font-weight: 400 !important; letter-spacing: 0 !important; }
+
+/* ==========================================================================
+   DESKTOP (> 1180px) — RAIL INCHIOSTRO "BANCO DI CONTROLLO"
+   ========================================================================== */
+@media (min-width: 1181px) {
+  html[data-theme="dark"] body .sidebar { box-shadow: inset -1px 0 0 var(--ink-line) !important; }
+  html body .sidebar {
+    /* Variabili locali: ogni controllo dentro la rail si adatta da solo */
+    --surface: rgba(228, 233, 236, 0.06);
+    --surface-2: rgba(228, 233, 236, 0.045);
+    --surface-hover: rgba(228, 233, 236, 0.09);
+    --text: var(--ink-text);
+    --text-secondary: #B9C5CF;
+    --text-muted: var(--ink-muted);
+    --border: var(--ink-line);
+    --border-strong: rgba(220, 232, 242, 0.16);
+
+    background: var(--ink) !important;
+    color: var(--ink-text) !important;
+    border-right: 0 !important;
+    gap: 16px !important;
+    padding: 20px 14px 16px !important;
+  }
+
+  html body .sidebar-brand { border-bottom: 0 !important; padding: 0 4px 6px !important; gap: 12px !important; }
+  html body .brand-logo-wrap,
+  html body .brand-logo-wrap img { width: 38px !important; height: 38px !important; border-radius: 9px !important; }
+  html body .brand-logo-wrap img { box-shadow: 0 0 0 1px var(--ink-line) !important; }
+  html body .sidebar .brand-name {
+    font-family: var(--display) !important; font-weight: 400 !important;
+    font-size: 16px !important; line-height: 1.1 !important; letter-spacing: 0 !important; color: var(--ink-text) !important;
+    max-width: none !important; white-space: normal !important; overflow: visible !important; text-overflow: clip !important;
+  }
+  html body .sidebar .brand-meta { color: var(--ink-muted) !important; font-size: 11.5px !important; margin-top: 3px !important; }
+  html body .sidebar-collapse-btn {
+    background: transparent !important; border: 1px solid var(--ink-line) !important; color: var(--ink-muted) !important; border-radius: 6px !important;
+  }
+  html body .sidebar-collapse-btn:hover { color: var(--ink-text) !important; border-color: rgba(220, 232, 242, 0.22) !important; }
+
+  html body .btn-cta-new { border-radius: 8px !important; height: 44px !important; }
+  html body .btn-cta-new .cta-kbd {
+    background: rgba(19, 33, 45, 0.14) !important; color: #13212D !important; border-radius: 4px !important; font-family: var(--mono) !important;
+  }
+
+  /* L'etichetta in maiuscolo non aggiungeva informazione */
+  html body .sidebar-section-label { display: none !important; }
+
+  html body .sidebar-nav { gap: 2px !important; }
+  html body .sidebar-nav .nav-item {
+    height: 42px !important; border-radius: 7px !important; color: #A9B7C3 !important; border: 0 !important; font-weight: 500 !important;
+  }
+  html body .sidebar-nav .nav-item svg.ico { color: var(--ink-muted) !important; }
+  html body .sidebar-nav .nav-item:hover { background: rgba(228, 233, 236, 0.06) !important; color: var(--ink-text) !important; }
+  html body .sidebar-nav .nav-item:hover svg.ico { color: var(--ink-text) !important; }
+  html body .sidebar-nav .nav-item.active {
+    background: rgba(228, 233, 236, 0.08) !important;
+    color: #FFFFFF !important;
+    font-weight: 600 !important;
+  }
+  html body .sidebar-nav .nav-item.active svg.ico { color: var(--brass) !important; }
+  /* Indicatore attivo: tre strati d'ottone, l'ultimo più corto */
+  html body .sidebar-nav .nav-item.active::before {
+    display: block !important;
+    content: "" !important;
+    position: absolute !important;
+    left: -14px !important; top: 50% !important;
+    width: 5px !important; height: 20px !important;
+    margin-top: -10px !important;
+    background: repeating-linear-gradient(180deg, var(--brass) 0 4px, transparent 4px 8px) !important;
+    border-radius: 0 2px 2px 0 !important;
+  }
+  html body.sidebar-collapsed .sidebar-nav .nav-item.active::before { left: -10px !important; }
+  html body .sidebar .nav-badge {
+    font-family: var(--mono) !important; font-size: 11px !important; font-weight: 600 !important;
+    background: transparent !important; color: var(--ink-muted) !important; border: 0 !important; padding: 0 !important;
+  }
+  html body .sidebar .nav-item.active .nav-badge { color: var(--brass) !important; }
+  /* Su desktop la scansione vive nella barra comandi */
+  html body .sidebar-nav .pv-nav-scan-btn { display: none !important; }
+
+  html body .sidebar-footer { border-top: 1px solid var(--ink-line) !important; gap: 8px !important; }
+  html body .showroom-trigger { border-radius: 7px !important; background: transparent !important; border: 1px solid var(--ink-line) !important; color: var(--ink-text) !important; }
+  html body .showroom-trigger:hover { background: rgba(226, 169, 59, 0.1) !important; border-color: rgba(226, 169, 59, 0.5) !important; color: #FFFFFF !important; }
+  html body .sync-card { border-radius: 8px !important; background: rgba(0, 0, 0, 0.18) !important; border: 1px solid var(--ink-line) !important; }
+  html body .sync-status-line { color: #B9C5CF !important; }
+  html body #btn-sync-now { border-radius: 6px !important; background: rgba(228, 233, 236, 0.07) !important; border: 1px solid rgba(220, 232, 242, 0.14) !important; color: var(--ink-text) !important; }
+  html body #btn-sync-now:hover { border-color: var(--brass) !important; color: #FFFFFF !important; }
+  html body .sync-auto-pill { background: transparent !important; border: 1px solid rgba(226, 169, 59, 0.5) !important; color: var(--brass) !important; border-radius: 4px !important; }
+  html body .sync-queue-bar { background: rgba(228, 233, 236, 0.08) !important; border-radius: 2px !important; }
+  html body .sync-queue-fill { background: repeating-linear-gradient(90deg, var(--brass) 0 6px, rgba(226, 169, 59, 0.6) 6px 8px) !important; }
+  html body .sidebar-util-row .btn { border-radius: 6px !important; background: transparent !important; border: 1px solid var(--ink-line) !important; color: #B9C5CF !important; }
+  html body .sidebar-util-row .btn:hover { background: rgba(228, 233, 236, 0.06) !important; color: #FFFFFF !important; border-color: rgba(220, 232, 242, 0.2) !important; }
+
+  /* Barra comandi: parte del piano, non un'altra superficie */
+  html body .command-bar {
+    background: var(--glass) !important;
+    backdrop-filter: blur(10px) !important; -webkit-backdrop-filter: blur(10px) !important;
+    border-bottom: 1px solid var(--border) !important;
+    padding: 14px 32px !important;
+  }
+  html body .command-bar .btn { min-height: 38px !important; }
+  html body .operator-chip {
+    background: transparent !important; border: 0 !important; color: var(--text-muted) !important;
+    font-weight: 600 !important; font-size: 12.5px !important;
+  }
+  html body .workspace { padding: 24px 32px 56px !important; }
+
+  html body .parts-grid,
+  html body.density-compact .parts-grid { grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)) !important; gap: 16px !important; }
+}
+
+/* ==========================================================================
+   TABLET (761–1180px) — rail verticale stretta in Inchiostro
+   ========================================================================== */
+@media (min-width: 761px) and (max-width: 1180px) {
+  html body.is-pwa .sidebar-nav {
+    background: var(--ink) !important;
+    border-right: 0 !important;
+    backdrop-filter: none !important; -webkit-backdrop-filter: none !important;
+  }
+  html body.is-pwa .sidebar-nav .nav-item { color: var(--ink-muted) !important; border-radius: 8px !important; }
+  html body.is-pwa .sidebar-nav .nav-item.active { color: #FFFFFF !important; background: rgba(228, 233, 236, 0.08) !important; }
+  html body.is-pwa .sidebar-nav .nav-item.active svg.ico { color: var(--brass) !important; background: transparent !important; }
+}
+
+/* ==========================================================================
+   MOBILE E TABLET — telaio comune (<= 1180px)
+   ========================================================================== */
+@media (max-width: 1180px) {
+  html body.is-pwa #pv-appbar {
+    background: var(--ink) !important;
+    color: var(--ink-text) !important;
+    backdrop-filter: none !important; -webkit-backdrop-filter: none !important;
+    border-bottom: 0 !important;
+    box-shadow: inset 0 -1px 0 var(--ink-line) !important;
+  }
+  html body.is-pwa #pv-appbar .pv-logo { border-radius: 8px !important; box-shadow: 0 0 0 1px var(--ink-line) !important; }
+  html body.is-pwa #pv-appbar .pv-bar-title,
+  html body.is-pwa #pv-appbar .pv-icon-btn { color: var(--ink-text) !important; }
+  html body.is-pwa #pv-appbar .pv-icon-btn { border-radius: 8px !important; }
+  html body.is-pwa #pv-appbar .pv-icon-btn:active { background: rgba(228, 233, 236, 0.1) !important; }
+  html body.is-pwa .pv-icon-btn .pv-dot { border-color: var(--ink) !important; }
+
+  html body.is-pwa #pv-hero { padding: 18px 16px 6px !important; align-items: flex-end !important; }
+  html body.is-pwa #pv-hero h1 { font-size: 32px !important; line-height: 1 !important; color: var(--text) !important; }
+  html body.is-pwa #pv-hero .pv-hero-sub {
+    border-radius: 5px !important; background: transparent !important; border: 1px solid var(--border-strong) !important;
+    color: var(--text-secondary) !important; font-weight: 600 !important;
+  }
+
+  html body.is-pwa .command-bar {
+    background: var(--glass) !important;
+    backdrop-filter: blur(10px) !important; -webkit-backdrop-filter: blur(10px) !important;
+    border-bottom: 1px solid var(--border) !important;
+  }
+  html body.is-pwa .pwa-scan-btn,
+  html body.is-pwa .command-bar .pv-icon-btn,
+  html body.is-pwa .command-bar .btn {
+    border-radius: 8px !important; background: var(--surface) !important; color: var(--text) !important;
+    border: 1px solid var(--border-strong) !important; box-shadow: none !important;
+  }
+  html body.is-pwa .pwa-scan-btn { color: var(--text) !important; box-shadow: inset 0 -3px 0 var(--brass) !important; }
+
+  html body.is-pwa .segmented .seg-btn,
+  html body.is-pwa .seg-btn { border-radius: 6px !important; }
+  html body.is-pwa .seg-btn.active {
+    background: var(--ink) !important; border-color: var(--ink) !important; color: var(--ink-text) !important;
+    box-shadow: inset 0 -3px 0 var(--brass) !important;
+  }
+  html[data-theme="dark"] body.is-pwa .seg-btn.active { background: var(--surface-3) !important; border-color: var(--surface-3) !important; color: var(--text) !important; }
+  html body.is-pwa .sidebar-nav .pv-nav-scan-btn svg { border-radius: 10px !important; background: var(--brass) !important; color: #13212D !important; box-shadow: none !important; }
+  html body.is-pwa #pv-fab { border-radius: 14px !important; background: var(--brass) !important; color: #13212D !important; box-shadow: 0 14px 28px -12px rgba(19, 33, 45, 0.55) !important; }
+
+  /* Fogli dal basso */
+  html body.is-pwa .pv-sheet {
+    border-radius: 16px 16px 0 0 !important;
+    background: var(--surface) !important;
+    border-top: 0 !important;
+    box-shadow: inset 0 3px 0 var(--brass), var(--shadow-lg) !important;
+  }
+  html body.is-pwa .pv-sheet-head img { border-radius: 9px !important; }
+  html body.is-pwa .pv-sheet-item { border-radius: 8px !important; }
+  html body.is-pwa .pv-sheet-item svg { color: var(--text-secondary) !important; }
+
+  /* Banner installazione: Inchiostro come il telaio */
+  html body.is-pwa .pv-install-banner,
+  html body.is-pwa #pv-install-banner,
+  html body.is-pwa .pwa-install-hint { border-radius: 10px !important; background: var(--ink) !important; color: var(--ink-text) !important; box-shadow: inset 3px 0 0 var(--brass) !important; }
+}
+
+/* ==========================================================================
+   TELEFONO (<= 760px) — "AL BANCO"
+   ========================================================================== */
+@media (max-width: 760px) {
+  html body.is-pwa {
+    --pv-nav-h: 68px;
+    --pv-fab-bottom: calc(var(--pv-nav-h) + 20px + env(safe-area-inset-bottom) + var(--pv-fab-extra, 0px));
+    --pv-toast-bottom: calc(var(--pv-nav-h) + 16px + env(safe-area-inset-bottom));
+  }
+
+  /* Dock: una lastra Inchiostro appoggiata al bordo, non una pillola fluttuante */
+  html body.is-pwa .sidebar-nav {
+    left: 0 !important; right: 0 !important; bottom: 0 !important;
+    width: 100% !important;
+    height: calc(var(--pv-nav-h) + env(safe-area-inset-bottom)) !important;
+    padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left) !important;
+    border-radius: 0 !important;
+    background: var(--ink) !important;
+    backdrop-filter: none !important; -webkit-backdrop-filter: none !important;
+    border: 0 !important;
+    box-shadow: 0 -1px 0 var(--ink-line) !important;
+  }
+  html body.is-pwa .sidebar-nav .nav-item { color: var(--ink-muted) !important; }
+  html body.is-pwa .nav-item-left svg.ico { padding: 4px 12px !important; border-radius: 0 !important; background: transparent !important; box-shadow: none !important; }
+  html body.is-pwa .sidebar-nav .nav-item.active:not(.pv-nav-scan-btn) svg.ico { box-shadow: none !important; }
+  html body.is-pwa .nav-item-left span { font-size: 11px !important; font-weight: 500 !important; }
+  html body.is-pwa .sidebar-nav .nav-item.active { color: #FFFFFF !important; }
+  html body.is-pwa .sidebar-nav .nav-item.active svg.ico { background: transparent !important; color: var(--brass) !important; }
+  html body.is-pwa .sidebar-nav .nav-item.active .nav-item-left span { font-weight: 700 !important; }
+  /* Indicatore attivo mobile: strati d'ottone sul bordo superiore della lastra */
+  html body.is-pwa .sidebar-nav .nav-item.active:not(.pv-nav-scan-btn)::before {
+    display: block !important; content: "" !important;
+    position: absolute !important; top: 0 !important; left: 50% !important;
+    width: 28px !important; height: 7px !important; margin-left: -14px !important;
+    background: linear-gradient(180deg, var(--brass) 0 3px, transparent 3px 5px, rgba(226, 169, 59, 0.45) 5px 7px) !important;
+    border-radius: 0 0 2px 2px !important;
+  }
+  html body.is-pwa .nav-badge { background: var(--ink-3) !important; color: var(--ink-text) !important; border-radius: 4px !important; }
+  html body.is-pwa .nav-item.active .nav-badge { background: var(--brass) !important; color: #13212D !important; }
+
+  /* Pulsante Scansiona centrale: un blocco d'ottone che esce dalla lastra */
+  html body.is-pwa .sidebar-nav .pv-nav-scan-btn svg {
+    width: 26px !important; height: 26px !important; padding: 13px !important;
+    border-radius: 14px !important;
+    background: var(--brass) !important; color: #13212D !important;
+    box-shadow: 0 0 0 5px var(--ink), 0 10px 24px -8px rgba(0, 0, 0, 0.6) !important;
+    transform: translateY(-16px) !important;
+  }
+  html body.is-pwa .sidebar-nav .pv-nav-scan-btn span { color: var(--ink-text) !important; font-weight: 600 !important; transform: translateY(-12px) !important; }
+  html body.is-pwa .sidebar-nav .pv-nav-scan-btn:active svg { background: var(--brass-hover) !important; }
+
+  html body.is-pwa #pv-fab {
+    border-radius: 16px !important;
+    background: var(--brass) !important; color: #13212D !important;
+    box-shadow: 0 0 0 1px rgba(19, 33, 45, 0.12), 0 14px 28px -10px rgba(19, 33, 45, 0.55) !important;
+    font-weight: 700 !important;
+  }
+
+  /* Schede a tutta larghezza, angoli più morbidi al tatto */
+  html body.is-pwa .parts-grid,
+  html body.is-pwa.density-compact .parts-grid { gap: 12px !important; }
+  html body.is-pwa .part-card,
+  html body.is-pwa .filament-card { border-radius: 12px !important; }
+  html body.is-pwa .part-card:hover { box-shadow: none !important; }
+  html body.is-pwa .part-card .card-title { font-size: 18.5px !important; }
+  html body.is-pwa .part-card .price-main { font-size: 23px !important; }
+  html body.is-pwa .stock-step-btn { border-radius: 10px !important; }
+  html body.is-pwa .part-card .card-actions .btn { border-radius: 8px !important; }
+
+
+  html body.is-pwa .select-pill,
+  html body.is-pwa .btn { border-radius: 8px !important; }
+
+  html body.is-pwa .modal { border-radius: 16px 16px 0 0 !important; }
+  /* Chiudi editor: solo freccia indietro (il testo si sovrapponeva all'icona) */
+  html body.is-pwa #btn-editor-close-top {
+    font-size: 0 !important; border: 0 !important; background: transparent !important;
+    min-height: 44px !important; padding: 0 !important; border-radius: 10px !important;
+  }
+  html body.is-pwa .modal::before { background: var(--border-strong) !important; border-radius: 2px !important; }
+
+  html body.is-pwa .lock-card { padding-top: 12px !important; }
+  html body.is-pwa .pv-key { border-radius: 16px !important; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html body *, html body *::before, html body *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
+}

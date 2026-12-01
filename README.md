@@ -1,9 +1,21 @@
-# PartVault Studio v6.1.0 — Studio Industrial (Standalone PWA)
+# PartVault Studio v7.0.0 — Identità "Strato" (Standalone PWA)
 
-Web App progressiva autonoma per officina di stampa 3D (Smartphone, Tablet e PC) con restyling totale **Studio Industrial 6.1** (estetica *Teenage Engineering × Linear × Apple Pro*).
+Web App progressiva autonoma per officina di stampa 3D (Smartphone, Tablet e PC).
 
-## Novità v6.1.0
-- **Nuova identità visiva ad alto contrasto:** temi automatici *Studio Ceramic* (chiaro `#F5F4F0`) e *Machined Carbon* (scuro `#0B0C0E`) con accento **Signal Orange** (`#E8521A` / `#FF6A33`) e badge codici tecnici anodizzati.
-- **Nuova architettura Desktop (>1180 px):** vera **sidebar laterale fissa da 256 px** (riducibile a icon-rail) con navigazione verticale, CTA primario `+ Nuovo Ricambio`, Vista Cliente e stato Google Drive Sync sempre leggibile.
-- **Card Ricambi verticali a vetrina:** foto `16:10` protagonista in alto, controllo giacenza da guanto (`48 px` su touch) e footer ordinato con prezzo tabellare e azione `Metti in coda`.
-- **Zero conflitti CSS e aggiornamento istantaneo:** alta specificità su `atelier_v6.css`, query cache-busting `?v=6.1.0`, attivazione immediata del Service Worker (`pv-studio-6.1.0-app1`) e tasto *Aggiorna Interfaccia (Cache)* in Impostazioni.
+## Novità v7.0.0 — Restyling totale
+- **Nuovo marchio:** una *P* affettata come nell'anteprima di uno slicer. Gli strati sono in alluminio, l'ultimo strato appena deposto è in ottone (il colore dell'ugello) e sotto c'è il piano di stampa. Il marchio è usato in icone PWA, favicon, maskable, Apple touch, schermata PIN, splash e scheda prodotto condivisibile (`icons/logo-mark.svg` è il sorgente vettoriale).
+- **Palette:** Inchiostro `#13212D` (telaio), Ottone `#E2A93B` (azione primaria e stato attivo), Alluminio `#E8EAE7` (piano chiaro), Notte `#0E1821` (piano scuro). Il testo sui pulsanti primari è Inchiostro, non bianco.
+- **Tipografia:** Archivo Black (OFL, inclusa in `fonts/`) per titoli di vista, prezzi e numeri chiave; Fira Sans per tutto il resto; il monospace è riservato ai codici tecnici.
+- **Desktop (>1180 px):** rail Inchiostro fisso, uguale in entrambi i temi, con indicatore attivo "a strati" in ottone. Il controllo segmentato attivo è un blocco Inchiostro. La scansione è nella barra comandi.
+- **Telefono (≤760 px):** barra superiore e dock inferiore Inchiostro che incorniciano il piano, come il portale sopra il piatto di stampa. Il dock è una lastra a filo del bordo, con il pulsante *Scansiona* come blocco d'ottone in rilievo. Titoli grandi in Archivo Black.
+- **Tablet (761–1180 px):** rail verticale stretta in Inchiostro.
+- **Schermata PIN:** piano Inchiostro con texture a strati, tastierino a tasti squadrati e indicatori PIN a barre.
+
+## Correzioni incluse
+- La chiusura dell'editor (Annulla, X, Esc, clic fuori) non funzionava per un `ReferenceError: fromEditor`.
+- Nel menu mobile *Riconosci Bobina* e *Archivio* mostravano "undefined" al posto dell'icona.
+- Il pulsante "Chiudi" dell'editor su telefono sovrapponeva testo e freccia.
+- La sottolineatura scorrevole sotto la sidebar desktop era fuori posizione.
+
+## Struttura degli stili
+`officina_v7.css` è caricato per ultimo e contiene l'intera identità v7: token per i temi chiaro e scuro e override dei componenti. Gli strati precedenti (`styles.css`, `pwa.css`, `atelier_v6.css`) restano come base strutturale. Cache e Service Worker: `?v=7.0.0`, `pv-studio-7.0.0-app1`.

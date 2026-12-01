@@ -114,7 +114,7 @@
   --frame-line: rgba(214, 224, 235, 0.12);
   --frame-text: #ECEFF2;
   --frame-muted: #9AA3AE;
-  --frame-accent: #34C3B4;
+  --frame-accent: #E2A93B;
   --frame-on-accent: #062421;
   --header-h: 56px;
 }
@@ -136,11 +136,11 @@
   --text-muted: #96A0AC;
 
   --primary-rgb: 52 195 180;
-  --primary: #34C3B4;
+  --primary: #E2A93B;
   --primary-hover: #4FD3C5;
-  --primary-grad: #34C3B4;
-  --primary-soft: rgba(52, 195, 180, 0.13);
-  --primary-ring: rgba(52, 195, 180, 0.34);
+  --primary-grad: #E2A93B;
+  --primary-soft: rgba(226, 169, 59, 0.13);
+  --primary-ring: rgba(226, 169, 59, 0.34);
   --on-primary: #062421;
 
   --copper-rgb: 245 200 66;
@@ -3465,7 +3465,7 @@ body.sidebar-collapsed .nav-item {
 }
 .nav-item:hover { background: rgba(255, 255, 255, 0.04); color: var(--frame-text); }
 .nav-item.active {
-  background: linear-gradient(180deg, transparent 0%, rgba(52, 195, 180, 0.08) 100%);
+  background: linear-gradient(180deg, transparent 0%, rgba(226, 169, 59, 0.08) 100%);
   color: var(--frame-text);
   border: none;
   font-weight: 600;
@@ -4196,7 +4196,7 @@ body.density-compact .filament-card-body {
 .smdb-item { border-radius: 3px !important; }
 .viewer3d-stage { border-radius: 6px; }
 .viewer3d-badge { border-radius: 3px; border-color: rgba(245, 200, 66, 0.35); }
-.v3d-swatch.cobalt { background: #34C3B4; }
+.v3d-swatch.cobalt { background: #E2A93B; }
 .v3d-swatch.copper { background: #F5C842; }
 .maint-banner { border-radius: 0; }
 
@@ -4235,7 +4235,7 @@ body.density-compact .filament-card-body {
 .lock-card p { color: #5B636E; }
 .pin-input {
   background: #1A1D22;
-  color: #34C3B4;
+  color: #E2A93B;
   border: none;
   border-radius: 6px;
   font-family: var(--mono);
@@ -5064,7 +5064,7 @@ svg.ico { stroke-width: var(--ico-stroke); }
   }
   .btn-cta-new:hover {
     transform: translateY(-1px);
-    box-shadow: 0 6px 18px -6px rgba(52, 195, 180, 0.55), inset 0 -2px 0 rgba(0, 0, 0, 0.18);
+    box-shadow: 0 6px 18px -6px rgba(226, 169, 59, 0.55), inset 0 -2px 0 rgba(0, 0, 0, 0.18);
   }
   .btn-cta-new:active {
     transform: translateY(0) scale(0.97);

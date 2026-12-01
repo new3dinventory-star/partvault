@@ -220,31 +220,24 @@ window.PVClientCardShare = (() => {
     ctx.restore();
   }
 
-  function drawDefaultEmblem(ctx, cx, cy, size) {
+  // Marchio PartVault "Strato": P affettata in strati, l'ultimo in ottone (griglia 64).
+  function drawDefaultEmblem(ctx, cx, cy, size, bodyColor = '#E4E9EC', plateColor = '#4B6172') {
     ctx.save();
-    const r = size * 0.44;
-    ctx.beginPath();
-    for (let i = 0; i < 6; i++) {
-      const ang = (Math.PI / 3) * i - Math.PI / 2;
-      const px = cx + r * Math.cos(ang);
-      const py = cy + r * Math.sin(ang);
-      if (i === 0) ctx.moveTo(px, py);
-      else ctx.lineTo(px, py);
-    }
-    ctx.closePath();
-    ctx.strokeStyle = '#34C3B4';
-    ctx.lineWidth = 4;
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(cx, cy);
-    ctx.lineTo(cx, cy + r);
-    ctx.moveTo(cx, cy);
-    ctx.lineTo(cx - r * Math.cos(Math.PI / 6), cy - r * Math.sin(Math.PI / 6));
-    ctx.moveTo(cx, cy);
-    ctx.lineTo(cx + r * Math.cos(Math.PI / 6), cy - r * Math.sin(Math.PI / 6));
-    ctx.strokeStyle = '#F5C842';
-    ctx.lineWidth = 3;
-    ctx.stroke();
+    const s = size / 64;
+    const ox = cx - 32 * s;
+    const oy = cy - 32 * s;
+    const ys = [13, 19.4, 25.8, 32.2, 38.6, 45];
+    const segs = [[[17, 43]], [[17, 28], [38, 47]], [[17, 28], [38, 47]], [[17, 43]], [[17, 28]], [[17, 28]]];
+    ys.forEach((y, i) => {
+      segs[i].forEach(([a, b]) => {
+        roundRectPath(ctx, ox + a * s, oy + y * s, (b - a) * s, 5 * s, 1.2 * s);
+        ctx.fillStyle = i === 0 ? '#E2A93B' : bodyColor;
+        ctx.fill();
+      });
+    });
+    roundRectPath(ctx, ox + 13 * s, oy + 52.4 * s, 38 * s, 1.6 * s, 0.8 * s);
+    ctx.fillStyle = plateColor;
+    ctx.fill();
     ctx.restore();
   }
 
@@ -254,37 +247,37 @@ window.PVClientCardShare = (() => {
     const isDark = theme === 'dark';
 
     const PAL = isDark ? {
-      bg: '#13171E',
-      surface: '#1C222C',
-      surfaceAlt: '#171C24',
-      border: '#2D3746',
-      headerBg: '#0E1218',
-      headerBorder: '#26303D',
-      text: '#F5F7FA',
-      textSec: '#C2CCD9',
-      textMuted: '#8996A8',
-      accent: '#34C3B4',
-      accentSoft: 'rgba(52, 195, 180, 0.14)',
-      copper: '#E39A5C',
-      priceBg: 'rgba(52, 195, 180, 0.13)',
-      priceBorder: 'rgba(52, 195, 180, 0.45)',
-      heroBg: '#0E1218'
+      bg: '#0E1821',
+      surface: '#15222D',
+      surfaceAlt: '#1B2A37',
+      border: '#26394A',
+      headerBg: '#13212D',
+      headerBorder: '#26394A',
+      text: '#E7ECEF',
+      textSec: '#B3C0CA',
+      textMuted: '#7F8E9B',
+      accent: '#E8B04A',
+      accentSoft: 'rgba(232, 176, 74, 0.14)',
+      copper: '#E8B04A',
+      priceBg: 'rgba(232, 176, 74, 0.12)',
+      priceBorder: 'rgba(232, 176, 74, 0.45)',
+      heroBg: '#0A131B'
     } : {
-      bg: '#F3F5F8',
-      surface: '#FFFFFF',
-      surfaceAlt: '#ECEFF4',
-      border: '#DFE5EE',
-      headerBg: '#171C23',
-      headerBorder: '#2B3340',
-      text: '#131820',
-      textSec: '#3E4A5A',
-      textMuted: '#687689',
-      accent: '#188E82',
-      accentSoft: 'rgba(24, 142, 130, 0.10)',
-      copper: '#B8642B',
-      priceBg: '#ECF8F6',
-      priceBorder: '#A3DDD6',
-      heroBg: '#E9EDF3'
+      bg: '#E8EAE7',
+      surface: '#FBFBFA',
+      surfaceAlt: '#F0F2EF',
+      border: '#D5DAD6',
+      headerBg: '#13212D',
+      headerBorder: '#26394A',
+      text: '#13212D',
+      textSec: '#384957',
+      textMuted: '#5F6E7A',
+      accent: '#8F5F0C',
+      accentSoft: 'rgba(226, 169, 59, 0.16)',
+      copper: '#8F5F0C',
+      priceBg: 'rgba(226, 169, 59, 0.14)',
+      priceBorder: 'rgba(226, 169, 59, 0.6)',
+      heroBg: '#E1E5E2'
     };
 
     const FONT = '"Fira Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
@@ -344,9 +337,8 @@ window.PVClientCardShare = (() => {
     ctx.fillRect(0, 0, W, headerH);
 
     const barGrad = ctx.createLinearGradient(0, 0, W, 0);
-    barGrad.addColorStop(0, '#34C3B4');
-    barGrad.addColorStop(0.62, '#34C3B4');
-    barGrad.addColorStop(1, '#E09156');
+    barGrad.addColorStop(0, '#E2A93B');
+    barGrad.addColorStop(1, '#E2A93B');
     ctx.fillStyle = barGrad;
     ctx.fillRect(0, 0, W, 8);
 
@@ -356,9 +348,9 @@ window.PVClientCardShare = (() => {
     const logoX = M, logoY = 34, logoS = 78;
     ctx.save();
     roundRectPath(ctx, logoX, logoY, logoS, logoS, 18);
-    ctx.fillStyle = '#222933';
+    ctx.fillStyle = '#13212D';
     ctx.fill();
-    ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+    ctx.strokeStyle = 'rgba(220,232,242,0.14)';
     ctx.lineWidth = 2;
     ctx.stroke();
     if (logoImg) {
@@ -373,16 +365,16 @@ window.PVClientCardShare = (() => {
     ctx.restore();
 
     const brandTextX = logoX + logoS + 22;
-    ctx.fillStyle = '#F3F6FA';
+    ctx.fillStyle = '#E4E9EC';
     ctx.font = `700 32px ${FONT}`;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
     const compClip = studio.companyName.length > 26 ? studio.companyName.slice(0, 25) + '…' : studio.companyName;
     ctx.fillText(compClip, brandTextX, 42);
 
-    ctx.fillStyle = '#9BA7B8';
-    ctx.font = `600 15.5px ${FONT}`;
-    ctx.fillText('SCHEDA PRODOTTO', brandTextX, 84);
+    ctx.fillStyle = '#8A9BAA';
+    ctx.font = `600 17px ${FONT}`;
+    ctx.fillText('Scheda prodotto', brandTextX, 84);
 
     if (pubStatus) {
       ctx.save();
@@ -392,12 +384,12 @@ window.PVClientCardShare = (() => {
       const stX = W - M - stW;
       const stY = 53;
       roundRectPath(ctx, stX, stY, stW, 40, 999);
-      ctx.fillStyle = 'rgba(52, 195, 180, 0.16)';
+      ctx.fillStyle = 'rgba(226, 169, 59, 0.16)';
       ctx.fill();
-      ctx.strokeStyle = 'rgba(52, 195, 180, 0.62)';
+      ctx.strokeStyle = 'rgba(226, 169, 59, 0.62)';
       ctx.lineWidth = 2;
       ctx.stroke();
-      ctx.fillStyle = '#7CEAE0';
+      ctx.fillStyle = '#E8B04A';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(stTxt, stX + stW / 2, stY + 20.5);
@@ -423,7 +415,7 @@ window.PVClientCardShare = (() => {
       ctx.strokeStyle = PAL.border;
       ctx.lineWidth = 2;
       ctx.stroke();
-      drawDefaultEmblem(ctx, W / 2, y + heroH * 0.42, 94);
+      drawDefaultEmblem(ctx, W / 2, y + heroH * 0.42, 94, isDark ? '#E4E9EC' : '#13212D', isDark ? '#4B6172' : '#9AA8B3');
       ctx.fillStyle = PAL.textMuted;
       ctx.font = `500 22px ${FONT}`;
       ctx.textAlign = 'center';

@@ -2153,7 +2153,7 @@
     $('theme-toggle-label').textContent = isDark ? 'Chiaro' : 'Scuro';
 
     const metaTheme = document.querySelector('meta[name="theme-color"]');
-    if (metaTheme) metaTheme.setAttribute('content', isDark ? '#0B0C0E' : '#F5F4F0');
+    if (metaTheme) metaTheme.setAttribute('content', isDark ? '#0A131B' : '#13212D');
 
     const isCompact = state.settings.density === 'compact';
     document.body.classList.toggle('density-compact', isCompact);
@@ -8184,12 +8184,10 @@
         try { URL.revokeObjectURL(ph.url); } catch { /* ignore */ }
       }
     }
-    if (fromEditor) {
-      setEditorDirty(false);
-      closeModal('editor-modal');
-    } else {
-      closeModal('part-summary-modal');
-    }
+    // v7.0.0: la variabile "fromEditor" non esisteva in questo scope e la chiusura
+    // lanciava ReferenceError. Tutti i chiamanti chiudono l'editor.
+    setEditorDirty(false);
+    closeModal('editor-modal');
   }
 
   function getEditorTotalProductionCost() {
