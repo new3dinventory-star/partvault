@@ -1,8 +1,8 @@
-// PartVault Studio PWA — service worker v8.0.0
+// PartVault Studio PWA — service worker v9.0.0
 // Per pubblicare un aggiornamento incrementa VERSION.
 // L'installazione scarica i file scavalcando la cache HTTP del browser (GitHub Pages
 // la tiene 10 minuti): senza { cache: 'reload' } la nuova versione partiva con file vecchi.
-const VERSION = 'pv-studio-8.0.0-app1';
+const VERSION = 'pv-studio-9.0.0-app1';
 const ASSETS = [
   './',
   './index.html',
@@ -13,6 +13,8 @@ const ASSETS = [
   './spool_recognizer.css',
   './client_card_share.css',
   './partvault.css',
+  './features_v9.css',
+  './print_v9.css',
   './platform.js',
   './db.js',
   './combobox.js',
@@ -30,6 +32,8 @@ const ASSETS = [
   './app.js',
   './pwa.js',
   './layout_v8.js',
+  './dashboard.js',
+  './showroom.js',
   './fonts/FiraSans-Light.woff2',
   './fonts/FiraSans-Regular.woff2',
   './fonts/FiraSans-Medium.woff2',

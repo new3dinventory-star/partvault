@@ -1,6 +1,52 @@
-# PartVault Studio v8.0.0 — "Banco" (Standalone PWA)
+# PartVault Studio v9.0.0 — "Banco" (Standalone PWA)
 
 Web App progressiva autonoma per officina di stampa 3D (Smartphone, Tablet e PC).
+
+## Novità v9.0.0
+**Dashboard** (nuova pagina d'apertura, Alt+0)
+- Data del giorno e quattro riquadri cliccabili: In stampa, Da consegnare, Sotto scorta, Bobine basse.
+- **Coda per stampante** su una linea del tempo: in stampa per primo (tempo residuo), poi i lavori in coda, con l'orario in cui ogni stampante si libera.
+- Elenchi d'azione:
+  - Da consegnare, con "Consegnato" o "+N a scaffale" per gli ordini di magazzino.
+  - Sotto scorta, con "Metti in coda" e l'ordine già compilato.
+  - Bobine da riordinare, con il link d'acquisto.
+- Grafici: ricambi più richiesti e valore a magazzino per marca.
+- Telefono: Dashboard come prima voce del dock e blocco Scansiona in testa. Impostazioni passa nel menu ⋯.
+
+**Vista Cliente rifatta da zero: "Vetrina"**
+- Una pagina a sé, pensata per chi compra.
+- Mostra: foto, compatibilità ("Per Panatta Monolith"), materiale, misure, peso, riferimento, prezzo (o "Prezzo su richiesta") e disponibilità ("Disponibile subito" / "Su ordinazione").
+- Nasconde: stati interni, costi, margini, giacenze in pezzi, note d'officina, revisioni, file CAD. Non compaiono i ricambi "Da sistemare" né, se impostato, quelli in revisione.
+- Filtri per marca e modello, ricerca, scheda prodotto con galleria, 3D, PDF e condivisione.
+- **Richiesta**: il cliente sceglie ricambi e quantità e invia la lista (condivisione, WhatsApp o copia) con il totale indicativo.
+- Si esce solo con il PIN.
+
+**Novità grafiche**
+- **Copertine dai file 3D**: per i ricambi con file 3D e senza foto, la Dashboard crea una vista isometrica pulita, nel colore del filamento collegato o in grafite.
+- **Stampe con la nuova identità**: scheda prodotto, preventivo, listino PDF ed etichette A4. Le misure delle etichette restano invariate.
+- **Colore del filamento** come anello sulla miniatura di ogni ricambio collegato.
+- **Marchio animato**: all'avvio e sulla schermata PIN il logo si "stampa" strato per strato. L'animazione si disattiva con "riduci movimento".
+- **Modalità guanti** (menu ⋯ su telefono): tasti e testi più grandi, contrasto pieno. La scelta resta salvata sul dispositivo.
+
+**Tecnica**
+- `dashboard.js`, `showroom.js`, `features_v9.css`, `print_v9.css`.
+- `window.PVApp` in `app.js` è un ponte che espone lo stato in lettura e le azioni già esistenti.
+- `Viewer3D.setCustomColor()`.
+- Service Worker `pv-studio-9.0.0-app1`.
+
+## Novità v8.1.0 — Audit UI, UX ed ergonomia
+Misurato su 32 combinazioni (desktop e telefono × tema chiaro e scuro × 8 schermate):
+- **Contrasto WCAG AA:** da 110 testi sotto soglia a 0. Grigi secondari, stati (Adattabile, In coda), pillole affidabilità e badge del menu sono stati ricalibrati.
+- **Corpo minimo 12px** per i testi d'interfaccia (prima molti a 10,5–11px): da 478 casi a 0. Restano sotto solo i numeri nei badge del menu.
+- **Bersagli touch:** 44px su telefono per pulsanti, filtri, select, schede dell'editor e menu ⋯. La spunta preventivo ha un'area di tocco da 44px con il segno da 24px. Su desktop i comandi sono alti almeno 32px.
+- **Tastiera:** le schede ricambio si raggiungono con Tab e si aprono con Invio o Spazio. I pulsanti a sola icona della rail hanno un nome accessibile e un'etichetta che appare al passaggio o al focus.
+- **Telefono:**
+  - Un solo punto per ogni azione: tolti i pulsanti Scansiona/Colore doppi accanto alla ricerca, che ora ha tutta la larghezza.
+  - La scheda articolo si chiude con la freccia ← in alto a sinistra.
+  - L'ubicazione in giacenza va a capo invece di troncarsi.
+  - La fine della lista resta sempre visibile sopra FAB e dock.
+  - Il riepilogo dell'Archivio è in griglia 2×2.
+- **Testi:** etichette in maiuscola solo all'inizio, come si usa in italiano ("Salva ricambio", "Nuovo ordine"). I titoli della barra sono uguali alle voci del menu (Ordini, Filamenti, Archivio). Pulsanti più corti nell'Archivio ("Per ricambio", "Tabella"). Corretto lo spazio in "File senza ricambio (0)".
 
 ## Novità v8.0.0 — Nuovo impianto
 **Desktop (>1180 px): elenco + scheda**
@@ -25,7 +71,7 @@ Web App progressiva autonoma per officina di stampa 3D (Smartphone, Tablet e PC)
 - Gli strati di restyling precedenti (`atelier_v6.css`, `officina_v7.css`) sono stati **rimossi**.
 - `styles.css` e `pwa.css` restano come base strutturale: stampa A4, etichette QR e termiche, scanner, gesti mobile.
 - `layout_v8.js` (piccolo, senza logica dati) gestisce il pannello dettaglio docked, la riga evidenziata, ↑/↓ e il blocco Scansiona mobile.
-- Cache e Service Worker: `?v=8.0.0`, `pv-studio-8.0.0-app1`.
+- Cache e Service Worker: `?v=8.1.0`, `pv-studio-8.1.0-app1`.
 
 ## Correzioni (dalla v7)
 - La chiusura dell'editor andava in errore (`ReferenceError: fromEditor`).

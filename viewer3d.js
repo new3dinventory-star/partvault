@@ -1007,6 +1007,18 @@ const Viewer3D = (() => {
     requestRender();
   }
 
+  // v9: colore libero (es. colore reale del filamento) per le copertine generate.
+  function setCustomColor(hex) {
+    const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || '').trim());
+    if (!m) return false;
+    const n = parseInt(m[1], 16);
+    const c = [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
+    MATERIALS.custom = { color: c, spec: 0.28, shininess: 24.0 };
+    activeMaterial = 'custom';
+    requestRender();
+    return true;
+  }
+
   function setMaterial(name) {
     if (MATERIALS[name]) {
       activeMaterial = name;
@@ -1159,6 +1171,7 @@ const Viewer3D = (() => {
     estimateWeightShellCore,
     setPresetView,
     setMaterial,
+    setCustomColor,
     resetCamera,
     toggleAutoRotate,
     toggleWireframe,

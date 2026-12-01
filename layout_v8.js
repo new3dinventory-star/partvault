@@ -12,7 +12,7 @@
   const mqPhone = window.matchMedia('(max-width: 760px)');
 
   const SUMMARY_ID = 'part-summary-modal';
-  const VIEWS = ['catalog', 'queue', 'filaments', 'assets', 'settings'];
+  const VIEWS = ['dashboard', 'catalog', 'queue', 'filaments', 'assets', 'settings'];
 
   function summaryOpen() {
     const m = $(SUMMARY_ID);
@@ -35,6 +35,84 @@
     });
   }
 
+  // Ogni titolo di scheda è raggiungibile con Tab e si apre con Invio o Spazio.
+  function enhanceCards() {
+    document.querySelectorAll('#catalog-grid .part-card .card-title:not([tabindex])').forEach((t) => {
+      t.tabIndex = 0;
+      t.setAttribute('role', 'button');
+      t.setAttribute('aria-label', 'Apri scheda ' + t.textContent.trim());
+    });
+    // Colore reale del filamento collegato: un anello sulla miniatura.
+    const A = window.PVApp;
+    if (!A) return;
+    document.querySelectorAll('#catalog-grid .part-card').forEach((card) => {
+      const media = card.querySelector('.card-media');
+      if (!media) return;
+      const part = A.state.parts.find((p) => p.id === card.dataset.partId);
+      const fil = part && part.filamentId ? A.findFilamentById(part.filamentId) : null;
+      let dot = media.querySelector('.pv-fil-dot');
+      if (!fil) { if (dot) dot.remove(); return; }
+      if (!dot) { dot = document.createElement('span'); dot.className = 'pv-fil-dot'; media.appendChild(dot); }
+      dot.style.setProperty('--c', fil.colorHex || '#6b7280');
+      dot.title = `${fil.model || ''} ${fil.type || ''} · ${fil.colorName || ''}`.trim();
+    });
+  }
+
+  // Modalità guanti: tasti e testi più grandi, contrasto massimo. Resta su questo dispositivo.
+  const GLOVES_KEY = 'pv_gloves_mode';
+  function applyGloves(on) {
+    document.documentElement.classList.toggle('pv-gloves', on);
+    const lbl = $('pv-menu-gloves');
+    if (lbl) lbl.textContent = on ? 'Accesa' : 'Spenta';
+  }
+  window.PVGloves = {
+    toggle() {
+      const on = !document.documentElement.classList.contains('pv-gloves');
+      try { localStorage.setItem(GLOVES_KEY, on ? '1' : '0'); } catch { /* storage non disponibile */ }
+      applyGloves(on);
+    }
+  };
+  try { applyGloves(localStorage.getItem(GLOVES_KEY) === '1'); } catch { /* storage non disponibile */ }
+
+  // Schermata PIN: il marchio si "stampa" strato per strato (solo con il logo predefinito).
+  function animateLockMark() {
+    const img = $('lock-logo-img');
+    if (!img || !window.PVMark || img.dataset.pvMark) return;
+    const src = img.getAttribute('src') || '';
+    if (src.startsWith('data:')) return;
+    img.dataset.pvMark = '1';
+    const wrap = document.createElement('span');
+    wrap.className = 'pv-lock-mark';
+    wrap.innerHTML = window.PVMark.svg(88);
+    img.insertAdjacentElement('afterend', wrap);
+    img.classList.add('pv-lock-img-hidden');
+    // Se l'officina carica il proprio logo, si torna a mostrare quello.
+    new MutationObserver(() => {
+      const custom = (img.getAttribute('src') || '').startsWith('data:');
+      img.classList.toggle('pv-lock-img-hidden', !custom);
+      wrap.hidden = custom;
+    }).observe(img, { attributes: true, attributeFilter: ['src'] });
+  }
+
+  // Pulsanti a sola icona nella rail desktop: nome accessibile ed etichetta al passaggio.
+  function labelRail() {
+    const tips = {
+      'btn-new-part': 'Nuovo ricambio (N)',
+      'btn-showroom-enter': 'Vista Cliente',
+      'btn-sync-now': 'Sincronizza con Google Drive',
+      'btn-theme-toggle': 'Cambia tema chiaro / scuro',
+      'btn-lock-now': 'Blocca con PIN',
+    };
+    Object.entries(tips).forEach(([id, label]) => {
+      const el = $(id);
+      if (!el) return;
+      el.dataset.tip = label;
+      el.setAttribute('aria-label', label);
+    });
+    const close = document.querySelector('#part-summary-modal .modal-header > [data-close-modal]');
+    if (close) close.setAttribute('aria-label', 'Chiudi scheda');
+  }
+
   function syncDetailState() {
     const docked = mqDesk.matches && summaryOpen() && !document.body.classList.contains('client-mode');
     if (document.body.classList.contains('pv-detail-open') !== docked) {
@@ -55,7 +133,7 @@
       const sec = $('view-' + v);
       if (sec && !sec.classList.contains('hidden')) return v;
     }
-    return 'catalog';
+    return 'dashboard';
   }
 
   function syncView() {
@@ -133,8 +211,23 @@
     if (psmId) new MutationObserver(markCurrentRow).observe(psmId, { childList: true, characterData: true, subtree: true });
     ['catalog-grid', 'catalog-table-body'].forEach((id) => {
       const el = $(id);
-      if (el) new MutationObserver(markCurrentRow).observe(el, { childList: true });
+      if (el) new MutationObserver(() => { enhanceCards(); markCurrentRow(); }).observe(el, { childList: true });
     });
+    const grid = $('catalog-grid');
+    if (grid) {
+      grid.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        const t = e.target.closest('.card-title[role="button"]');
+        if (!t) return;
+        e.preventDefault();
+        t.click();
+      });
+    }
+    labelRail();
+    enhanceCards();
+    animateLockMark();
+    if (window.PVApp) window.PVApp.onChange(enhanceCards);
+    else setTimeout(() => { if (window.PVApp) window.PVApp.onChange(enhanceCards); }, 300);
     VIEWS.forEach((v) => {
       const sec = $('view-' + v);
       if (sec) new MutationObserver(syncView).observe(sec, { attributes: true, attributeFilter: ['class'] });

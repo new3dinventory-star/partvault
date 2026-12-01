@@ -100,7 +100,7 @@
     photoUrlInFlight: new Map(),
     selectedQuoteIds: new Set(),
     quoteDraftItems: [], // { partId, qty, unitPrice }
-    activeView: 'catalog',
+    activeView: 'dashboard',
     // Catalog filters
     search: '',
     statusFilter: 'all',
@@ -517,6 +517,7 @@
     await Platform.setStorage('filaments_v1', state.filaments);
     updateNavCounts();
     refreshFilamentPickerOptions();
+    pvNotify();
     if (triggerSync) await markPendingSync();
   }
 
@@ -1168,6 +1169,7 @@
     markSelfStorageWrite();
     await Platform.setStorage('printQueue_v1', state.printQueue);
     updateNavCounts();
+    pvNotify();
     if (triggerSync) await markPendingSync();
   }
 
@@ -1709,17 +1711,19 @@
     });
     requestAnimationFrame(() => syncSlidingTabInk($('main-nav-tabs'), '.nav-item.active'));
 
-    ['catalog', 'queue', 'filaments', 'assets', 'settings'].forEach((v) => {
-      $('view-' + v).classList.toggle('hidden', v !== viewName);
+    ['dashboard', 'catalog', 'queue', 'filaments', 'assets', 'settings'].forEach((v) => {
+      const sec = $('view-' + v);
+      if (sec) sec.classList.toggle('hidden', v !== viewName);
     });
 
-    const labels = { catalog: 'Ricambi', queue: 'Ordini & Stampa', filaments: 'Libreria Filamenti', assets: 'Archivio Media', settings: 'Impostazioni' };
+    const labels = { dashboard: 'Dashboard', catalog: 'Ricambi', queue: 'Ordini', filaments: 'Filamenti', assets: 'Archivio', settings: 'Impostazioni' };
     $('topbar-view-label').textContent = labels[viewName] || 'Studio';
 
     updateSearchPlaceholder();
     updateResetFiltersVisibility();
 
-    if (viewName === 'catalog') renderCatalog();
+    if (viewName === 'dashboard') { if (window.PVDashboard) window.PVDashboard.render(); }
+    else if (viewName === 'catalog') renderCatalog();
     else if (viewName === 'queue') renderQueueView();
     else if (viewName === 'filaments') renderFilamentsView();
     else if (viewName === 'assets') renderAssetsView();
@@ -1808,7 +1812,7 @@
     if (form) form.classList.toggle('editor-quick-mode', isQuick);
     const btn = $('btn-editor-mode-toggle');
     if (btn) {
-      btn.textContent = isQuick ? 'Campi Avanzati' : 'Vista Rapida';
+      btn.textContent = isQuick ? 'Campi avanzati' : 'Vista rapida';
       btn.classList.toggle('btn-primary', isQuick);
     }
     const hint = $('editor-quick-hint');
@@ -1853,7 +1857,7 @@
     if (state.statusFilter !== 'all') {
       chips.push({
         label: state.statusFilter === 'low-stock'
-          ? 'Filtro: Sotto Scorta'
+          ? 'Filtro: Sotto scorta'
           : state.statusFilter === 'has-3d'
             ? 'Filtro: Con file 3D'
           : state.statusFilter === 'alerts'
@@ -2011,7 +2015,7 @@
       $('lock-subtitle').textContent = 'Inserisci il PIN per tornare allo studio operativo completo.';
       $('lock-cancel-btn').classList.remove('hidden');
     } else {
-      $('lock-title').textContent = 'Accesso Protetto';
+      $('lock-title').textContent = 'Accesso protetto';
       $('lock-subtitle').textContent = 'Inserisci il PIN per accedere all\'archivio PartVault.';
       $('lock-cancel-btn').classList.add('hidden');
     }
@@ -2436,6 +2440,7 @@
     else if (state.activeView === 'queue') renderQueueView();
     else if (state.activeView === 'filaments') renderFilamentsView();
     else if (state.activeView === 'assets') await renderAssetsView();
+    pvNotify();
   }
 
   // ---------- Quick Stock Stepper (+/- directly on Catalog Card!) ----------
@@ -2481,6 +2486,7 @@
 
     await PartDB.savePart(part);
     await markPendingSync();
+    pvNotify();
     if (opts && opts.skipUndo) {
       showToast(`Giacenza ${part.id} ripristinata a ${next} pz.`, 'info');
     } else {
@@ -3133,7 +3139,7 @@
     if (fmtKey === 'a4') {
       const header = document.createElement('div');
       header.className = 'print-header';
-      const titleLbl = req.kind === 'filament' ? 'Etichette Libreria Filamenti QR' : 'Etichette Magazzino QR';
+      const titleLbl = req.kind === 'filament' ? 'Etichette Libreria filamenti QR' : 'Etichette Magazzino QR';
       header.innerHTML = `<div class="print-company"></div><div class="print-meta">${titleLbl} · ${today}<br>${req.items.length} etichette</div>`;
       appendPrintBrandBlock(header, company);
       sheet.appendChild(header);
@@ -3720,7 +3726,7 @@
             b3d.type = 'button';
             b3d.className = 'card-3d-pill';
             b3d.textContent = '3D ↻';
-            b3d.title = 'Apri Anteprima 3D Interattiva';
+            b3d.title = 'Apri Anteprima 3D interattiva';
             b3d.dataset.action = 'view-3d';
             b3d.dataset.partId = part.id;
             botPills.appendChild(b3d);
@@ -4940,7 +4946,7 @@
     const job = state.printQueue.find((j) => j.id === state.editingJobId);
     if (!job) return;
     const ok = await showConfirm({
-      title: 'Elimina Ordine dalla Coda',
+      title: 'Elimina ordine dalla Coda',
       message: `Rimuovere l'ordine per ${job.partId} (×${job.qty}) dalla coda di stampa?`,
       okText: 'Elimina',
       danger: true
@@ -6614,7 +6620,7 @@
     let code = $('fil-code').value.trim().toUpperCase();
 
     if (!model || !type || !colorName) {
-      showToast('Compila Modello / Marca, Tipo Materiale e Colore.', 'error');
+      showToast('Compila Modello / Marca, Tipo materiale e Colore.', 'error');
       return;
     }
     if (!code) code = generateFilamentCode(model, type, colorName, state.editingFilamentId);
@@ -8030,7 +8036,7 @@
 
     if (!sourceId) {
       const defaultBrand = state.taxonomy.brands.length === 1 ? state.taxonomy.brands[0].name : '';
-      $('editor-title').textContent = 'Nuovo Ricambio';
+      $('editor-title').textContent = 'Nuovo ricambio';
       $('f-name').value = '';
       brandCombo.setValue(defaultBrand);
       syncModelComboboxForBrand(defaultBrand);
@@ -8646,7 +8652,7 @@
         btn3d.type = 'button';
         btn3d.className = 'btn btn-xs btn-copper';
         btn3d.textContent = '3D';
-        btn3d.title = 'Apri Anteprima 3D Interattiva';
+        btn3d.title = 'Apri Anteprima 3D interattiva';
         btn3d.addEventListener('click', async () => {
           if (item.blob) await open3DViewerForBlob(item.blob, item.name, state.editingPartId || $('f-id').value.trim());
           else await open3DViewerForFileId(item.id, item.name, state.editingPartId || $('f-id').value.trim());
@@ -9224,7 +9230,7 @@
 
     const header = document.createElement('div');
     header.className = 'print-header';
-    header.innerHTML = `<div class="print-company"></div><div class="print-meta">Scheda Prodotto<br><strong>${today}</strong></div>`;
+    header.innerHTML = `<div class="print-company"></div><div class="print-meta">Scheda prodotto<br><strong>${today}</strong></div>`;
     appendPrintBrandBlock(header, company);
 
     const title = document.createElement('h1');
@@ -9760,7 +9766,7 @@
 
   function openGoogleSheetInTab() {
     if (!state.settings.sheetsSpreadsheetId) {
-      showToast('Crea prima il Foglio Google cliccando "Aggiorna Foglio Google Ora".', 'info');
+      showToast('Crea prima il Foglio Google cliccando "Aggiorna foglio Google ora".', 'info');
       return;
     }
     const url = `https://docs.google.com/spreadsheets/d/${encodeURIComponent(state.settings.sheetsSpreadsheetId)}/edit`;
@@ -10109,37 +10115,38 @@
     const items = [];
     const match = (text) => !q || String(text || '').toLowerCase().includes(q);
 
-    // 1. Azioni Rapide
+    // 1. Azioni rapide
     const actions = [];
     if (!state.clientMode) {
       actions.push(
-        { id: 'act-new-part', group: 'Azioni Rapide', title: 'Nuovo Ricambio', sub: 'Crea un nuovo ricambio in magazzino', badge: 'N', run: () => openEditor(null) },
-        { id: 'act-new-job', group: 'Azioni Rapide', title: 'Nuovo Ordine in Coda di Stampa', sub: 'Pianifica un pezzo da stampare per un cliente', badge: 'Coda', run: () => openQueueModal(null, null) },
-        { id: 'act-smart-spool', group: 'Azioni Rapide', title: 'Riconosci Bobina (Smart Scan)', sub: 'Identifica o registra bobine da Barcode, QR, Colore CIEDE2000 e NFC', badge: 'SMART', run: () => { if (window.PVSpoolRecognizer) window.PVSpoolRecognizer.open({ tab: 'local' }); } },
-        { id: 'act-new-fil', group: 'Azioni Rapide', title: 'Nuovo Filamento in Libreria', sub: 'Registra una bobina con codice Modello-Tipo-Colore', badge: 'Bobina', run: () => openFilamentModal(null, false) },
-        { id: 'act-cat-pdf', group: 'Azioni Rapide', title: 'Esporta Listino Catalogo PDF', sub: 'Genera catalogo commerciale multi-pagina filtrato', badge: 'PDF', run: () => openCatalogPdfModal() },
-        { id: 'act-sync', group: 'Azioni Rapide', title: 'Sincronizza Google Drive Ora', sub: 'Allinea catalogo, filamenti, coda e file per marca', badge: 'Drive', run: () => runDriveSyncFlow({ silent: false, checkMetaFirst: false }) },
+        { id: 'act-new-part', group: 'Azioni rapide', title: 'Nuovo ricambio', sub: 'Crea un nuovo ricambio in magazzino', badge: 'N', run: () => openEditor(null) },
+        { id: 'act-new-job', group: 'Azioni rapide', title: 'Nuovo Ordine in Coda di Stampa', sub: 'Pianifica un pezzo da stampare per un cliente', badge: 'Coda', run: () => openQueueModal(null, null) },
+        { id: 'act-smart-spool', group: 'Azioni rapide', title: 'Riconosci bobina (Smart Scan)', sub: 'Identifica o registra bobine da Barcode, QR, Colore CIEDE2000 e NFC', badge: 'SMART', run: () => { if (window.PVSpoolRecognizer) window.PVSpoolRecognizer.open({ tab: 'local' }); } },
+        { id: 'act-new-fil', group: 'Azioni rapide', title: 'Nuovo Filamento in Libreria', sub: 'Registra una bobina con codice Modello-Tipo-Colore', badge: 'Bobina', run: () => openFilamentModal(null, false) },
+        { id: 'act-cat-pdf', group: 'Azioni rapide', title: 'Esporta Listino Catalogo PDF', sub: 'Genera catalogo commerciale multi-pagina filtrato', badge: 'PDF', run: () => openCatalogPdfModal() },
+        { id: 'act-sync', group: 'Azioni rapide', title: 'Sincronizza Google Drive Ora', sub: 'Allinea catalogo, filamenti, coda e file per marca', badge: 'Drive', run: () => runDriveSyncFlow({ silent: false, checkMetaFirst: false }) },
         ...(Platform.isExtension ? [
-          { id: 'act-sheets-sync', group: 'Azioni Rapide', title: 'Aggiorna Foglio Google Sheets Ora', sub: 'Sincronizza PartVault_Gestionale (5 schede + Dashboard KPI)', badge: 'Sheets', run: () => runGoogleSheetsSync({ silent: false }) },
-          { id: 'act-sheets-open', group: 'Azioni Rapide', title: 'Apri Foglio Google Gestionale ↗', sub: 'Apri PartVault_Gestionale su Google Sheets', badge: 'Sheets', run: () => openGoogleSheetInTab() },
-          { id: 'act-sidepanel', group: 'Azioni Rapide', title: 'Apri Pannello Laterale Chrome', sub: 'Versione compatta accanto a WhatsApp Web, Gmail o Amazon (Alt+Shift+P)', badge: 'Panel', run: openChromeSidePanel }
+          { id: 'act-sheets-sync', group: 'Azioni rapide', title: 'Aggiorna Foglio Google Sheets Ora', sub: 'Sincronizza PartVault_Gestionale (5 schede + Dashboard KPI)', badge: 'Sheets', run: () => runGoogleSheetsSync({ silent: false }) },
+          { id: 'act-sheets-open', group: 'Azioni rapide', title: 'Apri Foglio Google Gestionale ↗', sub: 'Apri PartVault_Gestionale su Google Sheets', badge: 'Sheets', run: () => openGoogleSheetInTab() },
+          { id: 'act-sidepanel', group: 'Azioni rapide', title: 'Apri Pannello Laterale Chrome', sub: 'Versione compatta accanto a WhatsApp Web, Gmail o Amazon (Alt+Shift+P)', badge: 'Panel', run: openChromeSidePanel }
         ] : []),
-        { id: 'act-client-mode', group: 'Azioni Rapide', title: 'Attiva Vista Cliente', sub: 'Oscura costi interni, tempi e note riservate', badge: 'Showroom', run: () => { setClientMode(true); showToast('Vista Cliente attiva.', 'info'); } },
+        { id: 'act-client-mode', group: 'Azioni rapide', title: 'Attiva Vista Cliente', sub: 'Oscura costi interni, tempi e note riservate', badge: 'Showroom', run: () => { setClientMode(true); showToast('Vista Cliente attiva.', 'info'); } },
+        { id: 'act-nav-dash', group: 'Navigazione', title: 'Vai alla Dashboard', sub: 'Oggi in officina: ordini, scorte, bobine', badge: 'Alt+0', run: () => switchView('dashboard') },
         { id: 'act-nav-cat', group: 'Navigazione', title: 'Vai a Ricambi', sub: 'Vista principale ricambi', badge: 'Alt+1', run: () => switchView('catalog') },
         { id: 'act-nav-queue', group: 'Navigazione', title: 'Vai a Ordini & Stampa', sub: 'Registro ordini e coda di stampa', badge: 'Alt+2', run: () => switchView('queue') },
-        { id: 'act-nav-fil', group: 'Navigazione', title: 'Vai a Libreria Filamenti', sub: 'Bobine, residui in grammi e link acquisto', badge: 'Alt+3', run: () => switchView('filaments') },
+        { id: 'act-nav-fil', group: 'Navigazione', title: 'Vai a Libreria filamenti', sub: 'Bobine, residui in grammi e link acquisto', badge: 'Alt+3', run: () => switchView('filaments') },
         { id: 'act-nav-assets', group: 'Navigazione', title: 'Vai a Archivio Media', sub: 'Bundle unificati e tabella DB completa', badge: 'Alt+4', run: () => switchView('assets') },
         { id: 'act-nav-set', group: 'Navigazione', title: 'Vai a Impostazioni', sub: 'Drive, Profili Stampante, Manutenzione e PIN', badge: 'Alt+5', run: () => switchView('settings') }
       );
     } else {
       actions.push(
-        { id: 'act-cat-pdf', group: 'Azioni Rapide', title: 'Esporta Listino Catalogo PDF', sub: 'Genera catalogo commerciale multi-pagina', badge: 'PDF', run: () => openCatalogPdfModal() },
-        { id: 'act-exit-cm', group: 'Azioni Rapide', title: 'Esci da Vista Cliente (PIN)', sub: 'Torna alla modalità operativa', badge: 'PIN', run: () => showLockScreen('exit-client') }
+        { id: 'act-cat-pdf', group: 'Azioni rapide', title: 'Esporta Listino Catalogo PDF', sub: 'Genera catalogo commerciale multi-pagina', badge: 'PDF', run: () => openCatalogPdfModal() },
+        { id: 'act-exit-cm', group: 'Azioni rapide', title: 'Esci da Vista Cliente (PIN)', sub: 'Torna alla modalità operativa', badge: 'PIN', run: () => showLockScreen('exit-client') }
       );
     }
     actions.push(
-      { id: 'act-theme', group: 'Azioni Rapide', title: state.settings.theme === 'light' ? 'Passa a Tema Scuro (Carbon Atelier)' : 'Passa a Tema Chiaro (Studio Paper)', sub: 'Alterna aspetto interfaccia', badge: 'Tema', run: async () => { state.settings.theme = state.settings.theme === 'light' ? 'dark' : 'light'; await saveSettings(); } },
-      { id: 'act-density', group: 'Azioni Rapide', title: state.settings.density === 'compact' ? 'Passa a Densità Comoda' : 'Passa a Densità Compatta', sub: 'Regola spaziatura schede e tabelle', badge: 'UI', run: async () => { state.settings.density = state.settings.density === 'compact' ? 'comfortable' : 'compact'; await saveSettings(); } }
+      { id: 'act-theme', group: 'Azioni rapide', title: state.settings.theme === 'light' ? 'Passa a Tema Scuro (Carbon Atelier)' : 'Passa a Tema Chiaro (Studio Paper)', sub: 'Alterna aspetto interfaccia', badge: 'Tema', run: async () => { state.settings.theme = state.settings.theme === 'light' ? 'dark' : 'light'; await saveSettings(); } },
+      { id: 'act-density', group: 'Azioni rapide', title: state.settings.density === 'compact' ? 'Passa a Densità Comoda' : 'Passa a Densità Compatta', sub: 'Regola spaziatura schede e tabelle', badge: 'UI', run: async () => { state.settings.density = state.settings.density === 'compact' ? 'comfortable' : 'compact'; await saveSettings(); } }
     );
 
     for (const a of actions) {
@@ -10177,7 +10184,7 @@
         const st = normalizeFilamentAvailability(f.availability);
         items.push({
           id: 'fil-' + f.id,
-          group: 'Libreria Filamenti',
+          group: 'Libreria filamenti',
           code: f.code,
           colorHex: f.colorHex || '#6b7280',
           title: `${f.model}${f.type ? ' · ' + f.type : ''} — ${f.colorName}`,
@@ -11625,7 +11632,7 @@
               showToast('Errore test Bridge Team: ' + (err && err.message ? err.message : String(err)), 'error');
             } finally {
               btn.disabled = false;
-              btn.textContent = 'Testa / Verifica';
+              btn.textContent = 'Testa / verifica';
             }
             return;
           }
@@ -11661,7 +11668,7 @@
           showToast('Verifica Gemini fallita: ' + (err && err.message ? err.message : String(err)), 'error');
         } finally {
           btn.disabled = false;
-          btn.textContent = 'Testa / Verifica';
+          btn.textContent = 'Testa / verifica';
         }
       });
     }
@@ -11718,7 +11725,7 @@
 
     $('btn-clear-media-cache').addEventListener('click', async () => {
       const ok = await showConfirm({
-        title: 'Svuota Cache Media Locale',
+        title: 'Svuota cache media Locale',
         message: 'Eliminare da questo dispositivo solo foto, file 3D e documenti già sincronizzati su Google Drive? I file non ancora caricati su Drive, il catalogo e le impostazioni restano al sicuro.',
         okText: 'Libera Spazio'
       });
@@ -11744,7 +11751,7 @@
 
     $('btn-wipe-all').addEventListener('click', async () => {
       const ok = await showConfirm({
-        title: 'Svuota Archivio Locale',
+        title: 'Svuota archivio locale',
         message: 'Cancellare schede, foto, file, filamenti, stampanti e coda salvati in locale? (I dati già su Google Drive non vengono toccati.)',
         okText: 'Svuota Tutto',
         danger: true
@@ -11807,7 +11814,7 @@
           saveQueueForm(null);
         }
       } else if (!typing && !e.ctrlKey && !e.metaKey && e.altKey && !state.clientMode) {
-        const viewMap = { '1': 'catalog', '2': 'queue', '3': 'filaments', '4': 'assets', '5': 'settings' };
+        const viewMap = { '0': 'dashboard', '1': 'catalog', '2': 'queue', '3': 'filaments', '4': 'assets', '5': 'settings' };
         if (viewMap[e.key]) {
           e.preventDefault();
           switchView(viewMap[e.key]);
@@ -11899,6 +11906,7 @@
     $('btn-view-grid').classList.toggle('active', state.viewMode === 'grid');
     $('btn-view-table').classList.toggle('active', state.viewMode === 'table');
     await reloadData();
+    if (!state.clientMode) switchView(state.activeView || 'dashboard');
 
     const alreadyUnlockedInSession = await isExtensionSessionUnlocked();
     if (state.settings.lockOnStartup !== false && !alreadyUnlockedInSession) {
@@ -11922,5 +11930,141 @@
       });
     } catch { /* ignore */ }
   }
+
+  // ---------- v9: ponte verso i moduli Dashboard, Vetrina Cliente e Layout ----------
+  // I moduli esterni leggono lo stato e chiamano azioni già esistenti: nessuna logica dati duplicata.
+  const pvListeners = new Set();
+  let pvNotifyTimer = null;
+  function pvNotify() {
+    if (pvNotifyTimer) return;
+    pvNotifyTimer = setTimeout(() => {
+      pvNotifyTimer = null;
+      pvListeners.forEach((fn) => { try { fn(); } catch (err) { console.error('[PVApp listener]', err); } });
+    }, 40);
+  }
+
+  function isPartVisibleToClient(part) {
+    if (!part || part.deleted) return false;
+    const hideWip = state.settings.hideWipInClientMode !== false;
+    if (part.status === 'Da sistemare') return false;
+    if (hideWip && ['In revisione', 'Bozza', 'Prototipo'].includes(part.status)) return false;
+    return true;
+  }
+
+  async function renderCoverFrom3D(part) {
+    const ref = getFirst3DFileRef(part);
+    if (!ref) throw new Error('Nessun file 3D collegato.');
+    let blob = null;
+    const rec = await PartDB.getFile(ref.id);
+    if (rec && rec.blob) blob = rec.blob;
+    else if (state.v3dRamCache && state.v3dRamCache.has(ref.id)) blob = state.v3dRamCache.get(ref.id).blob;
+    else if (ref.driveFileId && typeof DriveSync !== 'undefined' && DriveSync.isConfigured(state.settings)) {
+      const kind = (part.attachments || []).some((a) => a.id === ref.id) ? 'attachment' : 'asset';
+      blob = await DriveSync.downloadFileBlobOnDemand(state.settings, part, ref, kind);
+    }
+    if (!blob || !blob.size) throw new Error('File 3D non disponibile su questo dispositivo.');
+    const host = document.createElement('div');
+    host.style.cssText = 'position:fixed;left:-10000px;top:0;width:1280px;height:800px;pointer-events:none;opacity:0;';
+    const cv = document.createElement('canvas');
+    cv.width = 1280; cv.height = 800;
+    cv.style.cssText = 'width:1280px;height:800px;';
+    host.appendChild(cv);
+    document.body.appendChild(host);
+    const prevMat = 'cobalt';
+    try {
+      await Viewer3D.loadBlob(cv, blob, ref.name || rec?.name || 'modello.stl');
+      Viewer3D.setGridVisible(false);
+      Viewer3D.setPresetView('iso');
+      // Colore del filamento collegato; altrimenti grafite neutra.
+      const fil = part.filamentId ? findFilamentById(part.filamentId) : null;
+      if (!(fil && Viewer3D.setCustomColor(fil.colorHex))) Viewer3D.setMaterial('graphite');
+      await new Promise((r) => setTimeout(r, 60));
+      return await Viewer3D.captureSnapshot({ background: 'studio-light', includeGrid: false });
+    } finally {
+      Viewer3D.setMaterial(prevMat);
+      Viewer3D.stop();
+      host.remove();
+    }
+  }
+
+  async function saveCoverPng(partId, pngBlob) {
+    const part = await PartDB.getPart(partId);
+    if (!part) throw new Error('Scheda non trovata.');
+    const now = new Date().toISOString();
+    const pSegs = DriveSync.getProjectPathSegments(part);
+    const prevPhotos = Array.isArray(part.photos) ? part.photos : [];
+    const existingNames = new Set(prevPhotos.map((ph) => String(ph.name || '').toLowerCase()));
+    let idxCand = prevPhotos.length + 1;
+    let photoName = buildStandardFilename(part.id, part.name, 'photo', idxCand, 'render_3d.png', 'image/png');
+    while (existingNames.has(photoName.toLowerCase())) {
+      idxCand++;
+      photoName = buildStandardFilename(part.id, part.name, 'photo', idxCand, 'render_3d.png', 'image/png');
+    }
+    const fileId = randomFileId('ph');
+    const folders = { driveBrandFolder: pSegs.brandFolder, driveModelFolder: pSegs.modelFolder, driveProjectFolder: pSegs.projectFolder };
+    await PartDB.saveFile(Object.assign({ id: fileId, partId: part.id, kind: 'photo', name: photoName, mime: 'image/png', size: pngBlob.size, blob: pngBlob, driveFileId: null, createdAt: now }, folders));
+    state.photoUrlCache.set(fileId, URL.createObjectURL(pngBlob));
+    for (const ph of prevPhotos) ph.isCover = false;
+    prevPhotos.unshift(Object.assign({ id: fileId, name: photoName, mime: 'image/png', size: pngBlob.size, isCover: true, driveFileId: null, createdAt: now }, folders));
+    part.photos = prevPhotos;
+    part.updatedAt = now;
+    part.updatedBy = state.settings.operatorName || 'Operatore';
+    await PartDB.savePart(part);
+  }
+
+  function partsMissingCover() {
+    return state.parts.filter((p) => !p.deleted && !(p.photos && p.photos.length) && getFirst3DFileRef(p));
+  }
+
+  async function generateMissingCovers(onProgress) {
+    const todo = partsMissingCover();
+    let ok = 0; const failed = [];
+    for (let i = 0; i < todo.length; i++) {
+      const part = todo[i];
+      if (onProgress) onProgress(i, todo.length, part);
+      try {
+        const png = await renderCoverFrom3D(part);
+        await saveCoverPng(part.id, png);
+        ok++;
+      } catch (err) {
+        failed.push({ id: part.id, reason: err && err.message ? err.message : String(err) });
+      }
+    }
+    if (ok) { await markPendingSync(); await reloadData(); }
+    return { ok, failed, total: todo.length };
+  }
+
+  window.PVApp = {
+    get state() { return state; },
+    parts: () => state.parts.filter((p) => !p.deleted),
+    clientParts: () => state.parts.filter(isPartVisibleToClient),
+    isPartVisibleToClient,
+    findFilamentById,
+    findPrinterById,
+    getFilamentSpoolMetrics,
+    getPhotoUrl,
+    getFirst3DFileRef,
+    formatMoney,
+    isPartLowStock,
+    hasStockTracking,
+    displayProjectStatus,
+    switchView,
+    openPart: (id) => { if (state.activeView !== 'catalog') switchView('catalog'); return openPartSummaryModal(id); },
+    openClientPart: (id) => openClientModal(id),
+    printClientSheet: async (id) => { const p = state.parts.find((x) => x.id === id); if (!p) return; state.currentClientPart = p; await printClientPdf(); },
+    open3D: (id) => { const p = state.parts.find((x) => x.id === id); const ref = p && getFirst3DFileRef(p); if (ref) return open3DViewerForFileId(ref.id, ref.name, id); },
+    newJobForPart: (id) => openQueueModal(null, id),
+    setJobStatus: (jobId, status) => updateJobStatus(jobId, status),
+    closeJob: (jobId, toStock) => completeJobOrder(jobId, !!toStock),
+    openJob: (jobId) => { switchView('queue'); openQueueModal(jobId); },
+    openFilament: (id) => { switchView('filaments'); openFilamentModal(id); },
+    adjustStock: (id, delta) => adjustPartStock(id, delta),
+    exitClientMode: () => { const b = $('btn-exit-showroom'); if (b) b.click(); },
+    partsMissingCover,
+    generateMissingCovers,
+    onChange: (fn) => { pvListeners.add(fn); return () => pvListeners.delete(fn); },
+    notify: pvNotify
+  };
+
   document.addEventListener('DOMContentLoaded', init);
 })();

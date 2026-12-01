@@ -491,7 +491,7 @@
     } catch (err) {
       if (err && err.name === 'AbortError') return;
       console.warn('Condivisione nativa:', err);
-      toast('Impossibile condividere: riprova o usa Copia Riepilogo.');
+      toast('Impossibile condividere: riprova o usa Copia riepilogo.');
     } finally {
       if (triggerBtn) {
         triggerBtn.disabled = false;
@@ -821,6 +821,7 @@
   };
 
   const VIEWS = {
+    dashboard: { title: 'Dashboard' },
     catalog: { title: 'Ricambi', fab: ['btn-new-part', 'Nuovo ricambio'] },
     queue: { title: 'Ordini', fab: ['btn-new-job', 'Nuovo ordine'] },
     filaments: { title: 'Filamenti', fab: ['btn-new-filament', 'Nuova bobina'] },
@@ -967,9 +968,11 @@
       <div class="pv-sheet">
         <div class="pv-sheet-head"><img src="icons/icon-192.png" alt=""><div><strong id="pv-menu-company"></strong><small id="pv-menu-meta"></small></div></div>
         <button type="button" class="pv-sheet-item" data-pv="scan">${ICON.scan}<span>Scansiona etichetta QR</span></button>
-        <button type="button" class="pv-sheet-item" data-pv="colormatch">${ICON.pipette}<span>Campiona Colore (Color Matcher)</span></button>
-        <button type="button" class="pv-sheet-item" data-pv="spoolrec">${ICON.spool}<span>Riconosci Bobina (Smart)</span></button>
-        <button type="button" class="pv-sheet-item" data-pv="assets">${ICON.db}<span>Archivio File &amp; Media</span></button>
+        <button type="button" class="pv-sheet-item" data-pv="colormatch">${ICON.pipette}<span>Campiona colore</span></button>
+        <button type="button" class="pv-sheet-item" data-pv="spoolrec">${ICON.spool}<span>Riconosci bobina</span></button>
+        <button type="button" class="pv-sheet-item" data-pv="assets">${ICON.db}<span>Archivio file e media</span></button>
+        <button type="button" class="pv-sheet-item" data-pv="settings">${ICON.theme}<span>Impostazioni</span></button>
+        <button type="button" class="pv-sheet-item" data-pv="gloves">${ICON.sun}<span>Modalità guanti</span><small id="pv-menu-gloves">Spenta</small></button>
         <button type="button" class="pv-sheet-item" data-pv="client">${ICON.eye}<span>Vista Cliente</span></button>
         <button type="button" class="pv-sheet-item" data-pv="wakelock">${ICON.sun}<span>Schermo sempre acceso</span><small id="pv-menu-wake">Spento</small></button>
         <button type="button" class="pv-sheet-item" data-pv="theme">${ICON.theme}<span>Tema</span><small id="pv-menu-theme"></small></button>
@@ -988,11 +991,11 @@
     cardSheet.innerHTML = `
       <div class="pv-sheet">
         <div class="pv-sheet-head pv-card-sheet-head"><div><strong id="pv-cs-title">Ricambio</strong><small id="pv-cs-code"></small></div></div>
-        <button type="button" class="pv-sheet-item" data-cs="share">${ICON.share}<span>Condividi Foto &amp; Scheda (WhatsApp)</span></button>
-        <button type="button" class="pv-sheet-item" data-cs="edit">${ICON.edit}<span>Apri Editor completo</span></button>
-        <button type="button" class="pv-sheet-item" data-cs="client">${ICON.eye}<span>Scheda Cliente / PDF</span></button>
-        <button type="button" class="pv-sheet-item" data-cs="queue">${ICON.queue}<span>Aggiungi in Coda di Stampa</span></button>
-        <button type="button" class="pv-sheet-item" data-cs="qr">${ICON.qr}<span>Stampa Etichetta QR Termica</span></button>
+        <button type="button" class="pv-sheet-item" data-cs="share">${ICON.share}<span>Condividi foto e scheda</span></button>
+        <button type="button" class="pv-sheet-item" data-cs="edit">${ICON.edit}<span>Modifica</span></button>
+        <button type="button" class="pv-sheet-item" data-cs="client">${ICON.eye}<span>Scheda cliente e PDF</span></button>
+        <button type="button" class="pv-sheet-item" data-cs="queue">${ICON.queue}<span>Metti in coda di stampa</span></button>
+        <button type="button" class="pv-sheet-item" data-cs="qr">${ICON.qr}<span>Stampa etichetta QR</span></button>
       </div>`;
     document.body.appendChild(cardSheet);
 
@@ -1058,6 +1061,8 @@
         else if (act === 'colormatch') openColorMatcher({ mode: 'match' });
         else if (act === 'spoolrec') { if (window.PVSpoolRecognizer) window.PVSpoolRecognizer.open({ tab: 'local', onClose: updateModalState }); updateModalState(); }
         else if (act === 'assets') { const b = document.querySelector('#main-nav-tabs [data-view="assets"]'); if (b) b.click(); }
+        else if (act === 'settings') { const b = document.querySelector('#main-nav-tabs [data-view="settings"]'); if (b) b.click(); }
+        else if (act === 'gloves') { if (window.PVGloves) window.PVGloves.toggle(); }
         else if (act === 'client') $('btn-showroom-enter') && $('btn-showroom-enter').click();
         else if (act === 'wakelock') toggleWakeLock();
         else if (act === 'theme') $('btn-theme-toggle') && $('btn-theme-toggle').click();
@@ -1124,7 +1129,7 @@
       scanNavBtn.type = 'button';
       scanNavBtn.id = 'pv-nav-scan-center';
       scanNavBtn.className = 'nav-item pv-nav-scan-btn';
-      scanNavBtn.title = 'Scansiona QR / Bobina / Colore (tieni premuto per + Nuovo Ricambio)';
+      scanNavBtn.title = 'Scansiona QR / Bobina / Colore (tieni premuto per + Nuovo ricambio)';
       scanNavBtn.setAttribute('aria-label', 'Scansiona QR, Bobina o Colore');
       scanNavBtn.innerHTML = `<span class="nav-item-left">${ICON.scan}<span>Scansiona</span></span>`;
       const filNav = nav.querySelector('[data-view="filaments"]');
@@ -1190,7 +1195,7 @@
 
   function currentView() {
     const a = document.querySelector('#main-nav-tabs .nav-item.active');
-    return (a && a.dataset.view) || 'catalog';
+    return (a && a.dataset.view) || 'dashboard';
   }
 
   function updateView() {
@@ -1935,15 +1940,30 @@
     }, { passive: true });
   }
 
+  // Marchio "Strato" animato: gli strati si depositano dal basso, l'ultimo in ottone.
+  function pvMarkSvg(size = 88) {
+    const ys = [45, 38.6, 32.2, 25.8, 19.4, 13];
+    const segs = [[[17, 28]], [[17, 28]], [[17, 43]], [[17, 28], [38, 47]], [[17, 28], [38, 47]], [[17, 43]]];
+    let i = 0;
+    const layers = ys.map((y, li) => segs[li].map(([a, b]) => {
+      const fill = li === ys.length - 1 ? '#E2A93B' : '#E4E9EC';
+      return `<rect class="pv-mark-layer" style="--i:${i++}" x="${a}" y="${y}" width="${b - a}" height="5" rx="1.2" fill="${fill}"/>`;
+    }).join('')).join('');
+    return `<svg class="pv-mark" width="${size}" height="${size}" viewBox="0 0 64 64" role="img" aria-label="PartVault">
+      <rect width="64" height="64" rx="15" fill="#13212D"/>
+      <rect class="pv-mark-plate" x="13" y="52.4" width="38" height="1.6" rx="0.8" fill="#4B6172"/>${layers}</svg>`;
+  }
+  window.PVMark = { svg: pvMarkSvg };
+
   function showSplash() {
     if (!isStandaloneMode()) return;
     const sp = document.createElement('div');
     sp.id = 'pv-splash';
-    sp.innerHTML = '<img src="icons/icon-192.png" alt=""><span>PartVault</span>';
+    sp.innerHTML = pvMarkSvg(96) + '<span>PartVault</span>';
     document.body.appendChild(sp);
     const started = Date.now();
     waitUntil(() => !!document.querySelector('#main-nav-tabs .nav-item.active'), 2500, 40).then(() => {
-      setTimeout(() => { sp.classList.add('pv-gone'); setTimeout(() => sp.remove(), 320); }, Math.max(0, 450 - (Date.now() - started)));
+      setTimeout(() => { sp.classList.add('pv-gone'); setTimeout(() => sp.remove(), 320); }, Math.max(0, 1100 - (Date.now() - started)));
     });
   }
 
