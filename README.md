@@ -1,3 +1,37 @@
+# PartVault Studio v9.3.2 — Sync multi-dispositivo senza perdite (Standalone PWA)
+
+## Novità v9.3.2 (⚠️ aggiorna lo script Bridge Apps Script alla v9.3.2 e tutti i dispositivi del team)
+- **Unione per `id` invece di "vince l'ultimo salvataggio":** quando due dispositivi modificano offline lo stesso ricambio, la sync unisce `revisionHistory`, `photos`, `attachments` e `assets` elemento per elemento. I campi semplici (nome, prezzi, note…) seguono ancora la copia più recente; la giacenza segue `stockUpdatedAt`.
+  - **Copertina unica:** se entrambi scelgono una copertina diversa vince quella scelta per ultima (`coverAt`).
+  - **`archived` appiccicoso:** un file 3D archiviato su un dispositivo resta archiviato.
+  - **`driveFileId`** già ottenuto da un dispositivo non viene perso.
+  - Logica in un modulo puro e testabile: **`sync_merge.js`** (`window.PVSyncMerge`).
+- **Tombstone:** i file eliminati dall'operatore lasciano un tombstone `{ id, kind, at }` sul ricambio, conservato **almeno 6 mesi** (183 giorni), così una copia vecchia di un altro dispositivo non li riporta in vita.
+- **Revisioni con identità:** ogni voce di storico ha `id`, `kind` (`base`/`bump`), `device`. Lo storico legacy riceve un **ID deterministico** (hash di `partId + rev + date`): tutti i dispositivi calcolano lo stesso ID senza coordinarsi. I file 3D portano `revisionId`.
+- **Rinumerazione automatica delle etichette in conflitto:** se due dispositivi creano offline la stessa "Rev. C", la più vecchia conserva l'etichetta e l'altra diventa la prima lettera libera ("Rev. D") con nota *"(ex Rev. C, creata su iPad Banco)"*; i suoi file 3D la seguono tramite `revisionId`. Tutti i dispositivi del team ricevono l'avviso con il pulsante **Ristampa etichetta** (stampa QR con la revisione corretta). L'avviso si può riaprire da *Impostazioni → Cloud → Etichette da ristampare*.
+- **Nomi file univoci su Drive:** i nuovi file ricevono un suffisso breve derivato dal loro `id` (es. `PAN-MON-001_Boccola_file03-7f3a1c.3mf`). I file già presenti mantengono il nome (nessun ricaricamento inutile). Il Bridge sostituisce un file omonimo **solo** se è lo stesso elemento PartVault e non cestina mai per nome il file di un altro elemento.
+- **Metadati sui file Drive:** ogni upload scrive nella descrizione del file `{ partId, itemId, kind, revisionId, revision }` (Bridge e motore OAuth).
+- **Bridge `listProjectFiles` + controllo versione:** il `ping` restituisce `version: '9.3.2'` e `capabilities`. L'app avvisa una volta per sessione se lo script è più vecchio e mostra lo stato in Impostazioni.
+- **Ricostruisci revisioni da Drive** (*Impostazioni → Cloud Drive & Sheets*): ricollega al catalogo i file presenti nella cartella del progetto ma non più elencati, ognuno nella propria revisione (chiave: `revisionId`; le revisioni note solo ai file vengono ricreate). Con un Bridge precedente alla v9.3.2 usa **solo i file salvati sul dispositivo**. Non elimina nulla e rispetta i tombstone.
+- **Nome dispositivo** modificabile (*Impostazioni → Cloud*), usato nello storico revisioni e negli avvisi.
+- **Test eseguibili** (cartella `tests/`):
+  - `node tests/sync_merge.test.js` — 11 test delle funzioni pure, nessuna dipendenza.
+  - `node tests/e2e_two_devices.js` — app reale in due browser isolati ("PC Officina", "iPad Banco") con un finto Bridge in memoria: entrambi creano Rev. C offline con file 3D e copertina nuova → dopo la sync Rev. C + Rev. D, file intatti su Drive e in locale, nota di storico, avviso e *Ristampa etichetta* su entrambi; poi ricostruzione da Drive (Bridge 9.3.2) e dai file locali (Bridge 9.2.0). Richiede Playwright (`npm i -D playwright && npx playwright install chromium`).
+- **Compatibilità:** i dispositivi ancora alla v9.3.1 usano la vecchia logica e possono scartare le modifiche altrui: aggiornali tutti. I dati v9.3.1 vengono migrati automaticamente alla prima sync.
+- Service Worker `pv-studio-9.3.2-app1`, cache-busting `?v=9.3.2`.
+
+---
+# PartVault Studio v9.3.1 — Rifinitura Grafica Pura (Standalone PWA)
+
+## Novità v9.3.1 (solo CSS — zero modifiche a `app.js` o al Bridge Apps Script)
+- **Profondità tattile delle superfici (`app.css`):** micro-riflesso superiore fresato (`inset 0 1px 0`) sulle card in tema scuro *Notte* e lieve sollevamento in hover su desktop per tile Dashboard, bobine e cartelle Archivio.
+- **Lavori "In stampa" e Timeline live:** trama diagonale animata discreta sui segmenti *In stampa*, linea verticale e pallino pulsante **Ora** sulla timeline, indicatore live sul badge *In stampa* in Coda Ordini (disattivati automaticamente con *riduci movimento*).
+- **Tabelle sticky e leggibili:** intestazioni `thead th` fisse durante lo scorrimento nelle viste tabellari (Catalogo, Filamenti, Archivio), zebratura leggera e transizione hover morbida.
+- **Vetrina Pubblica (`catalogo.css`) più curata:** fade-in morbido delle foto caricate, zoom leggero `1.035×` al passaggio desktop, animazioni fluide d'ingresso per scheda prodotto, drawer Richiesta e toast, più bordo superiore fresato in tema scuro.
+- **Micro-dettagli *Strato*:** pallino circolare semantico sui badge di stato, ingresso morbido della schermata PIN con feedback tattile sui tasti (`scale(0.94)`), accordion dell'Editor con filetto ottone quando aperti e ombra di stacco sul footer *Salva ricambio*.
+- Service Worker `pv-studio-9.3.1-app1`, cache-busting `?v=9.3.1`.
+
+---
 # PartVault Studio v9.3.0 — Bonifica CSS & Pulizia Codice PWA (Standalone)
 
 ## Novità v9.3.0 (nessun aggiornamento Apps Script richiesto se usi già v9.2.0)

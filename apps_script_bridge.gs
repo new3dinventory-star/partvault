@@ -1,5 +1,5 @@
 // =========================================================================
-// PartVault v9.2.0 — Google Apps Script Bridge (Progetti/Marca/Modello/Progetto)
+// PartVault v9.3.2 — Google Apps Script Bridge (Progetti/Marca/Modello/Progetto)
 // =========================================================================
 // STRUTTURA SU GOOGLE DRIVE:
 //   [Cartella Root]/
@@ -376,6 +376,44 @@ function trashFolderIfEmpty(folder, rootId) {
   }
 }
 
+var BRIDGE_VERSION = '9.3.2';
+
+// v9.3.2: metadati PartVault salvati nella descrizione del file Drive
+function applyFileMeta_(file, meta) {
+  if (!file || !meta || typeof meta !== 'object') return;
+  try {
+    var clean = {
+      pv: 1,
+      partId: String(meta.partId || '').slice(0, 80),
+      itemId: String(meta.itemId || '').slice(0, 80),
+      kind: String(meta.kind || '').slice(0, 20),
+      revisionId: String(meta.revisionId || '').slice(0, 80),
+      revision: String(meta.revision || '').slice(0, 20),
+      createdAt: String(meta.createdAt || '').slice(0, 40)
+    };
+    file.setDescription(JSON.stringify(clean));
+  } catch (metaErr) {}
+}
+
+function readFileMeta_(file) {
+  try {
+    var d = String(file.getDescription() || '');
+    if (!d || d.charAt(0) !== '{') return null;
+    var o = JSON.parse(d);
+    return (o && o.pv) ? o : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+// Sostituisce un file omonimo SOLO se e' lo stesso elemento PartVault (o un file legacy senza metadati)
+function isSameLogicalFile_(oldFile, meta) {
+  var oldMeta = readFileMeta_(oldFile);
+  if (!oldMeta || !oldMeta.itemId) return true;
+  if (!meta || !meta.itemId) return false;
+  return String(oldMeta.itemId) === String(meta.itemId);
+}
+
 function jsonOut(obj) {
   return ContentService
     .createTextOutput(JSON.stringify(obj))
@@ -566,7 +604,8 @@ function doPost(e) {
       return jsonOut({
         ok: true,
         folderName: root.getName(),
-        version: '9.2.0',
+        version: BRIDGE_VERSION,
+        capabilities: ['listProjectFiles', 'fileMeta', 'uploadFilesBatch'],
         geminiEnabled: !!getGeminiApiKey_(),
         publicCatalogEnabled: !!getPublicCatalogToken_(),
         pinUnlockEnabled: !!ALLOW_PIN_UNLOCK
@@ -724,6 +763,31 @@ function doPost(e) {
       });
     }
 
+    // v9.3.2: elenco dei file presenti nella cartella del progetto (per "Ricostruisci revisioni da Drive")
+    if (action === 'listProjectFiles') {
+      var lDir = resolveProjectFolder(root, req.brandFolder || '', req.modelFolder || '', req.projectFolder || '', '', false, dirCache, false);
+      if (!lDir && req.projectFolder) {
+        lDir = resolveProjectFolder(root, req.brandFolder || '', req.modelFolder || '', req.projectFolder, '', false, dirCache, true);
+      }
+      if (!lDir) return jsonOut({ ok: true, found: false, files: [] });
+      var lIt = lDir.getFiles();
+      var lFiles = [];
+      while (lIt.hasNext() && lFiles.length < 500) {
+        var lf = lIt.next();
+        if (lf.isTrashed()) continue;
+        lFiles.push({
+          fileId: lf.getId(),
+          name: lf.getName(),
+          mime: lf.getMimeType(),
+          size: lf.getSize(),
+          modifiedTime: lf.getLastUpdated().toISOString(),
+          createdTime: lf.getDateCreated().toISOString(),
+          meta: readFileMeta_(lf)
+        });
+      }
+      return jsonOut({ ok: true, found: true, folderId: lDir.getId(), files: lFiles });
+    }
+
     if (action === 'uploadFile') {
       var targetDir = resolveProjectFolder(
         root,
@@ -739,7 +803,8 @@ function doPost(e) {
       var blob = Utilities.newBlob(bytes, req.mime || 'application/octet-stream', req.name);
       var old = findFileByName(targetDir, req.name);
       var created = targetDir.createFile(blob);
-      if (old && old.getId() !== created.getId()) {
+      applyFileMeta_(created, req.meta);
+      if (old && old.getId() !== created.getId() && isSameLogicalFile_(old, req.meta)) {
         try { old.setTrashed(true); } catch (trashErr) {}
       }
       return jsonOut({ ok: true, fileId: created.getId(), url: created.getUrl() });
@@ -765,7 +830,8 @@ function doPost(e) {
           var bBlob = Utilities.newBlob(bBytes, item.mime || 'application/octet-stream', item.name);
           var bOld = findFileByName(bTargetDir, item.name);
           var bCreated = bTargetDir.createFile(bBlob);
-          if (bOld && bOld.getId() !== bCreated.getId()) {
+          applyFileMeta_(bCreated, item.meta);
+          if (bOld && bOld.getId() !== bCreated.getId() && isSameLogicalFile_(bOld, item.meta)) {
             try { bOld.setTrashed(true); } catch (bTrashErr) {}
           }
           results.push({ id: item.id || '', ok: true, fileId: bCreated.getId(), url: bCreated.getUrl() });
@@ -851,6 +917,11 @@ function doPost(e) {
             var fIt = dirs[d].getFilesByName(it.name);
             while (fIt.hasNext()) {
               var candidate = fIt.next();
+              // v9.3.2: mai cestinare per nome un file che appartiene a un altro elemento PartVault
+              if (it.itemId) {
+                var cMeta = readFileMeta_(candidate);
+                if (cMeta && cMeta.itemId && String(cMeta.itemId) !== String(it.itemId)) continue;
+              }
               if (!candidate.isTrashed()) {
                 candidate.setTrashed(true);
                 trashedCount++;

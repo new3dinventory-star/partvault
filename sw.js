@@ -1,8 +1,9 @@
-// PartVault Studio PWA — service worker v9.3.0
+// PartVault Studio PWA — service worker v9.3.3
 // Per pubblicare un aggiornamento incrementa VERSION.
 // L'installazione scarica i file scavalcando la cache HTTP del browser (GitHub Pages
 // la tiene 10 minuti): senza { cache: 'reload' } la nuova versione partiva con file vecchi.
-const VERSION = 'pv-studio-9.3.0-app1';
+const VERSION = 'pv-studio-9.3.3-app1';
+const SHARE_CACHE = 'pv-share-incoming-v1';
 const ASSETS = [
   './',
   './index.html',
@@ -23,6 +24,7 @@ const ASSETS = [
   './color_matcher.js',
   './spool_recognizer.js',
   './client_card_share.js',
+  './sync_merge.js',
   './drive_sync.js',
   './spoolmandb.js',
   './team_config.js',
@@ -66,17 +68,82 @@ self.addEventListener('message', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== VERSION).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => k !== VERSION && k !== 'pv-ocr-offline-v1' && k !== SHARE_CACHE).map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
 
 // Solo i file statici dell'app (stessa origine) passano dalla cache.
 // Tutte le chiamate esterne (Google Apps Script, Drive, SpoolmanDB) vanno sempre in rete.
+async function handleIncomingSharePost(request) {
+  try {
+    const formData = await request.formData();
+    const title = String(formData.get('title') || '');
+    const text = String(formData.get('text') || '');
+    const url = String(formData.get('url') || '');
+    const rawFiles = formData.getAll('shared_files') || [];
+    const files = rawFiles.filter((f) => f && typeof f === 'object' && typeof f.arrayBuffer === 'function' && f.size >= 0);
+
+    const cache = await caches.open(SHARE_CACHE);
+    const existingKeys = await cache.keys();
+    await Promise.all(existingKeys.map((k) => cache.delete(k)));
+
+    const fileMeta = [];
+    for (let i = 0; i < files.length; i++) {
+      const f = files[i];
+      const key = `./__pv_share_file_${i}`;
+      const mime = f.type || 'application/octet-stream';
+      const name = f.name || `file_${i + 1}`;
+      const buf = await f.arrayBuffer();
+      await cache.put(
+        key,
+        new Response(buf, {
+          headers: {
+            'Content-Type': mime,
+            'X-PV-Filename': encodeURIComponent(name)
+          }
+        })
+      );
+      fileMeta.push({ key, name, mime, size: buf.byteLength });
+    }
+    await cache.put(
+      './__pv_share_meta.json',
+      new Response(JSON.stringify({ title, text, url, files: fileMeta, at: Date.now() }), {
+        headers: { 'Content-Type': 'application/json; charset=utf-8' }
+      })
+    );
+  } catch (err) {
+    // fallback silenzioso al redirect
+  }
+  return Response.redirect('./?incoming-share=1', 303);
+}
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const targetView = (event.notification && event.notification.data && event.notification.data.view) || '';
+  const targetUrl = targetView ? `./?view=${encodeURIComponent(targetView)}` : './';
+  event.waitUntil((async () => {
+    const allClients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    for (const client of allClients) {
+      if (client.url && new URL(client.url).origin === self.location.origin) {
+        try {
+          if (targetView) client.postMessage({ type: 'PV_NAVIGATE_VIEW', view: targetView });
+          return await client.focus();
+        } catch (e) {}
+      }
+    }
+    if (self.clients.openWindow) return self.clients.openWindow(targetUrl);
+  })());
+});
+
 self.addEventListener('fetch', (event) => {
   const req = event.request;
-  if (req.method !== 'GET') return;
   const url = new URL(req.url);
+  if (req.method === 'POST' && url.origin === self.location.origin && /\/share-target\/?$/i.test(url.pathname)) {
+    event.respondWith(handleIncomingSharePost(req));
+    return;
+  }
+  if (req.method !== 'GET') return;
   // Cache-first offline persistence for on-demand OCR engine (Tesseract.js + WASM + eng.traineddata)
   if (url.origin === 'https://cdn.jsdelivr.net' || url.origin === 'https://tessdata.projectnaptha.com') {
     event.respondWith((async () => {

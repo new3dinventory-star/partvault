@@ -1,4 +1,4 @@
-// PartVault Studio v9.3.0 — Shell App Nativa 10/10 (PWA)
+// PartVault Studio v9.3.3 — Shell App Nativa 10/10 (PWA)
 // Non modifica app.js: mantiene 100% compatibilità con l'estensione Chrome.
 // Novità v4.3.7-app:
 //  - Condivisione nativa Foto + Scheda su WhatsApp (navigator.share con File)
@@ -17,6 +17,11 @@
   const PENDING_INVITE = 'pv_pending_invite';
   const PENDING_SHARE = 'pv_pending_share';
   const PENDING_ACTION = 'pv_pending_action';
+  const PENDING_SHARE_FLAG = 'pv_incoming_share_flag';
+  const SHARE_CACHE_NAME = 'pv-share-incoming-v1';
+  const BIO_STORAGE_KEY = 'pv_biometric_v1';
+  const NOTIF_ENABLED_KEY = 'pv_notif_enabled_v1';
+  const NOTIF_SEEN_KEY = 'pv_notif_seen_v1';
   const INSTALL_DISMISSED = 'pv_install_dismissed_v436';
   let scanStream = null;
   let scanTimer = null;
@@ -56,6 +61,11 @@
     if (qs.has('title') || qs.has('text') || qs.has('url')) {
       const share = { title: qs.get('title') || '', text: qs.get('text') || '', url: qs.get('url') || '' };
       try { sessionStorage.setItem(PENDING_SHARE, JSON.stringify(share)); } catch { /* ignore */ }
+      history.replaceState(null, '', location.pathname);
+    } else if (qs.has('incoming-share')) {
+      try { sessionStorage.setItem(PENDING_SHARE_FLAG, '1'); } catch { /* ignore */ }
+      history.replaceState(null, '', location.pathname);
+    } else if (qs.has('from-file-handler')) {
       history.replaceState(null, '', location.pathname);
     } else if (qs.has('view') || qs.has('action')) {
       const act = { view: qs.get('view') || '', action: qs.get('action') || '' };
@@ -902,6 +912,7 @@
     if (window.PVClientCardShare && window.PVClientCardShare.isOpen()) { window.PVClientCardShare.close(); return true; }
     if (window.PVSpoolRecognizer && window.PVSpoolRecognizer.isOpen()) { window.PVSpoolRecognizer.close(); return true; }
     if (window.PVColorMatcher && window.PVColorMatcher.isOpen()) { window.PVColorMatcher.close(); return true; }
+    if ($('pv-incoming-files-modal') && !$('pv-incoming-files-modal').classList.contains('hidden')) { closeIncomingFilesModal(); return true; }
     if ($('pwa-scan') && !$('pwa-scan').classList.contains('hidden')) { closeScanner(); return true; }
     if ($('pv-card-sheet') && $('pv-card-sheet').classList.contains('pv-open')) { closeCardSheet(); return true; }
     if ($('pv-filters-sheet') && $('pv-filters-sheet').classList.contains('pv-open')) { closeFiltersSheet(); return true; }
@@ -2063,6 +2074,677 @@
     }
   }
 
+
+  // ---------------------------------------------------------------------------
+  // v9.3.3 — FUNZIONALITÀ APP NATIVE:
+  //   1) Sblocco biometrico (WebAuthn)
+  //   2) Share Target con file + File Handlers (.stl/.3mf/.obj)
+  //   3) App Badging API (bollino numerico sull'icona)
+  //   4) Notifiche di sistema (Notification API, deduplicate 24h)
+  //   5) Window Controls Overlay (titlebar desktop)
+  // ---------------------------------------------------------------------------
+
+  function bytesToB64Url(buf) {
+    const bytes = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
+    let bin = '';
+    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+  }
+
+  function b64UrlToBytes(b64u) {
+    const pad = '='.repeat((4 - (b64u.length % 4)) % 4);
+    const b64 = (b64u + pad).replace(/-/g, '+').replace(/_/g, '/');
+    const bin = atob(b64);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+
+  function randomBytes(len) {
+    const arr = new Uint8Array(len);
+    crypto.getRandomValues(arr);
+    return arr;
+  }
+
+  // --- 1) SBLOCCO BIOMETRICO (WebAuthn) ---
+  let _bioSupported = false;
+  let _bioBusy = false;
+
+  function loadBioRecord() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(BIO_STORAGE_KEY) || 'null');
+      return (raw && raw.credId) ? raw : null;
+    } catch { return null; }
+  }
+
+  function saveBioRecord(rec) {
+    try {
+      if (rec) localStorage.setItem(BIO_STORAGE_KEY, JSON.stringify(rec));
+      else localStorage.removeItem(BIO_STORAGE_KEY);
+    } catch { /* ignore */ }
+  }
+
+  function isBioValidForCurrentPin() {
+    const rec = loadBioRecord();
+    if (!rec || !rec.credId) return false;
+    const curHash = window.PVApp && window.PVApp.state && window.PVApp.state.settings && window.PVApp.state.settings.pinHash;
+    if (curHash && rec.pinHashAtBind && rec.pinHashAtBind !== curHash) return false;
+    return true;
+  }
+
+  function syncBiometricUI() {
+    const lockBtn = $('lock-biometric-btn');
+    const toggleBtn = $('btn-bio-toggle');
+    const statusBadge = $('bio-status-badge');
+    const statusText = $('bio-status-text');
+    const pendingRemote = !!(window.PVApp && typeof window.PVApp.isPendingRemotePinBootstrap === 'function' && window.PVApp.isPendingRemotePinBootstrap());
+    const rec = loadBioRecord();
+    const valid = _bioSupported && isBioValidForCurrentPin();
+    const invalidated = _bioSupported && !!rec && !valid;
+
+    if (lockBtn) {
+      lockBtn.classList.toggle('hidden', !valid || pendingRemote);
+    }
+    if (statusBadge && toggleBtn && statusText) {
+      if (!_bioSupported) {
+        statusBadge.textContent = 'Non supportato';
+        statusBadge.className = 'pill-mini';
+        statusText.textContent = 'Questo browser o dispositivo non espone un sensore biometrico locale su HTTPS.';
+        toggleBtn.disabled = true;
+        toggleBtn.textContent = 'Non disponibile';
+      } else if (valid) {
+        statusBadge.textContent = 'Attivo';
+        statusBadge.className = 'pill-mini pill-ok';
+        statusText.textContent = 'Impronta / Face ID / Windows Hello attivo su questo dispositivo. Il PIN resta sempre valido come riserva.';
+        toggleBtn.disabled = false;
+        toggleBtn.textContent = 'Disattiva biometria';
+      } else if (invalidated) {
+        statusBadge.textContent = 'Da riattivare';
+        statusBadge.className = 'pill-mini pill-warn';
+        statusText.textContent = 'Il PIN del team è cambiato: riattiva la biometria su questo dispositivo per collegarla al nuovo PIN.';
+        toggleBtn.disabled = false;
+        toggleBtn.textContent = 'Riattiva biometria';
+      } else {
+        statusBadge.textContent = 'Disattivo';
+        statusBadge.className = 'pill-mini';
+        statusText.textContent = 'Usa Impronta, Face ID o Windows Hello al banco al posto del PIN. Il PIN resta sempre attivo come riserva.';
+        toggleBtn.disabled = false;
+        toggleBtn.textContent = 'Attiva biometria';
+      }
+    }
+  }
+
+  async function enrollBiometric() {
+    if (!_bioSupported || _bioBusy) return;
+    const pinHash = window.PVApp && window.PVApp.state && window.PVApp.state.settings && window.PVApp.state.settings.pinHash;
+    if (!pinHash) { toast('Attendi il caricamento del profilo sicurezza.', 'error'); return; }
+    _bioBusy = true;
+    try {
+      const rpId = location.hostname || undefined;
+      const opName = (window.PVApp.state.settings.operatorName || 'Operatore').trim() || 'Operatore';
+      const cred = await navigator.credentials.create({
+        publicKey: {
+          challenge: randomBytes(32),
+          rp: rpId ? { name: 'PartVault Studio', id: rpId } : { name: 'PartVault Studio' },
+          user: {
+            id: randomBytes(16),
+            name: opName,
+            displayName: `${opName} · PartVault`
+          },
+          pubKeyCredParams: [
+            { type: 'public-key', alg: -7 },
+            { type: 'public-key', alg: -257 }
+          ],
+          authenticatorSelection: {
+            authenticatorAttachment: 'platform',
+            userVerification: 'required',
+            residentKey: 'preferred'
+          },
+          timeout: 60000,
+          attestation: 'none'
+        }
+      });
+      if (!cred || !cred.rawId) throw new Error('Credenziale biometrica non creata.');
+      saveBioRecord({
+        credId: bytesToB64Url(cred.rawId),
+        pinHashAtBind: pinHash,
+        createdAt: new Date().toISOString()
+      });
+      syncBiometricUI();
+      toast('Sblocco biometrico attivato su questo dispositivo.', 'success');
+    } catch (err) {
+      if (err && err.name !== 'NotAllowedError') {
+        toast('Impossibile attivare la biometria: ' + (err.message || err.name), 'error');
+      } else {
+        toast('Attivazione biometrica annullata.', 'info');
+      }
+    } finally {
+      _bioBusy = false;
+    }
+  }
+
+  async function verifyBiometricUnlock() {
+    if (!_bioSupported || _bioBusy) return;
+    const rec = loadBioRecord();
+    if (!rec || !isBioValidForCurrentPin()) {
+      syncBiometricUI();
+      return;
+    }
+    _bioBusy = true;
+    const lockBtn = $('lock-biometric-btn');
+    const errEl = $('lock-error');
+    if (lockBtn) lockBtn.disabled = true;
+    if (errEl) errEl.textContent = '';
+    try {
+      const rpId = location.hostname || undefined;
+      const assertion = await navigator.credentials.get({
+        publicKey: Object.assign({
+          challenge: randomBytes(32),
+          allowCredentials: [{ type: 'public-key', id: b64UrlToBytes(rec.credId), transports: ['internal'] }],
+          userVerification: 'required',
+          timeout: 60000
+        }, rpId ? { rpId } : {})
+      });
+      if (assertion && window.PVApp && typeof window.PVApp.unlockLocallyBiometric === 'function') {
+        window.PVApp.unlockLocallyBiometric();
+      }
+    } catch (err) {
+      if (err && err.name === 'NotAllowedError') {
+        if (errEl) errEl.textContent = 'Verifica biometrica annullata. Inserisci il PIN o riprova.';
+      } else {
+        if (errEl) errEl.textContent = 'Biometria non riuscita. Usa il PIN.';
+      }
+    } finally {
+      _bioBusy = false;
+      if (lockBtn) lockBtn.disabled = false;
+    }
+  }
+
+  async function setupBiometricUnlock() {
+    try {
+      _bioSupported = !!(
+        window.isSecureContext &&
+        window.PublicKeyCredential &&
+        typeof window.PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable === 'function' &&
+        await window.PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable()
+      );
+    } catch {
+      _bioSupported = false;
+    }
+    syncBiometricUI();
+
+    const lockBtn = $('lock-biometric-btn');
+    if (lockBtn) {
+      lockBtn.addEventListener('click', () => { verifyBiometricUnlock(); });
+    }
+    const toggleBtn = $('btn-bio-toggle');
+    if (toggleBtn) {
+      toggleBtn.addEventListener('click', async () => {
+        if (!_bioSupported) return;
+        if (isBioValidForCurrentPin()) {
+          saveBioRecord(null);
+          syncBiometricUI();
+          toast('Sblocco biometrico disattivato su questo dispositivo.', 'info');
+        } else {
+          await enrollBiometric();
+        }
+      });
+    }
+    const lockEl = $('lock-screen');
+    if (lockEl) {
+      new MutationObserver(() => {
+        syncBiometricUI();
+        flushQueuedIncomingFiles();
+      }).observe(lockEl, { attributes: true, attributeFilter: ['class'] });
+    }
+  }
+
+  // --- 2) FILE IN INGRESSO (Share Target con file + File Handlers .stl/.3mf/.obj) ---
+  let _queuedIncomingFiles = null;
+  let _incomingModalState = null;
+
+  function flushQueuedIncomingFiles() {
+    if (_queuedIncomingFiles && _queuedIncomingFiles.files.length && isUnlocked() && window.PVApp) {
+      const q = _queuedIncomingFiles;
+      _queuedIncomingFiles = null;
+      openIncomingFilesModal(q.files, q.meta);
+    }
+  }
+
+  function formatBytesCompact(bytes) {
+    const n = Number(bytes) || 0;
+    if (n < 1024) return n + ' B';
+    if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
+    return (n / (1024 * 1024)).toFixed(2) + ' MB';
+  }
+
+  function is3DPreviewableFile(file) {
+    const n = String((file && file.name) || '').toLowerCase();
+    return /\.(3mf|stl|obj)$/.test(n);
+  }
+
+  function ensureIncomingFilesModal() {
+    let modal = $('pv-incoming-files-modal');
+    if (modal) return modal;
+    modal = document.createElement('div');
+    modal.id = 'pv-incoming-files-modal';
+    modal.className = 'modal-backdrop hidden';
+    modal.setAttribute('role', 'dialog');
+    modal.setAttribute('aria-modal', 'true');
+    modal.innerHTML = `
+      <div class="modal pv-incoming-modal-card">
+        <div class="modal-head">
+          <h3 id="pv-inc-title">File ricevuti in PartVault</h3>
+          <button type="button" id="pv-inc-close" class="icon-btn" aria-label="Chiudi">&times;</button>
+        </div>
+        <div class="modal-body">
+          <p id="pv-inc-subtitle" class="form-hint" style="margin-top:0;">Scegli come usare i file appena ricevuti.</p>
+          <div id="pv-inc-file-list" class="pv-inc-file-list"></div>
+          <div class="pv-inc-actions">
+            <button type="button" id="pv-inc-open-3d" class="btn btn-copper hidden">Apri nel Viewer 3D</button>
+            <button type="button" id="pv-inc-new-part" class="btn btn-primary">Crea nuovo Ricambio</button>
+          </div>
+          <div class="pv-inc-existing-wrap">
+            <label for="pv-inc-search" style="font-size:12px; font-weight:600; display:block; margin-bottom:6px;">Oppure allega a un Ricambio esistente</label>
+            <input type="search" id="pv-inc-search" class="form-control" placeholder="Cerca per codice, nome o marca...">
+            <div id="pv-inc-parts-list" class="pv-inc-parts-list"></div>
+          </div>
+        </div>
+      </div>`;
+    document.body.appendChild(modal);
+
+    $('pv-inc-close').addEventListener('click', closeIncomingFilesModal);
+    modal.addEventListener('click', (e) => { if (e.target === modal) closeIncomingFilesModal(); });
+    $('pv-inc-open-3d').addEventListener('click', () => {
+      if (!_incomingModalState) return;
+      const first3d = _incomingModalState.files.find(is3DPreviewableFile);
+      closeIncomingFilesModal();
+      if (first3d && window.PVApp && typeof window.PVApp.open3DBlob === 'function') {
+        window.PVApp.open3DBlob(first3d, first3d.name, null);
+      }
+    });
+    $('pv-inc-new-part').addEventListener('click', async () => {
+      if (!_incomingModalState) return;
+      const payload = _incomingModalState;
+      closeIncomingFilesModal();
+      if (window.PVApp && typeof window.PVApp.importIncomingFilesToNewPart === 'function') {
+        await window.PVApp.importIncomingFilesToNewPart(payload.files, payload.meta);
+      }
+    });
+    $('pv-inc-search').addEventListener('input', renderIncomingPartsPicker);
+    return modal;
+  }
+
+  function closeIncomingFilesModal() {
+    const modal = $('pv-incoming-files-modal');
+    if (modal) modal.classList.add('hidden');
+    _incomingModalState = null;
+  }
+
+  function renderIncomingPartsPicker() {
+    const box = $('pv-inc-parts-list');
+    if (!box) return;
+    const q = String(($('pv-inc-search') && $('pv-inc-search').value) || '').trim().toLowerCase();
+    const parts = (window.PVApp && typeof window.PVApp.parts === 'function') ? window.PVApp.parts() : [];
+    const filtered = parts.filter((p) => {
+      if (!q) return true;
+      const hay = `${p.id || ''} ${p.name || ''} ${p.brand || ''} ${p.model || ''}`.toLowerCase();
+      return hay.includes(q);
+    }).slice(0, 20);
+
+    box.innerHTML = '';
+    if (!filtered.length) {
+      box.innerHTML = '<div class="pv-inc-empty">Nessun ricambio trovato.</div>';
+      return;
+    }
+    for (const p of filtered) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'pv-inc-part-row';
+      btn.innerHTML = `<span class="pv-inc-part-id"></span><span class="pv-inc-part-name"></span><span class="pv-inc-part-rev"></span>`;
+      btn.querySelector('.pv-inc-part-id').textContent = p.id || '';
+      btn.querySelector('.pv-inc-part-name').textContent = p.name || 'Senza nome';
+      btn.querySelector('.pv-inc-part-rev').textContent = p.revision || 'Rev. A';
+      btn.addEventListener('click', async () => {
+        if (!_incomingModalState) return;
+        const files = _incomingModalState.files;
+        closeIncomingFilesModal();
+        if (window.PVApp && typeof window.PVApp.importIncomingFilesToPart === 'function') {
+          await window.PVApp.importIncomingFilesToPart(p.id, files);
+        }
+      });
+      box.appendChild(btn);
+    }
+  }
+
+  function openIncomingFilesModal(files, meta = {}) {
+    const list = Array.from(files || []).filter(Boolean);
+    if (!list.length) return;
+    ensureIncomingFilesModal();
+    _incomingModalState = { files: list, meta };
+
+    const isFileHandler = meta && meta.source === 'file-handler';
+    $('pv-inc-title').textContent = isFileHandler
+      ? (list.length === 1 ? 'File 3D aperto in PartVault' : `${list.length} file 3D aperti in PartVault`)
+      : (list.length === 1 ? '1 file ricevuto in PartVault' : `${list.length} file ricevuti in PartVault`);
+    $('pv-inc-subtitle').textContent = isFileHandler
+      ? 'Puoi ispezionarlo subito nel Viewer 3D oppure salvarlo in un ricambio.'
+      : 'Allega subito foto, modelli 3D o documenti a un nuovo ricambio o a uno già in archivio.';
+
+    const fileListEl = $('pv-inc-file-list');
+    fileListEl.innerHTML = '';
+    for (const f of list) {
+      const row = document.createElement('div');
+      row.className = 'pv-inc-file-chip';
+      const nameSpan = document.createElement('span');
+      nameSpan.className = 'pv-inc-file-name';
+      nameSpan.textContent = f.name || 'file';
+      const metaSpan = document.createElement('span');
+      metaSpan.className = 'pv-inc-file-size';
+      metaSpan.textContent = formatBytesCompact(f.size);
+      row.append(nameSpan, metaSpan);
+      fileListEl.appendChild(row);
+    }
+
+    const has3D = list.some(is3DPreviewableFile);
+    $('pv-inc-open-3d').classList.toggle('hidden', !has3D);
+    if ($('pv-inc-search')) $('pv-inc-search').value = '';
+    renderIncomingPartsPicker();
+    $('pv-incoming-files-modal').classList.remove('hidden');
+  }
+
+  async function consumeIncomingShareCache() {
+    let flag = '';
+    try { flag = sessionStorage.getItem(PENDING_SHARE_FLAG) || ''; } catch { flag = ''; }
+    if (!flag) return;
+    try { sessionStorage.removeItem(PENDING_SHARE_FLAG); } catch { /* ignore */ }
+    if (!('caches' in window)) return;
+    try {
+      const cache = await caches.open(SHARE_CACHE_NAME);
+      const metaRes = await cache.match('./__pv_share_meta.json');
+      if (!metaRes) return;
+      const meta = await metaRes.json();
+      const files = [];
+      for (const fm of (meta && Array.isArray(meta.files) ? meta.files : [])) {
+        const fRes = await cache.match(fm.key);
+        if (!fRes) continue;
+        const blob = await fRes.blob();
+        const fName = fm.name || decodeURIComponent(fRes.headers.get('X-PV-Filename') || 'file');
+        files.push(new File([blob], fName, { type: fm.mime || blob.type || 'application/octet-stream' }));
+      }
+      const keys = await cache.keys();
+      await Promise.all(keys.map((k) => cache.delete(k)));
+
+      if (files.length > 0) {
+        openIncomingFilesModal(files, { title: meta.title || '', text: meta.text || '', url: meta.url || '', source: 'share-target' });
+      } else if (meta && (meta.title || meta.text || meta.url)) {
+        try { sessionStorage.setItem(PENDING_SHARE, JSON.stringify({ title: meta.title || '', text: meta.text || '', url: meta.url || '' })); } catch {}
+        await applyPendingShare();
+      }
+    } catch (err) {
+      console.warn('Lettura share cache fallita:', err);
+    }
+  }
+
+  function setupFileHandlersQueue() {
+    if (!('launchQueue' in window) || !window.launchQueue || typeof window.launchQueue.setConsumer !== 'function') return;
+    window.launchQueue.setConsumer(async (launchParams) => {
+      if (!launchParams || !Array.isArray(launchParams.files) || !launchParams.files.length) return;
+      const files = [];
+      for (const handle of launchParams.files) {
+        try {
+          if (handle && typeof handle.getFile === 'function') {
+            files.push(await handle.getFile());
+          }
+        } catch (err) {
+          console.warn('Lettura file handler fallita:', err);
+        }
+      }
+      if (!files.length) return;
+      if (isUnlocked() && window.PVApp) {
+        openIncomingFilesModal(files, { source: 'file-handler' });
+      } else {
+        _queuedIncomingFiles = { files, meta: { source: 'file-handler' } };
+      }
+    });
+  }
+
+  // --- 3) APP BADGING API (bollino numerico sull'icona PWA) ---
+  function updateAppBadge() {
+    if (!('setAppBadge' in navigator)) return;
+    if (!window.PVApp || typeof window.PVApp.getAttentionMetrics !== 'function') return;
+    try {
+      const m = window.PVApp.getAttentionMetrics();
+      const count = (m.activeQueueCount || 0) + (m.pendingRelabelCount || 0) + ((m.dueMaintenancePrinters && m.dueMaintenancePrinters.length) || 0);
+      if (count > 0) navigator.setAppBadge(count).catch(() => {});
+      else if (typeof navigator.clearAppBadge === 'function') navigator.clearAppBadge().catch(() => {});
+    } catch { /* ignore */ }
+  }
+
+  // --- 4) NOTIFICHE DI SISTEMA (Notification API, locali e deduplicate 24h) ---
+  const NOTIF_DEDUPE_MS = 24 * 60 * 60 * 1000;
+
+  function isNotifUserEnabled() {
+    try { return localStorage.getItem(NOTIF_ENABLED_KEY) === '1'; } catch { return false; }
+  }
+
+  function setNotifUserEnabled(on) {
+    try { localStorage.setItem(NOTIF_ENABLED_KEY, on ? '1' : '0'); } catch { /* ignore */ }
+  }
+
+  function loadNotifSeen() {
+    try { return JSON.parse(localStorage.getItem(NOTIF_SEEN_KEY) || '{}') || {}; } catch { return {}; }
+  }
+
+  function saveNotifSeen(map) {
+    try { localStorage.setItem(NOTIF_SEEN_KEY, JSON.stringify(map)); } catch { /* ignore */ }
+  }
+
+  async function dispatchSystemNotification(title, body, { tag = '', view = '' } = {}) {
+    if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return false;
+    const opts = {
+      body,
+      icon: 'icons/icon-192.png',
+      badge: 'icons/icon128.png',
+      tag: tag || undefined,
+      renotify: false,
+      data: { view }
+    };
+    try {
+      if ('serviceWorker' in navigator) {
+        const reg = await navigator.serviceWorker.ready;
+        if (reg && typeof reg.showNotification === 'function') {
+          await reg.showNotification(title, opts);
+          return true;
+        }
+      }
+    } catch { /* fallback */ }
+    try {
+      const n = new Notification(title, opts);
+      n.onclick = () => {
+        window.focus();
+        if (view && window.PVApp) window.PVApp.switchView(view);
+        n.close();
+      };
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function syncNotificationsUI() {
+    const badge = $('notif-status-badge');
+    const text = $('notif-status-text');
+    const toggleBtn = $('btn-notif-toggle');
+    const testBtn = $('btn-notif-test');
+    if (!badge || !toggleBtn || !text) return;
+    if (typeof Notification === 'undefined') {
+      badge.textContent = 'Non supportate';
+      badge.className = 'pill-mini';
+      text.textContent = 'Questo browser non supporta le notifiche di sistema (su iPhone installa prima la PWA sulla Home).';
+      toggleBtn.disabled = true;
+      toggleBtn.textContent = 'Non disponibili';
+      if (testBtn) testBtn.classList.add('hidden');
+      return;
+    }
+    const perm = Notification.permission;
+    const enabled = isNotifUserEnabled() && perm === 'granted';
+    if (perm === 'denied') {
+      badge.textContent = 'Bloccate';
+      badge.className = 'pill-mini pill-warn';
+      text.textContent = 'Le notifiche sono bloccate nelle impostazioni del browser per questo sito.';
+      toggleBtn.disabled = false;
+      toggleBtn.textContent = 'Riprova permesso';
+      if (testBtn) testBtn.classList.add('hidden');
+    } else if (enabled) {
+      badge.textContent = 'Attive';
+      badge.className = 'pill-mini pill-ok';
+      text.textContent = 'Avvisi attivi per manutenzioni stampante, bobine in esaurimento, scorte basse ed etichette da ristampare.';
+      toggleBtn.disabled = false;
+      toggleBtn.textContent = 'Disattiva notifiche';
+      if (testBtn) testBtn.classList.remove('hidden');
+    } else {
+      badge.textContent = 'Disattive';
+      badge.className = 'pill-mini';
+      text.textContent = 'Avvisi nativi per manutenzioni stampante, bobine in esaurimento, scorte basse ed etichette QR da ristampare.';
+      toggleBtn.disabled = false;
+      toggleBtn.textContent = 'Attiva notifiche';
+      if (testBtn) testBtn.classList.add('hidden');
+    }
+  }
+
+  function evaluateWorkshopNotifications() {
+    if (typeof Notification === 'undefined' || Notification.permission !== 'granted' || !isNotifUserEnabled()) return;
+    if (!window.PVApp || typeof window.PVApp.getAttentionMetrics !== 'function' || !isUnlocked()) return;
+    if (window.PVApp.state && window.PVApp.state.clientMode) return;
+
+    const m = window.PVApp.getAttentionMetrics();
+    const seen = loadNotifSeen();
+    const now = Date.now();
+    let dirty = false;
+
+    const maybeNotify = (key, title, body, view) => {
+      const prev = Number(seen[key] || 0);
+      if (now - prev < NOTIF_DEDUPE_MS) return;
+      seen[key] = now;
+      dirty = true;
+      dispatchSystemNotification(title, body, { tag: key, view });
+    };
+
+    if (m.pendingRelabelCount > 0) {
+      const first = m.pendingRelabels[0];
+      const key = 'relabel_' + (first ? first.revisionId : m.pendingRelabelCount);
+      maybeNotify(
+        key,
+        'PartVault · Etichetta QR da ristampare',
+        m.pendingRelabelCount === 1
+          ? `${first.partId}: ${first.from} rinumerata in ${first.to}. Ristampa l'etichetta a scaffale.`
+          : `${m.pendingRelabelCount} revisioni rinumerate dopo il sync: controlla le etichette QR.`,
+        'settings'
+      );
+    }
+
+    if (m.dueMaintenancePrinters && m.dueMaintenancePrinters.length > 0) {
+      const names = m.dueMaintenancePrinters.map((x) => x.name).join(', ');
+      maybeNotify(
+        'maint_' + m.dueMaintenancePrinters.map((x) => x.id).sort().join('_'),
+        'PartVault · Manutenzione stampante',
+        `Intervallo ore raggiunto per: ${names}.`,
+        'settings'
+      );
+    }
+
+    if (m.lowSpools && m.lowSpools.length > 0) {
+      const top = m.lowSpools.slice(0, 2).map((s) => s.label).join(', ');
+      maybeNotify(
+        'spools_low_' + m.lowSpools.length,
+        'PartVault · Bobine in esaurimento',
+        m.lowSpools.length === 1
+          ? `Bobina sotto soglia: ${top}.`
+          : `${m.lowSpools.length} bobine in esaurimento/esaurite (${top}${m.lowSpools.length > 2 ? '…' : ''}).`,
+        'filaments'
+      );
+    }
+
+    if (m.lowStockParts && m.lowStockParts.length > 0) {
+      const topP = m.lowStockParts.slice(0, 2).map((p) => `${p.id} (${p.stock} pz)`).join(', ');
+      maybeNotify(
+        'stock_low_' + m.lowStockParts.length,
+        'PartVault · Ricambi sotto scorta minima',
+        `${m.lowStockParts.length} ${m.lowStockParts.length === 1 ? 'ricambio sotto scorta' : 'ricambi sotto scorta'}: ${topP}.`,
+        'catalog'
+      );
+    }
+
+    for (const k of Object.keys(seen)) {
+      if (now - Number(seen[k] || 0) > 7 * NOTIF_DEDUPE_MS) { delete seen[k]; dirty = true; }
+    }
+    if (dirty) saveNotifSeen(seen);
+  }
+
+  function setupSystemNotifications() {
+    syncNotificationsUI();
+    const toggleBtn = $('btn-notif-toggle');
+    if (toggleBtn) {
+      toggleBtn.addEventListener('click', async () => {
+        if (typeof Notification === 'undefined') return;
+        if (isNotifUserEnabled() && Notification.permission === 'granted') {
+          setNotifUserEnabled(false);
+          syncNotificationsUI();
+          toast('Notifiche di sistema disattivate su questo dispositivo.', 'info');
+          return;
+        }
+        try {
+          const perm = await Notification.requestPermission();
+          if (perm === 'granted') {
+            setNotifUserEnabled(true);
+            syncNotificationsUI();
+            toast('Notifiche di sistema attivate.', 'success');
+            evaluateWorkshopNotifications();
+          } else {
+            setNotifUserEnabled(false);
+            syncNotificationsUI();
+            toast('Permesso notifiche non concesso dal browser.', 'error');
+          }
+        } catch {
+          toast('Impossibile richiedere il permesso notifiche.', 'error');
+        }
+      });
+    }
+    const testBtn = $('btn-notif-test');
+    if (testBtn) {
+      testBtn.addEventListener('click', async () => {
+        const ok = await dispatchSystemNotification(
+          'PartVault Studio · Test notifiche',
+          'Le notifiche di sistema sono attive su questo dispositivo.',
+          { tag: 'pv-test-' + Date.now(), view: 'dashboard' }
+        );
+        if (ok) toast('Notifica di test inviata.', 'success');
+        else toast('Impossibile mostrare la notifica su questo browser.', 'error');
+      });
+    }
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.addEventListener('message', (ev) => {
+        if (ev.data && ev.data.type === 'PV_NAVIGATE_VIEW' && ev.data.view && window.PVApp) {
+          window.PVApp.switchView(ev.data.view);
+        }
+      });
+    }
+  }
+
+  // --- 5) WINDOW CONTROLS OVERLAY (barra titolo desktop integrata) ---
+  function setupWindowControlsOverlay() {
+    const wco = navigator.windowControlsOverlay;
+    const apply = () => {
+      const visible = !!(wco && wco.visible);
+      document.body.classList.toggle('pv-wco', visible);
+    };
+    apply();
+    if (wco && typeof wco.addEventListener === 'function') {
+      wco.addEventListener('geometrychange', apply);
+    }
+  }
+
   function init() {
     document.documentElement.classList.add('is-pwa-root');
     document.body.classList.add('is-pwa');
@@ -2072,16 +2754,40 @@
     buildColorMatcherTriggers();
     setupKeypad();
     setupMobileKeyboardUX();
+    setupWindowControlsOverlay();
+    setupFileHandlersQueue();
+    setupBiometricUnlock();
+    setupSystemNotifications();
     registerServiceWorker();
     setupNativeDisplaySupport();
 
     try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch { /* ignore */ }
 
-
     whenAppReadyAndUnlocked(async () => {
+      syncBiometricUI();
+      syncNotificationsUI();
+      updateAppBadge();
+      if (window.PVApp && typeof window.PVApp.onChange === 'function') {
+        window.PVApp.onChange(() => {
+          syncBiometricUI();
+          updateAppBadge();
+          evaluateWorkshopNotifications();
+          flushQueuedIncomingFiles();
+        });
+      }
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) {
+          updateAppBadge();
+          evaluateWorkshopNotifications();
+        }
+      });
+
       await applyPendingInvite();
+      await consumeIncomingShareCache();
       await applyPendingShare();
       await applyPendingAction();
+      flushQueuedIncomingFiles();
+      setTimeout(evaluateWorkshopNotifications, 1800);
     });
   }
 

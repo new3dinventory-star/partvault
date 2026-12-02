@@ -10,6 +10,36 @@
 (() => {
   'use strict';
 
+  // v9.3.2: unione per id + tombstone + rinumerazione revisioni (funzioni pure in sync_merge.js)
+  const SyncMerge = window.PVSyncMerge;
+
+  function newRevisionId() {
+    const arr = new Uint8Array(8);
+    crypto.getRandomValues(arr);
+    return 'rv_' + Date.now().toString(36) + '_' + Array.from(arr, (b) => b.toString(16).padStart(2, '0')).join('');
+  }
+
+  // Nome leggibile del dispositivo (salvato solo in locale) usato nella nota "creata su [dispositivo]"
+  function getDeviceLabel() {
+    try {
+      let v = localStorage.getItem('pv_device_label');
+      if (v && v.trim()) return v.trim();
+      const ua = navigator.userAgent || '';
+      let kind = 'PC';
+      if (/iPad/i.test(ua) || (/Macintosh/i.test(ua) && navigator.maxTouchPoints > 1)) kind = 'iPad';
+      else if (/iPhone/i.test(ua)) kind = 'iPhone';
+      else if (/Android/i.test(ua)) kind = /Mobile/i.test(ua) ? 'Android' : 'Tablet Android';
+      else if (/Mac/i.test(ua)) kind = 'Mac';
+      else if (/Windows/i.test(ua)) kind = 'PC Windows';
+      else if (/Linux/i.test(ua)) kind = 'PC Linux';
+      v = kind + ' ' + Math.random().toString(36).slice(2, 6).toUpperCase();
+      localStorage.setItem('pv_device_label', v);
+      return v;
+    } catch (e) {
+      return 'Dispositivo';
+    }
+  }
+
   function createPanattaOnlyTaxonomy() {
     return {
       version: 4,
@@ -274,12 +304,13 @@
     scheduleDismiss(remainingMs);
   }
 
-  function showConfirm({ title = 'Conferma', message = 'Procedere?', okText = 'Conferma', danger = true, hideCancel = false }) {
+  function showConfirm({ title = 'Conferma', message = 'Procedere?', okText = 'Conferma', danger = true, hideCancel = false, cancelText = 'Annulla' }) {
     return new Promise((resolve) => {
       confirmResolver = resolve;
       $('confirm-title').textContent = title;
       $('confirm-message').textContent = message;
       $('confirm-cancel-btn').classList.toggle('hidden', !!hideCancel);
+      $('confirm-cancel-btn').textContent = cancelText || 'Annulla';
       const okBtn = $('confirm-ok-btn');
       okBtn.textContent = okText;
       okBtn.className = danger ? 'btn btn-danger btn-sm' : 'btn btn-primary btn-sm';
@@ -1286,14 +1317,25 @@
     return normalized.slice(0, maxLen);
   }
 
-  function buildStandardFilename(partId, partName, kind, index1, origName, mime = '') {
+  // v9.3.2: con uniqId il nome contiene un suffisso breve derivato dall'id dell'elemento
+  // (es. PAN-MON-001_boccola_file03-7f3a1c.3mf) così due dispositivi offline non
+  // generano mai lo stesso nome nella stessa cartella Drive.
+  function buildStandardFilename(partId, partName, kind, index1, origName, mime = '', uniqId = '') {
     const ext = getFileExt(origName, mime);
     const idClean = String(partId || 'GEN-UNI-001').replace(/[^a-zA-Z0-9_-]/g, '');
     const slug = sanitizeSlug(partName);
     const base = slug ? `${idClean}_${slug}` : idClean;
     const tag = kind === 'photo' ? 'foto' : kind === 'asset' ? 'asset' : 'file';
     const num = String(index1).padStart(2, '0');
-    return `${base}_${tag}${num}.${ext}`;
+    const suffix = uniqId ? '-' + SyncMerge.shortId(uniqId) : '';
+    return `${base}_${tag}${num}${suffix}.${ext}`;
+  }
+
+  // Mantiene i nomi legacy già su Drive (niente ricaricamenti inutili); i nuovi file ricevono il suffisso univoco.
+  function editorFilenameFor(item, partId, partName, kind, index1) {
+    const legacy = buildStandardFilename(partId, partName, kind, index1, item.origName || item.name, item.mime);
+    if (!item.isNew && item.name === legacy) return legacy;
+    return buildStandardFilename(partId, partName, kind, index1, item.origName || item.name, item.mime, item.id);
   }
 
   function statusBadgeClass(status) {
@@ -2400,7 +2442,8 @@
         projectFolder: it.projectFolder || '',
         subfolder: it.subfolder || DriveSync.getSubfolderForKind(it.kind),
         name: it.name || '',
-        partId: it.partId || ''
+        partId: it.partId || '',
+        itemId: it.itemId || ''
       });
     }
     await Platform.setStorage('pendingDriveDeletions', state.pendingDriveDeletions);
@@ -2418,6 +2461,7 @@
     validateFolderUrlField();
     $('s-drive-sync-media').value = DriveSync.normalizeSyncMediaMode(state.settings.syncMedia);
     $('s-bridge-url').value = state.settings.bridgeUrl || '';
+    if ($('s-device-label')) $('s-device-label').value = getDeviceLabel();
     $('s-bridge-secret').value = state.settings.bridgeSecret || '';
     switchSyncEngineUI('bridge');
 
@@ -2884,6 +2928,7 @@
           blob: pngBlob,
           url,
           isCover: true,
+          coverAt: now,
           isNew: true,
           driveFileId: null,
           createdAt: now
@@ -2912,12 +2957,12 @@
       const prevPhotos = Array.isArray(part.photos) ? part.photos : [];
       const existingNames = new Set(prevPhotos.map((ph) => String(ph.name || '').toLowerCase()));
       let idxCand = prevPhotos.length + 1;
-      let photoName = buildStandardFilename(part.id, part.name, 'photo', idxCand, 'render_3d.png', 'image/png');
+      const fileId = randomFileId('ph');
+      let photoName = buildStandardFilename(part.id, part.name, 'photo', idxCand, 'render_3d.png', 'image/png', fileId);
       while (existingNames.has(photoName.toLowerCase())) {
         idxCand++;
-        photoName = buildStandardFilename(part.id, part.name, 'photo', idxCand, 'render_3d.png', 'image/png');
+        photoName = buildStandardFilename(part.id, part.name, 'photo', idxCand, 'render_3d.png', 'image/png', fileId);
       }
-      const fileId = randomFileId('ph');
 
       await PartDB.saveFile({
         id: fileId,
@@ -2942,6 +2987,7 @@
         mime: 'image/png',
         size: pngBlob.size,
         isCover: true,
+        coverAt: now,
         driveFileId: null,
         driveBrandFolder: pSegs.brandFolder,
         driveModelFolder: pSegs.modelFolder,
@@ -3268,6 +3314,170 @@
     };
     window.addEventListener('afterprint', onAfterPrint);
     setTimeout(() => window.print(), 130);
+  }
+
+  // ---------- v9.3.2: versione Bridge + Ricostruisci revisioni da Drive ----------
+  let bridgeVersionWarned = false;
+
+  function renderBridgeVersionStatus(info) {
+    const el = $('bridge-version-status');
+    if (!el || !info) return;
+    el.textContent = info.upToDate
+      ? `Bridge v${info.version}: lettura cartelle Drive attiva.`
+      : `Bridge v${info.version}: aggiorna lo script alla v${info.requiredVersion}. Fino ad allora la ricostruzione usa solo i file di questo dispositivo.`;
+    el.classList.toggle('is-warn', !info.upToDate);
+  }
+
+  async function checkBridgeVersionOnce(engine) {
+    if (bridgeVersionWarned || engine !== 'bridge' || !DriveSync.hasBridgeConfigured(state.settings)) return;
+    bridgeVersionWarned = true;
+    try {
+      const info = await DriveSync.getBridgeInfo(state.settings);
+      renderBridgeVersionStatus(info);
+      if (!info.upToDate) {
+        showToast(`Script Bridge v${info.version} non aggiornato: in Impostazioni → Sync copia e pubblica lo script v${info.requiredVersion}.`, 'info');
+      }
+    } catch (e) {
+      bridgeVersionWarned = false;
+    }
+  }
+
+  async function rebuildRevisionsFromDrive() {
+    if (state.clientMode) return;
+    const ok = await showConfirm({
+      title: 'Ricostruisci revisioni da Drive',
+      message: 'Per ogni ricambio cerco nella cartella del progetto i file 3D, le foto e i documenti che il catalogo non elenca più e li ricollego alla loro revisione (tramite revisionId). I file eliminati di proposito restano esclusi. Non viene eliminato nulla.',
+      okText: 'Avvia ricostruzione',
+      danger: false
+    });
+    if (!ok) return;
+    const engine = state.settings.syncEngine || 'bridge';
+    let info = null;
+    if (engine === 'bridge' && DriveSync.hasBridgeConfigured(state.settings)) {
+      try {
+        info = await DriveSync.getBridgeInfo(state.settings, { force: true });
+        renderBridgeVersionStatus(info);
+      } catch (err) {
+        showToast('Bridge non raggiungibile: uso solo i file salvati su questo dispositivo.', 'info');
+      }
+    }
+    if (info && !info.canListFiles) {
+      showToast(`Bridge v${info.version}: per leggere Drive serve lo script v${info.requiredVersion}. Uso solo i file di questo dispositivo.`, 'info');
+    } else if (!info) {
+      showToast('Uso solo i file salvati su questo dispositivo.', 'info');
+    }
+
+    const parts = (await PartDB.getAllParts(false)).filter((p) => p && !p.deleted);
+    const device = getDeviceLabel();
+    const operator = state.settings.operatorName || 'Operatore';
+    let partsChanged = 0;
+    let filesAdded = 0;
+    let revsCreated = 0;
+    let usedDrive = false;
+    const toSave = [];
+    for (let i = 0; i < parts.length; i++) {
+      const part = parts[i];
+      setSyncProgress(`Ricostruzione ${i + 1}/${parts.length}: ${part.id}`, Math.round(((i + 1) / Math.max(1, parts.length)) * 100));
+      const src = await DriveSync.collectRebuildSources(state.settings, part, engine);
+      if (src.source === 'drive') usedDrive = true;
+      const ignoreNames = (state.pendingDriveDeletions || []).filter((d) => d.partId === part.id).map((d) => d.name).filter(Boolean);
+      const res = SyncMerge.rebuildFromFiles(part, src.files, { device, operator, ignoreNames, nowIso: new Date().toISOString() });
+      if (res.added.length > 0) {
+        res.part.updatedBy = operator;
+        toSave.push(res.part);
+        partsChanged++;
+        filesAdded += res.added.length;
+        revsCreated += res.revisionsCreated.length;
+      }
+    }
+    if (toSave.length) {
+      await PartDB.savePartsBatch(toSave);
+      await reloadData();
+      await markPendingSync();
+    }
+    setSyncProgress(
+      filesAdded > 0
+        ? `Ricostruzione completata: ${filesAdded} file ricollegati su ${partsChanged} schede${revsCreated ? `, ${revsCreated} revisioni ricreate` : ''}.`
+        : 'Ricostruzione completata: nessun file mancante nel catalogo.',
+      100
+    );
+    setTimeout(() => $('sync-progress-wrap').classList.add('hidden'), 2400);
+    showToast(
+      filesAdded > 0
+        ? `${filesAdded} file ricollegati (${usedDrive ? 'da Drive' : 'da questo dispositivo'}).`
+        : `Nessun file da ricollegare (${usedDrive ? 'cartelle Drive controllate' : 'file locali controllati'}).`,
+      filesAdded > 0 ? 'success' : 'info'
+    );
+    if (filesAdded > 0) setTimeout(() => { showRelabelNotices().catch(() => {}); }, 600);
+  }
+
+  // ---------- v9.3.2: avviso rinumerazione revisioni + Ristampa etichetta ----------
+  const RELABEL_ACK_KEY = 'pv_relabel_ack_v1';
+  const relabelShownThisSession = new Set();
+
+  function loadRelabelAcks() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(RELABEL_ACK_KEY) || '[]');
+      return new Set(Array.isArray(raw) ? raw : []);
+    } catch (e) {
+      return new Set();
+    }
+  }
+
+  function saveRelabelAcks(set) {
+    try {
+      localStorage.setItem(RELABEL_ACK_KEY, JSON.stringify(Array.from(set).slice(-500)));
+    } catch (e) {}
+  }
+
+  function getPendingRelabelNotices() {
+    const acks = loadRelabelAcks();
+    const out = [];
+    const maxAgeMs = 90 * 24 * 60 * 60 * 1000;
+    for (const p of state.parts || []) {
+      if (!p || p.deleted || !Array.isArray(p.revisionRelabels)) continue;
+      for (const n of p.revisionRelabels) {
+        if (!n || !n.revisionId || acks.has(n.revisionId)) continue;
+        const age = Date.now() - (Date.parse(n.date || 0) || 0);
+        if (n.date && age > maxAgeMs) continue;
+        const stillCurrentLabel = (p.revisionHistory || []).some((h) => h.id === n.revisionId && h.rev === n.to);
+        if (!stillCurrentLabel) continue;
+        out.push(Object.assign({}, n, { partId: p.id, partName: p.name || n.partName || '' }));
+      }
+    }
+    return out;
+  }
+
+  async function showRelabelNotices(force = false) {
+    if (state.clientMode) return false;
+    if ($('lock-screen') && !$('lock-screen').classList.contains('hidden')) return false;
+    if ($('confirm-modal') && !$('confirm-modal').classList.contains('hidden')) return false;
+    const pending = getPendingRelabelNotices().filter((n) => force || !relabelShownThisSession.has(n.revisionId));
+    if (pending.length === 0) {
+      if (force) showToast('Nessuna etichetta da ristampare.', 'info');
+      return false;
+    }
+    pending.forEach((n) => relabelShownThisSession.add(n.revisionId));
+    const lines = pending.slice(0, 8).map((n) => `• ${n.partId} ${n.partName ? '(' + n.partName + ') ' : ''}— ${n.from} → ${n.to}, creata su ${n.device}`);
+    if (pending.length > 8) lines.push(`… e altre ${pending.length - 8}`);
+    const ok = await showConfirm({
+      title: pending.length === 1 ? 'Revisione rinumerata' : `${pending.length} revisioni rinumerate`,
+      message: 'Due dispositivi hanno creato offline la stessa revisione. Nessun file è andato perso: la più recente è stata rinumerata e i suoi file 3D sono stati spostati con lei.\n\n'
+        + lines.join('\n')
+        + '\n\nLe etichette QR già stampate con la vecchia revisione vanno sostituite.',
+      okText: 'Ristampa etichetta',
+      cancelText: 'Più tardi',
+      danger: false
+    });
+    if (!ok) return false;
+    const ids = Array.from(new Set(pending.map((n) => n.partId)));
+    const parts = ids.map((id) => (state.parts || []).find((p) => p.id === id)).filter(Boolean);
+    const acks = loadRelabelAcks();
+    pending.forEach((n) => acks.add(n.revisionId));
+    saveRelabelAcks(acks);
+    pvNotify();
+    printWarehouseQrLabels(parts);
+    return true;
   }
 
   function printWarehouseQrLabels(partList) {
@@ -7439,6 +7649,7 @@
     const parentPart = await PartDB.getPart(partId);
     const pSegsDel = parentPart ? DriveSync.getProjectPathSegments(parentPart) : { brandFolder: '', modelFolder: '', projectFolder: '' };
     await queueDriveFileDeletions([{
+      itemId: item.ref.id,
       driveFileId: item.ref.driveFileId || '',
       brandFolder: item.ref.driveBrandFolder || pSegsDel.brandFolder,
       modelFolder: item.ref.driveModelFolder || pSegsDel.modelFolder,
@@ -7455,6 +7666,7 @@
       if (part.photos.length > 0 && !part.photos.some((ph) => ph.isCover)) part.photos[0].isCover = true;
       part.attachments = (part.attachments || []).filter((att) => att.id !== item.ref.id);
       part.assets = (part.assets || []).filter((as) => as.id !== item.ref.id);
+      part.tombstones = SyncMerge.addTombstones(part, [item.ref.id], item.kind);
       part.updatedAt = new Date().toISOString();
       part.updatedBy = state.settings.operatorName;
       await PartDB.savePart(part);
@@ -7797,7 +8009,11 @@
         const meta = document.createElement('span');
         meta.className = 'rev-row-meta';
         const dt = entry.date ? new Date(entry.date).toLocaleDateString('it-IT') : '';
-        meta.textContent = [dt, entry.by].filter(Boolean).join(' · ');
+        meta.textContent = [dt, entry.by, entry.device].filter(Boolean).join(' · ');
+        if (entry.relabeledFrom) {
+          row.classList.add('rev-row-relabeled');
+          badge.title = `Rinumerata da ${entry.relabeledFrom} per conflitto tra dispositivi`;
+        }
         row.append(badge, note, meta);
         listEl.appendChild(row);
       }
@@ -7813,15 +8029,22 @@
     const now = new Date().toISOString();
     const op = state.settings.operatorName || 'Operatore';
 
-    const prevEntry = state.editorRevisionHistory.find((h) => h.rev === prevRev);
+    const device = getDeviceLabel();
+
+    let prevEntry = (state.editorRevisionId && state.editorRevisionHistory.find((h) => h.id === state.editorRevisionId))
+      || state.editorRevisionHistory.find((h) => h.rev === prevRev);
     if (!prevEntry) {
-      state.editorRevisionHistory.push({
+      prevEntry = {
+        id: newRevisionId(),
+        kind: 'base',
         rev: prevRev,
         note: 'Versione precedente',
         date: now,
         by: op,
+        device,
         snapshot: prevSnap
-      });
+      };
+      state.editorRevisionHistory.push(prevEntry);
     } else if (!prevEntry.snapshot) {
       prevEntry.snapshot = prevSnap;
     }
@@ -7829,6 +8052,7 @@
     let archivedCount = 0;
     for (const att of state.editorAttachments) {
       if (!att.revision) att.revision = prevRev;
+      if (!att.revisionId && att.revision === prevRev) att.revisionId = prevEntry.id;
       if (!att.archived) {
         att.archived = true;
         archivedCount++;
@@ -7836,12 +8060,17 @@
     }
 
     const nextRev = nextRevisionLabel(prevRev);
+    const nextId = newRevisionId();
     state.editorRevision = nextRev;
+    state.editorRevisionId = nextId;
     state.editorRevisionHistory.push({
+      id: nextId,
+      kind: 'bump',
       rev: nextRev,
       note: note || 'Aggiornamento progetto',
       date: now,
       by: op,
+      device,
       snapshot: captureCurrentEditorSnapshot()
     });
     $('f-rev-note-input').value = '';
@@ -7902,13 +8131,13 @@
     updateEditorDrivePaths();
 
     state.editorPhotos.forEach((ph, idx) => {
-      ph.name = buildStandardFilename(partId, partName, 'photo', idx + 1, ph.origName || ph.name, ph.mime);
+      ph.name = editorFilenameFor(ph, partId, partName, 'photo', idx + 1);
     });
     state.editorAttachments.forEach((att, idx) => {
-      att.name = buildStandardFilename(partId, partName, 'attachment', idx + 1, att.origName || att.name, att.mime);
+      att.name = editorFilenameFor(att, partId, partName, 'attachment', idx + 1);
     });
     state.editorAssets.forEach((as, idx) => {
-      as.name = buildStandardFilename(partId, partName, 'asset', idx + 1, as.origName || as.name, as.mime);
+      as.name = editorFilenameFor(as, partId, partName, 'asset', idx + 1);
     });
 
     const previewEl = $('photo-rename-preview');
@@ -8068,6 +8297,7 @@
     state.deletedFileIds = [];
     state.deletedFileMeta = [];
     state.editorRevision = 'Rev. A';
+    state.editorRevisionId = '';
     state.editorRevisionHistory = [];
 
     const defPrn = getDefaultPrinter();
@@ -8146,6 +8376,7 @@
         $('f-id').value = newId;
         $('f-name').value = part.name + ' (Copia)';
         state.editorRevision = 'Rev. A';
+        state.editorRevisionId = '';
         state.editorRevisionHistory = [];
         $('btn-delete-part').classList.add('hidden');
         $('btn-duplicate-part').classList.add('hidden');
@@ -8157,7 +8388,12 @@
         $('f-id').value = part.id;
         $('f-name').value = part.name || '';
         state.editorRevision = part.revision || 'Rev. A';
-        state.editorRevisionHistory = Array.isArray(part.revisionHistory) ? part.revisionHistory.map((r) => Object.assign({}, r)) : [];
+        state.editorRevisionHistory = SyncMerge.normalizeRevisionHistory(part.id, part.revisionHistory);
+        {
+          const curEntry = state.editorRevisionHistory.filter((h) => h.rev === state.editorRevision && h.kind === 'bump').pop()
+            || state.editorRevisionHistory.filter((h) => h.rev === state.editorRevision).pop();
+          state.editorRevisionId = part.revisionId || (curEntry ? curEntry.id : '');
+        }
         $('btn-delete-part').classList.remove('hidden');
         $('btn-duplicate-part').classList.remove('hidden');
         $('btn-preview-client').classList.remove('hidden');
@@ -8440,6 +8676,7 @@
         blob: finalBlob,
         url,
         isCover: state.editorPhotos.length === 0,
+        coverAt: state.editorPhotos.length === 0 ? new Date().toISOString() : undefined,
         isNew: true,
         driveFileId: null,
         createdAt: nowIso
@@ -8555,6 +8792,7 @@
         size: file.size,
         blob: file,
         revision: kind === 'attachment' ? (state.editorRevision || 'Rev. A') : '',
+        revisionId: kind === 'attachment' ? (state.editorRevisionId || '') : '',
         archived: false,
         isNew: true,
         driveFileId: null,
@@ -8603,7 +8841,8 @@
         btnCov.type = 'button';
         btnCov.textContent = 'Copertina';
         btnCov.addEventListener('click', () => {
-          state.editorPhotos.forEach((p) => { p.isCover = (p.id === ph.id); });
+          const covAt = new Date().toISOString();
+          state.editorPhotos.forEach((p) => { p.isCover = (p.id === ph.id); if (p.isCover) p.coverAt = covAt; });
           setEditorDirty(true);
           renderEditorPhotos();
         });
@@ -8618,9 +8857,12 @@
         state.editorPhotos = state.editorPhotos.filter((p) => p.id !== ph.id);
         if (!ph.isNew) {
           state.deletedFileIds.push(ph.id);
-          const dSegP = getCurrentEditorDriveSegments(); state.deletedFileMeta.push({ driveFileId: ph.driveFileId || '', brandFolder: ph.driveBrandFolder || dSegP.brandFolder, modelFolder: ph.driveModelFolder || dSegP.modelFolder, projectFolder: ph.driveProjectFolder || dSegP.projectFolder, kind: 'photo', subfolder: 'Foto', name: ph.origName || ph.name, partId: state.editingPartId || '' });
+          const dSegP = getCurrentEditorDriveSegments(); state.deletedFileMeta.push({ itemId: ph.id, driveFileId: ph.driveFileId || '', brandFolder: ph.driveBrandFolder || dSegP.brandFolder, modelFolder: ph.driveModelFolder || dSegP.modelFolder, projectFolder: ph.driveProjectFolder || dSegP.projectFolder, kind: 'photo', subfolder: 'Foto', name: ph.origName || ph.name, partId: state.editingPartId || '' });
         }
-        if (ph.isCover && state.editorPhotos.length > 0) state.editorPhotos[0].isCover = true;
+        if (ph.isCover && state.editorPhotos.length > 0) {
+          state.editorPhotos[0].isCover = true;
+          state.editorPhotos[0].coverAt = new Date().toISOString();
+        }
         setEditorDirty(true);
         recomputeEditorFilenames();
         renderEditorPhotos();
@@ -8752,7 +8994,7 @@
         else state.editorAttachments = state.editorAttachments.filter((a) => a.id !== item.id);
         if (!item.isNew) {
           state.deletedFileIds.push(item.id);
-          const dSegA = getCurrentEditorDriveSegments(); state.deletedFileMeta.push({ driveFileId: item.driveFileId || '', brandFolder: item.driveBrandFolder || dSegA.brandFolder, modelFolder: item.driveModelFolder || dSegA.modelFolder, projectFolder: item.driveProjectFolder || dSegA.projectFolder, kind, subfolder: DriveSync.getSubfolderForKind(kind), name: item.origName || item.name, partId: state.editingPartId || '' });
+          const dSegA = getCurrentEditorDriveSegments(); state.deletedFileMeta.push({ itemId: item.id, driveFileId: item.driveFileId || '', brandFolder: item.driveBrandFolder || dSegA.brandFolder, modelFolder: item.driveModelFolder || dSegA.modelFolder, projectFolder: item.driveProjectFolder || dSegA.projectFolder, kind, subfolder: DriveSync.getSubfolderForKind(kind), name: item.origName || item.name, partId: state.editingPartId || '' });
         }
         setEditorDirty(true);
         recomputeEditorFilenames();
@@ -8809,6 +9051,8 @@
         filesToSaveBatch.push({
           id: item.id, partId: id, kind, name: item.name, mime: item.mime,
           size: item.size, blob: item.blob, driveFileId: null,
+          revisionId: kind === 'attachment' ? (item.revisionId || '') : '',
+          revision: kind === 'attachment' ? (item.revision || '') : '',
           driveBrandFolder: targetSegs.brandFolder,
           driveModelFolder: targetSegs.modelFolder,
           driveProjectFolder: targetSegs.projectFolder,
@@ -8839,6 +9083,7 @@
         if (rec.name !== item.name || rec.partId !== id || rec.kind !== kind || folderMoved) {
           if (rec.driveFileId || rec.name) {
             state.deletedFileMeta.push({
+              itemId: rec.id || item.id,
               driveFileId: rec.driveFileId || '',
               brandFolder: rec.driveBrandFolder || oldSegs.brandFolder,
               modelFolder: rec.driveModelFolder || oldSegs.modelFolder,
@@ -8919,6 +9164,7 @@
     const partRecord = {
       id,
       revision: state.editorRevision || 'Rev. A',
+      revisionId: state.editorRevisionId || '',
       revisionHistory: state.editorRevisionHistory.slice(),
       name,
       brand,
@@ -8955,7 +9201,7 @@
       clientNotes: $('f-client-notes').value.trim(),
       photos: state.editorPhotos.map((p) => ({
         id: p.id, name: p.name, mime: p.mime, size: p.size,
-        isCover: !!p.isCover, driveFileId: p.driveFileId || null,
+        isCover: !!p.isCover, coverAt: p.coverAt || undefined, driveFileId: p.driveFileId || null,
         driveBrandFolder: p.driveBrandFolder || targetSegs.brandFolder,
         driveModelFolder: p.driveModelFolder || targetSegs.modelFolder,
         driveProjectFolder: p.driveProjectFolder || targetSegs.projectFolder,
@@ -8964,6 +9210,7 @@
       attachments: state.editorAttachments.map((a) => ({
         id: a.id, name: a.name, mime: a.mime, size: a.size,
         revision: a.revision || state.editorRevision || 'Rev. A',
+        revisionId: a.revisionId || undefined,
         archived: !!a.archived,
         driveFileId: a.driveFileId || null,
         driveBrandFolder: a.driveBrandFolder || targetSegs.brandFolder,
@@ -8985,6 +9232,15 @@
       deleted: false,
       driveCleaned: false
     };
+    // v9.3.2: tombstone per i file eliminati (impediscono che una sync li riporti in vita)
+    {
+      const prevTomb = (existing && existing.id === id) ? existing : { tombstones: (existing && existing.tombstones) || [] };
+      const tombs = SyncMerge.addTombstones(prevTomb, state.deletedFileIds, 'file', now);
+      if (tombs.length) partRecord.tombstones = tombs;
+      if (existing && Array.isArray(existing.revisionRelabels) && existing.revisionRelabels.length) {
+        partRecord.revisionRelabels = existing.revisionRelabels.slice();
+      }
+    }
 
     await PartDB.savePart(partRecord);
     if (oldId && oldId !== id) {
@@ -9474,13 +9730,36 @@
         }
       );
 
+      if (mRes.resynced && mRes.resyncData) {
+        markSelfStorageWrite();
+        if (mRes.resyncData.taxonomy) {
+          state.taxonomy = DriveSync.normalizeTaxonomy(mRes.resyncData.taxonomy);
+          await Platform.setStorage('taxonomy_v4', state.taxonomy);
+        }
+        if (Array.isArray(mRes.resyncData.filaments)) {
+          state.filaments = mRes.resyncData.filaments;
+          await Platform.setStorage('filaments_v1', state.filaments);
+        }
+        if (Array.isArray(mRes.resyncData.printers) && mRes.resyncData.printers.length > 0) {
+          state.printers = mRes.resyncData.printers;
+          await Platform.setStorage('printers_v1', state.printers);
+        }
+        if (Array.isArray(mRes.resyncData.printQueue)) {
+          state.printQueue = mRes.resyncData.printQueue;
+          await Platform.setStorage('printQueue_v1', state.printQueue);
+        }
+      }
+
       if (mRes.remoteModifiedTime) {
         state.settings.lastRemoteModifiedTime = mRes.remoteModifiedTime;
         state.settings.lastSyncAt = new Date().toISOString();
         await Platform.setStorage('settings', state.settings);
       }
 
-      if (mRes.downloaded > 0 || mRes.uploaded > 0) await reloadData();
+      if (mRes.downloaded > 0 || mRes.uploaded > 0 || mRes.resynced) await reloadData();
+      if (Array.isArray(mRes.relabels) && mRes.relabels.length > 0) {
+        setTimeout(() => { showRelabelNotices().catch(() => {}); }, 400);
+      }
       if (!silent && (mRes.uploaded > 0 || mRes.downloaded > 0)) {
         const msg = `Media sincronizzati (${mRes.uploaded} caricati, ${mRes.downloaded} scaricati).`;
         setSyncProgress(msg, 100);
@@ -9641,6 +9920,11 @@
       state.settings.hasPendingSync = false;
       await saveSettings();
       await reloadData();
+      if (Array.isArray(res.relabels) && res.relabels.length > 0) {
+        console.info('[PartVault] Revisioni rinumerate durante la sync:', res.relabels);
+      }
+      setTimeout(() => { showRelabelNotices().catch(() => {}); }, silent ? 1500 : 400);
+      checkBridgeVersionOnce(engine).catch(() => {});
 
       const mediaPending = (res.pendingUploads ? res.pendingUploads.length : 0) +
                            (res.pendingDownloads ? res.pendingDownloads.length : 0);
@@ -9728,7 +10012,7 @@
       };
       const manifest = {
         app: 'PartVault',
-        version: '9.3.0',
+        version: '9.3.3',
         format: 'zip-v1',
         exportedAt: new Date().toISOString(),
         studioPrefs,
@@ -11326,7 +11610,7 @@
 
     $('btn-copy-apps-script').addEventListener('click', async () => {
       await navigator.clipboard.writeText(DriveSync.APPS_SCRIPT_TEMPLATE);
-      showToast('Script v9.2.0 copiato! Incollalo su script.google.com.', 'success');
+      showToast('Script v9.3.2 copiato! Incollalo su script.google.com.', 'success');
     });
 
     const onAutoSyncSettingChange = async () => {
@@ -11428,12 +11712,35 @@
         const res = await DriveSync.testBridge(state.settings);
         setSyncProgress(`✓ Connesso alla cartella "${res.folderName}"!`, 100);
         setTimeout(() => $('sync-progress-wrap').classList.add('hidden'), 1800);
-        showToast(`Connessione riuscita! Cartella: "${res.folderName}"${res.geminiEnabled ? ' · Gemini AI' : ''}${res.publicCatalogEnabled ? ' · Vetrina Clienti' : ''}${res.pinUnlockEnabled ? ' · Sblocco PIN remoto' : ''}`, 'success');
+        const bInfo = DriveSync.describeBridgeInfo(res);
+        renderBridgeVersionStatus(bInfo);
+        showToast(`Connessione riuscita! Cartella: "${res.folderName}" · Bridge v${bInfo.version}${res.geminiEnabled ? ' · Gemini AI' : ''}${res.publicCatalogEnabled ? ' · Vetrina Clienti' : ''}${res.pinUnlockEnabled ? ' · Sblocco PIN remoto' : ''}`, 'success');
+        if (!bInfo.upToDate) {
+          setTimeout(() => showToast(`Lo script Bridge è alla v${bInfo.version}: copia e pubblica lo script v${bInfo.requiredVersion} per proteggere i nomi file e abilitare "Ricostruisci revisioni da Drive".`, 'info'), 900);
+        }
       } catch (err) {
         setSyncProgress('Errore: ' + err.message, null);
         showToast(err.message, 'error');
       }
     });
+
+    if ($('btn-rebuild-revisions')) {
+      $('btn-rebuild-revisions').addEventListener('click', () => { rebuildRevisionsFromDrive().catch((err) => showToast(err.message || String(err), 'error')); });
+    }
+    if ($('s-device-label')) {
+      $('s-device-label').addEventListener('change', () => {
+        const v = $('s-device-label').value.replace(/[\r\n]+/g, ' ').trim().slice(0, 40);
+        try {
+          if (v) localStorage.setItem('pv_device_label', v);
+          else localStorage.removeItem('pv_device_label');
+        } catch (e) {}
+        $('s-device-label').value = getDeviceLabel();
+        showToast(`Nome dispositivo: ${getDeviceLabel()}`, 'success');
+      });
+    }
+    if ($('btn-show-relabels')) {
+      $('btn-show-relabels').addEventListener('click', () => { showRelabelNotices(true).catch(() => {}); });
+    }
 
     $('btn-run-bridge-sync').addEventListener('click', async () => {
       readSyncFieldsIntoSettings();
@@ -11876,17 +12183,17 @@
     const prevPhotos = Array.isArray(part.photos) ? part.photos : [];
     const existingNames = new Set(prevPhotos.map((ph) => String(ph.name || '').toLowerCase()));
     let idxCand = prevPhotos.length + 1;
-    let photoName = buildStandardFilename(part.id, part.name, 'photo', idxCand, 'render_3d.png', 'image/png');
+    const fileId = randomFileId('ph');
+    let photoName = buildStandardFilename(part.id, part.name, 'photo', idxCand, 'render_3d.png', 'image/png', fileId);
     while (existingNames.has(photoName.toLowerCase())) {
       idxCand++;
-      photoName = buildStandardFilename(part.id, part.name, 'photo', idxCand, 'render_3d.png', 'image/png');
+      photoName = buildStandardFilename(part.id, part.name, 'photo', idxCand, 'render_3d.png', 'image/png', fileId);
     }
-    const fileId = randomFileId('ph');
     const folders = { driveBrandFolder: pSegs.brandFolder, driveModelFolder: pSegs.modelFolder, driveProjectFolder: pSegs.projectFolder };
     await PartDB.saveFile(Object.assign({ id: fileId, partId: part.id, kind: 'photo', name: photoName, mime: 'image/png', size: pngBlob.size, blob: pngBlob, driveFileId: null, createdAt: now }, folders));
     state.photoUrlCache.set(fileId, URL.createObjectURL(pngBlob));
     for (const ph of prevPhotos) ph.isCover = false;
-    prevPhotos.unshift(Object.assign({ id: fileId, name: photoName, mime: 'image/png', size: pngBlob.size, isCover: true, driveFileId: null, createdAt: now }, folders));
+    prevPhotos.unshift(Object.assign({ id: fileId, name: photoName, mime: 'image/png', size: pngBlob.size, isCover: true, coverAt: now, driveFileId: null, createdAt: now }, folders));
     part.photos = prevPhotos;
     part.updatedAt = now;
     part.updatedBy = state.settings.operatorName || 'Operatore';
@@ -11921,6 +12228,118 @@
     return { ok, failed, total: todo.length, cancelled };
   }
 
+  function classifyIncomingFileKind(file) {
+    const name = String((file && file.name) || '').toLowerCase();
+    const mime = String((file && file.type) || '').toLowerCase();
+    if (mime.startsWith('image/') || /\.(jpe?g|png|webp|gif|heic|avif)$/.test(name)) return 'photo';
+    if (/\.(3mf|stl|step|stp|f3d|f3z|obj|amf|gcode|bgcode|iges|igs|scad)$/.test(name)) return 'attachment';
+    return 'asset';
+  }
+
+  async function attachIncomingFilesToCurrentEditor(files) {
+    const list = Array.from(files || []).filter(Boolean);
+    if (!list.length) return 0;
+    const photos = [];
+    const attachments = [];
+    const assets = [];
+    for (const f of list) {
+      const kind = classifyIncomingFileKind(f);
+      if (kind === 'photo') photos.push(f);
+      else if (kind === 'attachment') attachments.push(f);
+      else assets.push(f);
+    }
+    if (photos.length) await addPhotosToEditor(photos, 'condiviso');
+    if (attachments.length) await addGenericFilesToEditor('attachment', attachments);
+    if (assets.length) await addGenericFilesToEditor('asset', assets);
+    return list.length;
+  }
+
+  async function importIncomingFilesToNewPart(files, meta = {}) {
+    if (state.clientMode) {
+      showToast('Esci dalla Modalità Cliente per creare un nuovo ricambio.', 'error');
+      return false;
+    }
+    if (state.activeView !== 'catalog') switchView('catalog');
+    await openEditor(null, null);
+    const list = Array.from(files || []).filter(Boolean);
+    const rawTitle = String((meta && meta.title) || '').trim();
+    const rawText = String((meta && meta.text) || '').trim();
+    const rawUrl = String((meta && meta.url) || '').trim();
+    if (rawTitle && $('f-name') && !$('f-name').value.trim()) {
+      $('f-name').value = rawTitle.slice(0, 120);
+    } else if (list.length === 1 && $('f-name') && !$('f-name').value.trim()) {
+      const stem = String(list[0].name || '').replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim();
+      if (stem) $('f-name').value = stem.slice(0, 120);
+    }
+    const noteBits = [rawText, rawUrl].filter(Boolean).join('\n');
+    if (noteBits && $('f-notes') && !$('f-notes').value.trim()) {
+      $('f-notes').value = noteBits;
+    }
+    const count = await attachIncomingFilesToCurrentEditor(list);
+    if (count > 0) {
+      showToast(count === 1 ? '1 file allegato al nuovo ricambio.' : `${count} file allegati al nuovo ricambio.`, 'success');
+    }
+    return true;
+  }
+
+  async function importIncomingFilesToPart(partId, files) {
+    if (state.clientMode) {
+      showToast('Esci dalla Modalità Cliente per modificare un ricambio.', 'error');
+      return false;
+    }
+    const target = state.parts.find((p) => p && p.id === partId && !p.deleted);
+    if (!target) {
+      showToast('Ricambio non trovato.', 'error');
+      return false;
+    }
+    if (state.activeView !== 'catalog') switchView('catalog');
+    await openEditor(partId, null);
+    const count = await attachIncomingFilesToCurrentEditor(files);
+    if (count > 0) {
+      showToast(count === 1 ? `1 file aggiunto a ${target.id}. Premi Salva per confermare.` : `${count} file aggiunti a ${target.id}. Premi Salva per confermare.`, 'success');
+    }
+    return true;
+  }
+
+  function unlockLocallyBiometric() {
+    if (isPendingRemotePinBootstrap()) return false;
+    hideLockScreen();
+    if (state.lockPurpose === 'exit-client') {
+      setClientMode(false);
+      showToast('Modalità Operativa ripristinata (biometria).', 'success');
+    } else {
+      showToast('Accesso sbloccato (biometria).', 'success');
+      if (state.settings.autoSyncEnabled !== false && DriveSync.isConfigured(state.settings)) {
+        runDriveSyncFlow({ silent: true, checkMetaFirst: false });
+      }
+    }
+    state.lastActivity = Date.now();
+    pvNotify();
+    return true;
+  }
+
+  function getAttentionMetrics() {
+    const activeJobs = getActiveQueueJobs().filter((j) => j && j.status !== 'Completato');
+    const pendingRelabels = getPendingRelabelNotices();
+    const dueMaintenancePrinters = getActivePrinters()
+      .map((pr) => ({ id: pr.id, name: pr.name || 'Stampante', info: getPrinterMaintenanceInfo(pr) }))
+      .filter((x) => x.info && x.info.due);
+    const lowSpools = getActiveFilaments().filter((f) => {
+      const av = normalizeFilamentAvailability(f.availability);
+      return av === 'In esaurimento' || av === 'Esaurito';
+    }).map((f) => ({ id: f.id, code: f.code || '', label: [f.model, f.type, f.colorName].filter(Boolean).join(' ') || f.code || 'Bobina', availability: normalizeFilamentAvailability(f.availability) }));
+    const lowStockParts = (state.parts || []).filter((p) => p && !p.deleted && isPartLowStock(p))
+      .map((p) => ({ id: p.id, name: p.name || p.id, stock: Number(p.stock || 0), minStock: Number(p.minStock || 0) }));
+    return {
+      activeQueueCount: activeJobs.length,
+      pendingRelabelCount: pendingRelabels.length,
+      pendingRelabels,
+      dueMaintenancePrinters,
+      lowSpools,
+      lowStockParts
+    };
+  }
+
   window.PVApp = {
     get state() { return state; },
     parts: () => state.parts.filter((p) => !p.deleted),
@@ -11940,6 +12359,13 @@
     openClientPart: (id) => openClientModal(id),
     printClientSheet: async (id) => { const p = state.parts.find((x) => x.id === id); if (!p) return; state.currentClientPart = p; await printClientPdf(); },
     open3D: (id) => { const p = state.parts.find((x) => x.id === id); const ref = p && getFirst3DFileRef(p); if (ref) return open3DViewerForFileId(ref.id, ref.name, id); },
+    open3DBlob: (blob, filename, partId = null) => open3DViewerForBlob(blob, filename, partId),
+    importIncomingFilesToNewPart,
+    importIncomingFilesToPart,
+    isPendingRemotePinBootstrap,
+    unlockLocallyBiometric,
+    getPendingRelabelCount: () => getPendingRelabelNotices().length,
+    getAttentionMetrics,
     newJobForPart: (id) => openQueueModal(null, id),
     setJobStatus: (jobId, status) => updateJobStatus(jobId, status),
     closeJob: (jobId, toStock) => completeJobOrder(jobId, !!toStock),

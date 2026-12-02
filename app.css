@@ -2938,3 +2938,445 @@ html body.is-pwa .reliability-brand-card span,html body.is-pwa .reliability-bran
 .sr-card-photo,.sr-d-photo{position:relative}
 .sr-card-photo::after,.sr-d-photo::after{content:"";position:absolute;inset:0;pointer-events:none;box-shadow:inset 0 0 0 1px rgba(19, 33, 45, 0.08)}
 html[data-theme="dark"] .sr-card-photo::after,html[data-theme="dark"] .sr-d-photo::after{box-shadow:inset 0 0 0 1px rgba(228, 233, 236, 0.08)}
+
+/* ==========================================================================
+   PartVault Studio v9.3.1 — Rifinitura Grafica Pura ("Strato" 10/10)
+   1) Profondita tattile superfici (Notte & Alluminio)
+   2) Feedback visivo lavori "In stampa" & indicatore live "Ora" su timeline
+   3) Tabelle con intestazioni sticky, zebratura sobria & hover fluido
+   4) Micro-dettagli: badge arrotondati, tastierino PIN tattile, accordion Editor
+   ========================================================================== */
+
+/* 1) Profondita tattile superfici fresate (soprattutto Tema Scuro "Notte") */
+html[data-theme="dark"] body.is-pwa .pv-dash-card,
+html[data-theme="dark"] body.is-pwa .pv-dash-tile,
+html[data-theme="dark"] body.is-pwa .filament-card,
+html[data-theme="dark"] body.is-pwa .queue-card,
+html[data-theme="dark"] body.is-pwa .bundle-card,
+html[data-theme="dark"] body.is-pwa .studio-panel,
+html[data-theme="dark"] body.is-pwa .settings-card,
+html[data-theme="dark"] body.is-pwa .metric-card,
+html[data-theme="dark"] body.is-pwa .table-wrap {
+  box-shadow: inset 0 1px 0 rgba(228, 233, 236, 0.065), 0 1px 2px rgba(0, 0, 0, 0.28);
+}
+html[data-theme="dark"] body.is-pwa .pv-dash-tile.is-warn {
+  box-shadow: inset 0 1px 0 rgba(228, 233, 236, 0.065), inset 0 -3px 0 var(--brass), 0 1px 2px rgba(0, 0, 0, 0.28);
+}
+html[data-theme="dark"] body.is-pwa .pv-dash-tile.is-ok {
+  box-shadow: inset 0 1px 0 rgba(228, 233, 236, 0.065), inset 0 -3px 0 var(--success), 0 1px 2px rgba(0, 0, 0, 0.28);
+}
+html[data-theme="dark"] body.is-pwa .pv-dash-clear {
+  box-shadow: inset 0 1px 0 rgba(228, 233, 236, 0.065), inset 3px 0 0 var(--success), 0 1px 2px rgba(0, 0, 0, 0.28);
+}
+html[data-theme="dark"] body.is-pwa .pv-dash-covers {
+  box-shadow: inset 0 1px 0 rgba(228, 233, 236, 0.065), inset 3px 0 0 var(--brass), 0 1px 2px rgba(0, 0, 0, 0.28);
+}
+html[data-theme="dark"] body.is-pwa .queue-card.st-printing {
+  box-shadow: inset 0 3px 0 var(--brass), 0 4px 14px -8px rgba(0, 0, 0, 0.55);
+}
+html[data-theme="dark"] body.is-pwa .queue-card.st-ready {
+  box-shadow: inset 0 3px 0 var(--success), 0 2px 10px -6px rgba(0, 0, 0, 0.45);
+}
+html[data-theme="dark"] body.is-pwa .queue-card.st-queued {
+  box-shadow: inset 0 3px 0 var(--ink-muted), 0 2px 10px -6px rgba(0, 0, 0, 0.45);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  html body.is-pwa .pv-dash-tile {
+    transition: transform 0.16s var(--ease), border-color 0.16s ease, background-color 0.16s ease, box-shadow 0.16s ease;
+  }
+  html body.is-pwa .pv-dash-tile:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 10px 24px -14px rgba(19, 33, 45, 0.34);
+  }
+  html body.is-pwa .pv-dash-tile.is-warn:hover {
+    box-shadow: inset 0 -3px 0 var(--brass), 0 10px 24px -14px rgba(19, 33, 45, 0.34);
+  }
+  html body.is-pwa .pv-dash-tile.is-ok:hover {
+    box-shadow: inset 0 -3px 0 var(--success), 0 10px 24px -14px rgba(19, 33, 45, 0.34);
+  }
+  html[data-theme="dark"] body.is-pwa .pv-dash-tile:hover {
+    box-shadow: inset 0 1px 0 rgba(228, 233, 236, 0.11), 0 14px 28px -14px rgba(0, 0, 0, 0.72);
+  }
+  html[data-theme="dark"] body.is-pwa .pv-dash-tile.is-warn:hover {
+    box-shadow: inset 0 1px 0 rgba(228, 233, 236, 0.11), inset 0 -3px 0 var(--brass), 0 14px 28px -14px rgba(0, 0, 0, 0.72);
+  }
+  html[data-theme="dark"] body.is-pwa .pv-dash-tile.is-ok:hover {
+    box-shadow: inset 0 1px 0 rgba(228, 233, 236, 0.11), inset 0 -3px 0 var(--success), 0 14px 28px -14px rgba(0, 0, 0, 0.72);
+  }
+  html body.is-pwa .filament-card,
+  html body.is-pwa .bundle-card,
+  html body.is-pwa .queue-card {
+    transition: transform 0.16s var(--ease), border-color 0.16s ease, box-shadow 0.16s ease;
+  }
+  html body.is-pwa .filament-card:hover,
+  html body.is-pwa .bundle-card:hover {
+    transform: translateY(-2px);
+  }
+}
+
+/* 2) Feedback visivo lavori "In stampa" & marcatore live "Ora" su timeline */
+@keyframes pvPrintStripe {
+  from { background-position: 0 0; }
+  to { background-position: 28px 0; }
+}
+@keyframes pvNowPulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(226, 169, 59, 0.55); }
+  65% { box-shadow: 0 0 0 5px rgba(226, 169, 59, 0); }
+}
+html body.is-pwa .pv-tl-seg.is-printing {
+  background-color: var(--brass);
+  background-image: repeating-linear-gradient(
+    -55deg,
+    rgba(19, 33, 45, 0) 0 8px,
+    rgba(19, 33, 45, 0.10) 8px 14px
+  );
+  background-size: 28px 28px;
+  animation: pvPrintStripe 2.6s linear infinite;
+}
+html body.is-pwa .pv-tl-now {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+html body.is-pwa .pv-tl-now::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--brass);
+  animation: pvNowPulse 2.2s ease-out infinite;
+}
+html body.is-pwa .pv-tl-lane .pv-tl-track::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  border-radius: 2px 0 0 2px;
+  background: rgba(226, 169, 59, 0.55);
+  pointer-events: none;
+}
+html body.is-pwa .qbadge-printing {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+html body.is-pwa .qbadge-printing::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--brass);
+  flex: 0 0 auto;
+  animation: pvNowPulse 2.2s ease-out infinite;
+}
+
+/* 3) Tabelle: intestazioni sticky, zebratura sobria & hover morbido */
+@media (min-width: 761px) {
+  html body.is-pwa #catalog-table-wrap.table-wrap,
+  html body.is-pwa #filaments-table-wrap.table-wrap,
+  html body.is-pwa #assets-list-wrap.table-wrap,
+  html body.is-pwa #assets-dbtable-wrap.table-wrap {
+    max-height: min(74dvh, 760px);
+    overflow: auto;
+  }
+}
+html body.is-pwa .data-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--surface-2);
+  box-shadow: inset 0 -1px 0 var(--border-strong);
+}
+html body.is-pwa .data-table tbody tr {
+  transition: background-color 0.12s ease;
+}
+html body.is-pwa .data-table tbody tr:nth-child(even) {
+  background: rgba(19, 33, 45, 0.022);
+}
+html[data-theme="dark"] body.is-pwa .data-table tbody tr:nth-child(even) {
+  background: rgba(228, 233, 236, 0.022);
+}
+html body.is-pwa .data-table tbody tr:hover {
+  background: var(--row-hover);
+}
+html body.is-pwa .data-table tbody tr.is-current {
+  background: var(--row-current);
+}
+
+/* 4) Micro-dettagli: badge semantici con pallino circolare, PIN tattile, Editor rifinito */
+html body.is-pwa .badge::before {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex: 0 0 auto;
+}
+html body.is-pwa .badge-definitivo { border-color: rgba(29, 106, 64, 0.22); }
+html body.is-pwa .badge-adattabile { border-color: rgba(168, 76, 14, 0.24); }
+html body.is-pwa .badge-da-sistemare { border-color: rgba(185, 48, 42, 0.24); }
+html[data-theme="dark"] body.is-pwa .badge-definitivo { border-color: rgba(91, 198, 140, 0.26); }
+html[data-theme="dark"] body.is-pwa .badge-adattabile { border-color: rgba(240, 139, 76, 0.28); }
+html[data-theme="dark"] body.is-pwa .badge-da-sistemare { border-color: rgba(240, 122, 112, 0.28); }
+
+@keyframes pvLockIn {
+  from { opacity: 0; transform: translateY(10px) scale(0.985); }
+  to { opacity: 1; transform: none; }
+}
+html body.is-pwa .lock-screen:not(.hidden) .lock-card {
+  animation: pvLockIn 0.26s var(--ease) both;
+}
+html body.is-pwa .pv-key {
+  transition: transform 0.1s var(--ease), background-color 0.12s ease, border-color 0.12s ease !important;
+}
+@media (hover: hover) and (pointer: fine) {
+  html body.is-pwa .pv-key:not(.pv-key-ok):not(.pv-key-fn):hover {
+    background: rgba(228, 233, 236, 0.12) !important;
+    border-color: rgba(228, 233, 236, 0.22) !important;
+  }
+  html body.is-pwa .pv-key-ok:hover {
+    background: var(--brass-hover) !important;
+    border-color: var(--brass-hover) !important;
+  }
+}
+html body.is-pwa .pv-key:active {
+  transform: scale(0.94) !important;
+}
+
+/* Editor: accordion e barra fissa inferiore piu nitidi */
+html body.is-pwa .ed-accordion {
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+html body.is-pwa .ed-accordion[open] {
+  border-color: var(--border-strong);
+  box-shadow: inset 3px 0 0 var(--brass);
+}
+html body.is-pwa .ed-acc-summary {
+  transition: background-color 0.12s ease;
+}
+html body.is-pwa .ed-acc-summary:hover {
+  background: var(--surface-hover);
+}
+html body.is-pwa .drawer-footer {
+  box-shadow: 0 -10px 26px -18px rgba(10, 20, 30, 0.28);
+}
+html[data-theme="dark"] body.is-pwa .drawer-footer {
+  box-shadow: 0 -12px 30px -16px rgba(0, 0, 0, 0.72);
+}
+
+/* Rispetto assoluto di prefers-reduced-motion */
+@media (prefers-reduced-motion: reduce) {
+  html body.is-pwa .pv-tl-seg.is-printing,
+  html body.is-pwa .pv-tl-now::before,
+  html body.is-pwa .qbadge-printing::before,
+  html body.is-pwa .lock-screen:not(.hidden) .lock-card {
+    animation: none !important;
+  }
+  html body.is-pwa .pv-dash-tile:hover,
+  html body.is-pwa .filament-card:hover,
+  html body.is-pwa .bundle-card:hover {
+    transform: none !important;
+  }
+}
+
+/* v9.3.2 — Ricostruisci revisioni da Drive */
+.rebuild-box{display:flex;gap:14px;align-items:flex-start;justify-content:space-between;flex-wrap:wrap;margin-top:14px;padding:12px 14px;border:1px dashed var(--border-strong);border-radius:6px;background:var(--bg-2, transparent)}
+.rebuild-text{display:flex;flex-direction:column;gap:4px;min-width:240px;flex:1 1 320px;max-width:68ch}
+.rebuild-text strong{font-size:13px;color:var(--text-primary)}
+.rebuild-text span{font-size:12px;line-height:1.5;color:var(--text-secondary)}
+.rebuild-status:empty{display:none}
+.rebuild-status{font-family:var(--mono);font-size:11px !important;color:var(--text-muted) !important}
+.rebuild-status.is-warn{color:var(--copper) !important}
+.rebuild-actions{display:flex;gap:8px;flex-wrap:wrap}
+@media (max-width:640px){.rebuild-actions{width:100%}.rebuild-actions .btn{flex:1 1 auto}}
+.rev-row.rev-row-relabeled{border-color:var(--copper-border, var(--border-strong))}
+.rev-row.rev-row-relabeled .rev-pill{box-shadow:inset 0 0 0 1px var(--copper)}
+.rebuild-device-label{margin-top:6px;font-size:12px;font-weight:600;color:var(--text-primary)}
+.rebuild-device-label .opt{font-weight:400;color:var(--text-muted)}
+.rebuild-device-input{max-width:320px}
+
+
+/* =========================================================================
+   v9.3.3 — Funzionalità App Native (Biometria, Notifiche, Incoming Files, WCO)
+   ========================================================================= */
+.lock-bio-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 14px;
+  font-size: 13.5px;
+  font-weight: 600;
+  background: rgba(200, 155, 60, 0.14);
+  border: 1px solid rgba(200, 155, 60, 0.42);
+  color: inherit;
+}
+.lock-bio-btn:hover {
+  background: rgba(200, 155, 60, 0.24);
+  border-color: rgba(200, 155, 60, 0.65);
+}
+
+.device-feature-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 12px;
+}
+.device-feature-box {
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-2, rgba(19, 33, 45, 0.03));
+}
+.device-feature-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+}
+.pill-mini {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  background: rgba(100, 116, 132, 0.14);
+  color: var(--text-muted, #647484);
+  white-space: nowrap;
+}
+.pill-mini.pill-ok {
+  background: rgba(22, 163, 74, 0.15);
+  color: #15803d;
+}
+.pill-mini.pill-warn {
+  background: rgba(217, 119, 6, 0.16);
+  color: #b45309;
+}
+
+/* Modale File in ingresso (Share Target + File Handlers) */
+.pv-incoming-modal-card {
+  max-width: 520px;
+  width: calc(100% - 28px);
+}
+.pv-inc-file-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 150px;
+  overflow-y: auto;
+  margin-bottom: 12px;
+}
+.pv-inc-file-chip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface-2, rgba(19, 33, 45, 0.04));
+  font-size: 12.5px;
+}
+.pv-inc-file-name {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pv-inc-file-size {
+  font-size: 11.5px;
+  opacity: 0.72;
+  white-space: nowrap;
+}
+.pv-inc-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+.pv-inc-actions .btn {
+  flex: 1 1 180px;
+}
+.pv-inc-existing-wrap {
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
+}
+.pv-inc-parts-list {
+  margin-top: 8px;
+  max-height: 210px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.pv-inc-part-row {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  text-align: left;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface, #fff);
+  color: inherit;
+  cursor: pointer;
+  font-size: 12.5px;
+}
+.pv-inc-part-row:hover {
+  border-color: var(--brass, #c89b3c);
+}
+.pv-inc-part-id {
+  font-weight: 700;
+  color: var(--brass, #c89b3c);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.pv-inc-part-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pv-inc-part-rev {
+  font-size: 11px;
+  opacity: 0.75;
+}
+.pv-inc-empty {
+  font-size: 12px;
+  opacity: 0.7;
+  padding: 10px 4px;
+  text-align: center;
+}
+
+/* Window Controls Overlay (Desktop PWA Titlebar) */
+@media (display-mode: window-controls-overlay) {
+  body.pv-wco::before {
+    content: '';
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: env(titlebar-area-height, 36px);
+    background: #13212D;
+    z-index: 950;
+    -webkit-app-region: drag;
+    app-region: drag;
+    pointer-events: auto;
+  }
+  body.pv-wco .app-shell {
+    padding-top: env(titlebar-area-height, 36px);
+  }
+  body.pv-wco .sidebar {
+    top: env(titlebar-area-height, 36px);
+    height: calc(100vh - env(titlebar-area-height, 36px));
+  }
+  body.pv-wco button,
+  body.pv-wco input,
+  body.pv-wco select,
+  body.pv-wco a {
+    -webkit-app-region: no-drag;
+    app-region: no-drag;
+  }
+}

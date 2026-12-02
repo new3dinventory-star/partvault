@@ -7,6 +7,7 @@
   "scope": "./",
   "display": "standalone",
   "display_override": [
+    "window-controls-overlay",
     "standalone",
     "fullscreen",
     "minimal-ui"
@@ -76,13 +77,71 @@
     }
   ],
   "share_target": {
-    "action": "./",
-    "method": "GET",
-    "enctype": "application/x-www-form-urlencoded",
+    "action": "./share-target",
+    "method": "POST",
+    "enctype": "multipart/form-data",
     "params": {
       "title": "title",
       "text": "text",
-      "url": "url"
+      "url": "url",
+      "files": [
+        {
+          "name": "shared_files",
+          "accept": [
+            "image/*",
+            ".stl",
+            ".3mf",
+            ".obj",
+            ".step",
+            ".stp",
+            ".pdf",
+            "model/stl",
+            "model/3mf",
+            "application/pdf",
+            "application/octet-stream"
+          ]
+        }
+      ]
     }
-  }
+  },
+  "screenshots": [
+    {
+      "src": "icons/screenshot-desktop.png",
+      "sizes": "1280x720",
+      "type": "image/png",
+      "form_factor": "wide",
+      "label": "PartVault Studio — Catalogo ricambi 3D e coda di stampa"
+    },
+    {
+      "src": "icons/screenshot-mobile.png",
+      "sizes": "540x960",
+      "type": "image/png",
+      "form_factor": "narrow",
+      "label": "PartVault Studio — Controllo officina al banco su smartphone"
+    }
+  ],
+  "file_handlers": [
+    {
+      "action": "./?from-file-handler=1",
+      "accept": {
+        "model/stl": [
+          ".stl"
+        ],
+        "model/3mf": [
+          ".3mf"
+        ],
+        "model/obj": [
+          ".obj"
+        ],
+        "application/vnd.ms-package.3dmanufacturing-3dmodel+xml": [
+          ".3mf"
+        ],
+        "application/octet-stream": [
+          ".stl",
+          ".3mf",
+          ".obj"
+        ]
+      }
+    }
+  ]
 }

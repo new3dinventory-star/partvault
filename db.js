@@ -226,6 +226,8 @@ const PartDB = (() => {
             driveBrandFolder: v.driveBrandFolder || '',
             driveModelFolder: v.driveModelFolder || '',
             driveProjectFolder: v.driveProjectFolder || '',
+            revisionId: v.revisionId || '',
+            revision: v.revision || '',
             createdAt: v.createdAt || ''
           });
         }
