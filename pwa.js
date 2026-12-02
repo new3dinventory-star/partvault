@@ -1,4 +1,4 @@
-// PartVault Studio v9.2.0 — Shell App Nativa 10/10 (PWA)
+// PartVault Studio v9.3.0 — Shell App Nativa 10/10 (PWA)
 // Non modifica app.js: mantiene 100% compatibilità con l'estensione Chrome.
 // Novità v4.3.7-app:
 //  - Condivisione nativa Foto + Scheda su WhatsApp (navigator.share con File)
@@ -1819,7 +1819,7 @@
 
     const render = () => {
       const n = input.value.length;
-      const slots = Math.max(4, n);
+      const slots = Math.max(6, n);
       $('pv-pin-dots').innerHTML = Array.from({ length: slots }, (_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('');
     };
     const press = (k) => {
@@ -2077,8 +2077,6 @@
 
     try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch { /* ignore */ }
 
-    const sideBtn = $('btn-open-sidepanel');
-    if (sideBtn) sideBtn.setAttribute('aria-hidden', 'true');
 
     whenAppReadyAndUnlocked(async () => {
       await applyPendingInvite();

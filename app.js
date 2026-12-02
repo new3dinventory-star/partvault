@@ -214,20 +214,6 @@
     return false;
   }
 
-  function openChromeSidePanel() {
-    if (typeof chrome !== 'undefined' && chrome.sidePanel && chrome.sidePanel.open && chrome.windows) {
-      chrome.windows.getCurrent({}, (win) => {
-        if (win && win.id !== undefined) {
-          chrome.sidePanel.open({ windowId: win.id }).catch(() => {
-            showToast('Premi Alt+Shift+P o tasto destro sulla pagina -> Apri nel Pannello Laterale.', 'info');
-          });
-        }
-      });
-    } else {
-      showToast('Pannello Laterale disponibile come Estensione Chrome (Alt+Shift+P).', 'info');
-    }
-  }
-
   // ---------- Utility Helpers ----------
   function showToast(msg, type = 'info', action = null) {
     const box = $('toast-container');
@@ -2204,13 +2190,14 @@
     return '';
   }
 
-  function switchSyncEngineUI(engine) {
-    const isBridge = engine !== 'oauth';
-    $('sync-engine-tabs').querySelectorAll('.seg-btn').forEach((b) => {
-      b.classList.toggle('active', b.dataset.engine === (isBridge ? 'bridge' : 'oauth'));
-    });
-    $('sync-panel-bridge').classList.toggle('hidden', !isBridge);
-    $('sync-panel-oauth').classList.toggle('hidden', isBridge);
+  function switchSyncEngineUI() {
+    const tabs = $('sync-engine-tabs');
+    if (tabs) {
+      tabs.querySelectorAll('.seg-btn').forEach((b) => {
+        b.classList.toggle('active', b.dataset.engine === 'bridge');
+      });
+    }
+    if ($('sync-panel-bridge')) $('sync-panel-bridge').classList.remove('hidden');
   }
 
   function resolveEffectiveDarkTheme() {
@@ -2344,8 +2331,7 @@
       $('btn-sync-label').textContent = 'Sync Google Drive';
     }
 
-    $('btn-oauth-disconnect').classList.toggle('hidden', !DriveSync.isOAuthConnected());
-    updateSheetsStatusUI();
+
   }
 
   async function loadSettings() {
@@ -2433,11 +2419,7 @@
     $('s-drive-sync-media').value = DriveSync.normalizeSyncMediaMode(state.settings.syncMedia);
     $('s-bridge-url').value = state.settings.bridgeUrl || '';
     $('s-bridge-secret').value = state.settings.bridgeSecret || '';
-    $('s-drive-client-id').value = state.settings.driveClientId || '';
-    if ($('s-sheets-autosync')) $('s-sheets-autosync').value = String(state.settings.sheetsAutoSync !== false);
-    updateSheetsStatusUI();
-    $('drive-redirect-uri').textContent = Platform.getRedirectUri();
-    switchSyncEngineUI(state.settings.syncEngine || 'bridge');
+    switchSyncEngineUI('bridge');
 
     $('s-company').value = state.settings.companyName || '';
     $('s-operator').value = state.settings.operatorName || '';
@@ -9395,42 +9377,6 @@
     }
   }
 
-  // ---------- Tab Picker ----------
-  async function openTabPicker(targetInputId) {
-    state.tabPickerTargetInputId = targetInputId;
-    const tabs = await Platform.listOpenExternalTabs();
-    const listEl = $('tab-picker-list');
-    listEl.innerHTML = '';
-
-    if (tabs.length === 0) {
-      listEl.innerHTML = '<div style="padding:16px; text-align:center; color:var(--text-muted);">Nessuna altra scheda web aperta in questo momento.</div>';
-    } else {
-      for (const t of tabs) {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'tab-row';
-        const col = document.createElement('div');
-        col.style.minWidth = '0';
-        const ttl = document.createElement('div');
-        ttl.className = 'tab-row-title';
-        ttl.textContent = t.title;
-        const url = document.createElement('div');
-        url.className = 'tab-row-url';
-        url.textContent = t.url;
-        col.append(ttl, url);
-        btn.appendChild(col);
-        btn.addEventListener('click', () => {
-          $(targetInputId).value = t.url;
-          if (!$('editor-modal').classList.contains('hidden')) setEditorDirty(true);
-          closeModal('tab-picker-modal');
-          showToast('Link acquisito dalla scheda aperta.', 'success');
-        });
-        listEl.appendChild(btn);
-      }
-    }
-    openModal('tab-picker-modal');
-  }
-
   // ---------- Two-Speed Background Auto-Sync Coordinator ----------
   function setSyncProgress(msg, pct = null) {
     $('drive-progress').textContent = msg;
@@ -9463,8 +9409,7 @@
     state.settings.syncMedia = nextMediaMode;
     state.settings.bridgeUrl = $('s-bridge-url').value.trim();
     state.settings.bridgeSecret = $('s-bridge-secret').value.trim();
-    state.settings.driveClientId = $('s-drive-client-id').value.trim();
-    if ($('s-sheets-autosync')) state.settings.sheetsAutoSync = $('s-sheets-autosync').value === 'true';
+
 
     const mediaRank = { none: 0, cover: 1, photos: 2, all: 3 };
     if ((mediaRank[nextMediaMode] || 0) > (mediaRank[prevMediaMode] || 0)) {
@@ -9480,9 +9425,7 @@
       state.settings.hasPendingSync = true;
       state.pendingDriveDeletions = [];
       Platform.setStorage('pendingDriveDeletions', []);
-      DriveSync.resetLocalDriveFileLinks().then(() => {
-        updateSheetsStatusUI();
-      }).catch(() => {});
+      DriveSync.resetLocalDriveFileLinks().catch(() => {});
     }
   }
 
@@ -9719,9 +9662,6 @@
       if (mediaPending > 0) {
         runBackgroundMediaQueue(engine, res, res.oauthContext, silent);
       }
-      if (engine === 'oauth' && state.settings.sheetsAutoSync !== false && DriveSync.hasSheetsScope()) {
-        runGoogleSheetsSync({ silent: true });
-      }
       if (res.nextUndoExpiryMs && res.nextUndoExpiryMs > Date.now()) {
         const waitMs = Math.max(1200, (res.nextUndoExpiryMs - Date.now()) + 500);
         scheduleAutoSyncPush(waitMs);
@@ -9743,176 +9683,6 @@
     }
   }
 
-
-  // ---------- GOOGLE SHEETS API LIVE GESTIONALE (v4.0) ----------
-  function updateSheetsStatusUI() {
-    const pill = $('sheets-status-pill');
-    const openBtn = $('btn-sheets-open');
-    const pullBtn = $('btn-sheets-pull');
-    if (!pill) return;
-
-    const hasSheet = !!(state.settings.sheetsSpreadsheetId);
-    if (openBtn) openBtn.classList.toggle('hidden', !hasSheet);
-    if (pullBtn) pullBtn.classList.toggle('hidden', !hasSheet);
-
-    if (state.sheetsSyncInFlight) {
-      pill.className = 'micro-tag time';
-      pill.textContent = 'Aggiornamento Sheets...';
-    } else if (hasSheet && state.settings.sheetsLastSyncAt) {
-      const t = new Date(state.settings.sheetsLastSyncAt).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
-      pill.className = 'micro-tag sync-ok';
-      pill.textContent = `Collegato · Sync ${t}`;
-    } else if (hasSheet) {
-      pill.className = 'micro-tag sync-ok';
-      pill.textContent = 'Foglio collegato';
-    } else if (DriveSync.isOAuthConnected() && !DriveSync.hasSheetsScope()) {
-      pill.className = 'micro-tag';
-      pill.textContent = 'Riaccedi per abilitare Sheets';
-    } else {
-      pill.className = 'micro-tag';
-      pill.textContent = 'Non ancora creato';
-    }
-  }
-
-  async function runGoogleSheetsSync({ silent = false, forceDashboardReset = false } = {}) {
-    if (state.sheetsSyncInFlight) return;
-    if (!navigator.onLine) {
-      if (!silent) showToast('Sei offline: impossibile aggiornare Google Sheets ora.', 'info');
-      return;
-    }
-    if (!DriveSync.parseFolderId(state.settings.driveFolderUrl)) {
-      if (!silent) {
-        switchView('settings');
-        switchSettingsTab('cloud');
-        showToast('Incolla prima il link della cartella Google Drive nelle Impostazioni.', 'info');
-      }
-      return;
-    }
-    if (!DriveSync.isOAuthConnected() || !DriveSync.hasSheetsScope()) {
-      if (silent) return;
-      if (!state.settings.driveClientId) {
-        switchView('settings');
-        switchSettingsTab('cloud');
-        showToast('Inserisci prima il Client ID Google OAuth.', 'error');
-        return;
-      }
-      try {
-        await DriveSync.connectOAuth(state.settings.driveClientId);
-      } catch (err) {
-        showToast(err.message, 'error');
-        return;
-      }
-    }
-
-    state.sheetsSyncInFlight = true;
-    updateSheetsStatusUI();
-    try {
-      const allParts = await PartDB.getAllParts(false);
-      const res = await SheetsSync.syncAll(
-        state.settings,
-        allParts,
-        state.filaments,
-        state.printers,
-        state.printQueue,
-        { forceDashboardReset }
-      );
-      const idChanged = res.spreadsheetId && res.spreadsheetId !== state.settings.sheetsSpreadsheetId;
-      state.settings.sheetsSpreadsheetId = res.spreadsheetId;
-      state.settings.sheetsLastSyncAt = res.syncedAt;
-      await saveSettings();
-      if (idChanged) markPendingSync();
-
-      if (!silent) {
-        showToast(
-          res.createdNew
-            ? 'Foglio "PartVault_Gestionale" creato su Drive con 5 schede e Dashboard KPI!'
-            : 'Foglio Google "PartVault_Gestionale" aggiornato!',
-          'success'
-        );
-      }
-    } catch (err) {
-      if (!silent) {
-        showToast(err.message, 'error');
-      } else {
-        console.warn('Auto-Sync Google Sheets saltato:', err.message);
-      }
-    } finally {
-      state.sheetsSyncInFlight = false;
-      updateSheetsStatusUI();
-    }
-  }
-
-  function openGoogleSheetInTab() {
-    if (!state.settings.sheetsSpreadsheetId) {
-      showToast('Crea prima il Foglio Google cliccando "Aggiorna foglio Google ora".', 'info');
-      return;
-    }
-    const url = `https://docs.google.com/spreadsheets/d/${encodeURIComponent(state.settings.sheetsSpreadsheetId)}/edit`;
-    window.open(url, '_blank', 'noopener,noreferrer');
-  }
-
-  async function pullPriceAndStockFromGoogleSheet() {
-    if (!state.settings.sheetsSpreadsheetId) {
-      showToast('Nessun Foglio Google collegato.', 'info');
-      return;
-    }
-    if (!DriveSync.isOAuthConnected() || !DriveSync.hasSheetsScope()) {
-      try { await DriveSync.connectOAuth(state.settings.driveClientId); }
-      catch (err) { showToast(err.message, 'error'); return; }
-    }
-
-    try {
-      const localParts = await PartDB.getAllParts(false);
-      const diffs = await SheetsSync.pullPriceAndStockDiff(state.settings, localParts);
-      if (diffs.length === 0) {
-        showToast('Nessuna modifica a Prezzi o Giacenze rilevata su Google Sheets.', 'info');
-        return;
-      }
-
-      const previewLines = diffs.slice(0, 6).map((d) => {
-        const ch = [];
-        if (d.priceChanged) ch.push(`Prezzo ${formatMoney(d.oldPrice)} -> ${formatMoney(d.newPrice)}`);
-        if (d.stockChanged) ch.push(`Stock ${d.oldStock === '' || d.oldStock === undefined ? '—' : d.oldStock} -> ${d.newStock}`);
-        return `• ${d.partId} (${d.name}): ${ch.join(', ')}`;
-      });
-      if (diffs.length > 6) previewLines.push(`... e altri ${diffs.length - 6} articoli.`);
-
-      const ok = await showConfirm({
-        title: `Importa ${diffs.length} modifiche da Google Sheets`,
-        message: `Trovate variazioni di Prezzo o Giacenza nel foglio "Catalogo & Margini":\n\n${previewLines.join('\n')}\n\nApplicarle al catalogo locale di PartVault?`,
-        okText: 'Applica Modifiche',
-        danger: false
-      });
-      if (!ok) return;
-
-      const partById = new Map(localParts.map((p) => [p.id, p]));
-      const now = new Date().toISOString();
-      const op = state.settings.operatorName || 'Operatore';
-      const toSave = [];
-
-      for (const d of diffs) {
-        const part = partById.get(d.partId);
-        if (!part) continue;
-        if (d.priceChanged) part.price = d.newPrice;
-        if (d.stockChanged) {
-          part.stock = d.newStock;
-          part.stockUpdatedAt = now;
-        }
-        part.updatedAt = now;
-        part.updatedBy = `${op} (Sheets)`;
-        toSave.push(part);
-      }
-
-      if (toSave.length > 0) {
-        await PartDB.savePartsBatch(toSave);
-        await reloadData();
-        markPendingSync();
-        showToast(`Importate ${toSave.length} modifiche da Google Sheets!`, 'success');
-      }
-    } catch (err) {
-      showToast('Errore lettura Google Sheets: ' + err.message, 'error');
-    }
-  }
 
   // ---------- Backup ZIP (Binary Anti-OOM) & Legacy JSON Export / Import ----------
   async function exportFullBackup() {
@@ -9958,7 +9728,7 @@
       };
       const manifest = {
         app: 'PartVault',
-        version: '9.2.0',
+        version: '9.3.0',
         format: 'zip-v1',
         exportedAt: new Date().toISOString(),
         studioPrefs,
@@ -10203,11 +9973,6 @@
         { id: 'act-new-fil', group: 'Azioni rapide', title: 'Nuovo Filamento in Libreria', sub: 'Registra una bobina con codice Modello-Tipo-Colore', badge: 'Bobina', run: () => openFilamentModal(null, false) },
         { id: 'act-cat-pdf', group: 'Azioni rapide', title: 'Esporta Listino Catalogo PDF', sub: 'Genera catalogo commerciale multi-pagina filtrato', badge: 'PDF', run: () => openCatalogPdfModal() },
         { id: 'act-sync', group: 'Azioni rapide', title: 'Sincronizza Google Drive Ora', sub: 'Allinea catalogo, filamenti, coda e file per marca', badge: 'Drive', run: () => runDriveSyncFlow({ silent: false, checkMetaFirst: false }) },
-        ...(Platform.isExtension ? [
-          { id: 'act-sheets-sync', group: 'Azioni rapide', title: 'Aggiorna Foglio Google Sheets Ora', sub: 'Sincronizza PartVault_Gestionale (5 schede + Dashboard KPI)', badge: 'Sheets', run: () => runGoogleSheetsSync({ silent: false }) },
-          { id: 'act-sheets-open', group: 'Azioni rapide', title: 'Apri Foglio Google Gestionale ↗', sub: 'Apri PartVault_Gestionale su Google Sheets', badge: 'Sheets', run: () => openGoogleSheetInTab() },
-          { id: 'act-sidepanel', group: 'Azioni rapide', title: 'Apri Pannello Laterale Chrome', sub: 'Versione compatta accanto a WhatsApp Web, Gmail o Amazon (Alt+Shift+P)', badge: 'Panel', run: openChromeSidePanel }
-        ] : []),
         { id: 'act-client-mode', group: 'Azioni rapide', title: 'Attiva Vista Cliente', sub: 'Oscura costi interni, tempi e note riservate', badge: 'Showroom', run: () => { setClientMode(true); showToast('Vista Cliente attiva.', 'info'); } },
         { id: 'act-nav-dash', group: 'Navigazione', title: 'Vai alla Dashboard', sub: 'Oggi in officina: ordini, scorte, bobine', badge: 'Alt+0', run: () => switchView('dashboard') },
         { id: 'act-nav-cat', group: 'Navigazione', title: 'Vai a Ricambi', sub: 'Vista principale ricambi', badge: 'Alt+1', run: () => switchView('catalog') },
@@ -11009,7 +10774,7 @@
     document.querySelectorAll('[data-close-modal]').forEach((btn) => {
       btn.addEventListener('click', () => closeModal(btn.dataset.closeModal));
     });
-    ['client-modal', 'tab-picker-modal', 'bundle-modal', 'quote-modal'].forEach((mid) => {
+    ['client-modal', 'bundle-modal', 'quote-modal'].forEach((mid) => {
       $(mid).addEventListener('click', (e) => { if (e.target === $(mid)) closeModal(mid); });
     });
 
@@ -11104,7 +10869,6 @@
       const btn = e.target.closest('button[data-grade]');
       if (btn) syncFilamentGradeSelectorUI(btn.dataset.grade);
     });
-    $('btn-open-sidepanel').addEventListener('click', openChromeSidePanel);
 
     // Thermal & A4 Label Print Modal Controls
     $('lp-format-grid').addEventListener('click', (e) => {
@@ -11170,7 +10934,7 @@
       if (p) $('psm-stock-val').textContent = String(p.stock || 0);
     });
 
-    for (const mid of ['part-summary-modal', 'quote-modal', 'bundle-modal', 'client-modal', 'tab-picker-modal']) {
+    for (const mid of ['part-summary-modal', 'quote-modal', 'bundle-modal', 'client-modal']) {
       $(mid).addEventListener('click', (e) => { if (e.target === $(mid)) closeModal(mid); });
     }
 
@@ -11246,7 +11010,6 @@
       debouncedHexSmdbFilter();
     });
     $('fil-color-name').addEventListener('input', syncFilamentColorPresetHighlight);
-    $('btn-pick-tab-fil-url').addEventListener('click', () => openTabPicker('fil-purchase-url'));
     $('btn-open-fil-url').addEventListener('click', () => {
       const u = sanitizeExternalUrl($('fil-purchase-url').value);
       if (u) { $('fil-purchase-url').value = u; window.open(u, '_blank', 'noopener,noreferrer'); }
@@ -11336,8 +11099,6 @@
       if (state.editingPartId) openClientModal(state.editingPartId);
     });
 
-    $('btn-pick-tab-autodesk').addEventListener('click', () => openTabPicker('f-autodesk'));
-    $('btn-pick-tab-3mf').addEventListener('click', () => openTabPicker('f-link3mf'));
     $('btn-open-autodesk').addEventListener('click', () => {
       const u = sanitizeExternalUrl($('f-autodesk').value);
       if (u) { $('f-autodesk').value = u; window.open(u, '_blank', 'noopener,noreferrer'); }
@@ -11681,57 +11442,6 @@
       await runDriveSyncFlow({ forcedEngine: 'bridge', silent: false, checkMetaFirst: false });
     });
 
-    $('btn-copy-redirect').addEventListener('click', async () => {
-      await navigator.clipboard.writeText(Platform.getRedirectUri());
-      showToast('Redirect URI copiato!', 'success');
-    });
-
-    $('btn-save-oauth').addEventListener('click', async () => {
-      readSyncFieldsIntoSettings();
-      state.settings.syncEngine = 'oauth';
-      await saveSettings();
-      showToast('Configurazione Drive API salvata.', 'success');
-    });
-
-    $('btn-oauth-connect').addEventListener('click', async () => {
-      readSyncFieldsIntoSettings();
-      state.settings.syncEngine = 'oauth';
-      await saveSettings();
-      try {
-        await DriveSync.connectOAuth(state.settings.driveClientId);
-        updateSyncStatusUI();
-        showToast('Accesso Google Drive effettuato!', 'success');
-      } catch (err) { showToast(err.message, 'error'); }
-    });
-
-    $('btn-run-oauth-sync').addEventListener('click', async () => {
-      readSyncFieldsIntoSettings();
-      state.settings.syncEngine = 'oauth';
-      await saveSettings();
-      await runDriveSyncFlow({ forcedEngine: 'oauth', silent: false, checkMetaFirst: false });
-    });
-
-    $('btn-oauth-disconnect').addEventListener('click', async () => {
-      await DriveSync.disconnectOAuth();
-      updateSyncStatusUI();
-      showToast('Account Google disconnesso.', 'info');
-    });
-
-    // Google Sheets Live Gestionale controls
-    $('s-sheets-autosync').addEventListener('change', async () => {
-      readSyncFieldsIntoSettings();
-      await saveSettings();
-      showToast(state.settings.sheetsAutoSync ? 'Auto-Sync Google Sheets attivato.' : 'Sync Google Sheets impostato su manuale.', 'info');
-    });
-    $('btn-sheets-sync-now').addEventListener('click', async () => {
-      readSyncFieldsIntoSettings();
-      state.settings.syncEngine = 'oauth';
-      await saveSettings();
-      await runGoogleSheetsSync({ silent: false });
-    });
-    $('btn-sheets-open').addEventListener('click', openGoogleSheetInTab);
-    $('btn-sheets-pull').addEventListener('click', pullPriceAndStockFromGoogleSheet);
-
     // Settings: General, Security, Backup
     if ($('btn-upload-logo') && $('s-logo-input')) {
       $('btn-upload-logo').addEventListener('click', () => $('s-logo-input').click());
@@ -11849,7 +11559,7 @@
       const np = $('s-new-pin').value.trim();
       const np2 = $('s-new-pin-confirm').value.trim();
       if (np) {
-        if (np.length < 4) { showToast('Il PIN deve avere almeno 4 caratteri.', 'error'); return; }
+        if (np.length < 6) { showToast('Il PIN deve avere almeno 6 caratteri.', 'error'); return; }
         if (np !== np2) { showToast('I due PIN non coincidono.', 'error'); return; }
         state.settings.pinHash = await Platform.sha256(np);
       }
@@ -12009,7 +11719,6 @@
         if (!$('lightbox').classList.contains('hidden')) closeLightbox();
         else if (!$('confirm-modal').classList.contains('hidden')) resolveConfirm(false);
         else if (!$('cmd-palette-modal').classList.contains('hidden')) closeCommandPalette();
-        else if (!$('tab-picker-modal').classList.contains('hidden')) closeModal('tab-picker-modal');
         else if (!$('viewer3d-modal').classList.contains('hidden')) close3DViewer();
         else if (!$('weigh-spool-modal').classList.contains('hidden')) closeModal('weigh-spool-modal');
         else if (!$('label-print-modal').classList.contains('hidden')) closeModal('label-print-modal');

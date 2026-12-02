@@ -1,3 +1,33 @@
+# PartVault Studio v9.3.0 — Bonifica CSS & Pulizia Codice PWA (Standalone)
+
+## Novità v9.3.0 (nessun aggiornamento Apps Script richiesto se usi già v9.2.0)
+- **Consolidamento e deduplicazione CSS (`8 file → 2 file`):**
+  - Tutti gli stili schermo dell'app operativa sono stati unificati e bonificati in **`app.css`** (~290 KB invece di 424 KB su 8 file), eliminando **1.568 dichiarazioni sovrascritte** e **51 regole morte** senza alcuna regressione visiva.
+  - Tutte le regole di stampa A4, preventivi ed etichette QR sono state separate in **`print.css`** (`media="print"`), che non rallenta più il caricamento iniziale dello schermo.
+  - Compattato `catalogo.css` lasciandolo 100% isolato per la Vetrina Pubblica (`catalogo.html`).
+- **Rimozione codice residuo dell'estensione Chrome:**
+  - Rimossi `sheets_sync.js` (32 KB, solo OAuth estensione), il pannello nascosto `#sync-panel-oauth`, la modale `#tab-picker-modal`, i pulsanti `#btn-open-sidepanel` / `#btn-pick-tab-*` e le relative funzioni morte in `app.js`.
+- **Cache Service Worker snellita:** `pv-studio-9.3.0-app1` precacha ora 44 asset puliti (7 file in meno rispetto alla v9.2.2) e riduce le richieste CSS all'avvio da 8 a 2.
+
+---
+# PartVault Studio v9.2.2 — Allineamento PIN a 6 cifre (Standalone PWA)
+
+## Novità v9.2.2 (nessun aggiornamento Apps Script richiesto)
+- **Schermata PIN a 6 spazi:** il tastierino touch (`pwa.js`) e il campo PIN (`index.html`) mostrano 6 spazi predefiniti (con estensione fluida fino a 12 e spaziatura adattiva su telefoni compatti).
+- **Validazione allineata a 6 caratteri:** in *Impostazioni → Team, PIN & Backup* il nuovo PIN richiede minimo 6 caratteri; resta comunque possibile sbloccare dispositivi che hanno ancora il PIN iniziale `1234` o un vecchio PIN a 4 cifre per aggiornarlo senza blocchi.
+- Service Worker `pv-studio-9.2.2-app1`, cache-busting `?v=9.2.2`.
+
+---
+# PartVault Studio v9.2.1 — Rifinitura Grafica & Coerenza Visiva (Standalone PWA)
+
+## Novità v9.2.1 (nessun aggiornamento Apps Script richiesto se usi già v9.2.0)
+- **Fix token `--tape`:** mirino e laser dello scanner QR, pulsante **Torcia** acceso (Scanner, Color Matcher, Riconosci Bobina), spia sync in attesa nella barra mobile e badge foto copertina nell'editor ora usano **Ottone (`var(--brass)`)** ad alto contrasto invece del blu scuro Inchiostro.
+- **Fix chiusura Vetrina in tema scuro mobile:** corretto il contrasto di `.sr-close` e `.pub-close` su smartphone in tema scuro (`rgba(20, 32, 41, 0.94)` con testo chiaro).
+- **Footer Scheda Articolo desktop bilanciato (2 + 4):** *Modifica* e *+ Coda* affiancati nella riga primaria in alto; *QR*, *Cliente*, *Link* e *WhatsApp* perfettamente allineati sulle 4 colonne sotto.
+- **Coerenza cromatica e tipografica:** rimosso il conflitto `!important` verde fluo su `.pv-wa-send-btn` (unificato su `#15803D` WCAG AA), sostituiti gli ultimi accenti teal/giallo v5 in *Color Matcher* e *Riconosci Bobina* con `#5BC68C` / `#E2A93B` + filetto ottone sulle testate, armonizzata *Scheda Prodotto* (`#client-modal`) allo stile *Strato*, aggiunti micro-bordi interni di stacco sulle foto prodotto, nascosta la barra ricerca inutilizzata nella *Dashboard* mobile, compattata la rail desktop su schermi `<= 780px` e portati a `12px` tutti i testi inline residui in `index.html`.
+- Service Worker `pv-studio-9.2.1-app1`, cache-busting `?v=9.2.1`.
+
+---
 # PartVault Studio v9.2.0 — Accesso Team Solo PIN + Vetrina Clienti Veloce (Standalone PWA)
 
 Web App progressiva autonoma per officina di stampa 3D (Smartphone, Tablet e PC) con **accesso team tramite solo PIN** e **Vetrina Pubblica Clienti ad alta velocità**.
