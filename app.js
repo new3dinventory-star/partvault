@@ -38,6 +38,9 @@
     hideWipInClientMode: true,
     geminiApiKey: '',
     geminiModel: 'gemini-3.5-flash-lite',
+    whatsappNumber: '',
+    catalogSubtitle: '',
+    publicCatalogToken: '',
     lockOnStartup: true,
     autoLockMinutes: 0,
     pinHash: '',
@@ -2381,6 +2384,9 @@
     $('s-hide-wip-client').value = String(state.settings.hideWipInClientMode !== false);
     if ($('s-gemini-api-key')) $('s-gemini-api-key').value = state.settings.geminiApiKey || '';
     if ($('s-gemini-model')) $('s-gemini-model').value = state.settings.geminiModel || 'gemini-3.5-flash-lite';
+    if ($('s-whatsapp-number')) $('s-whatsapp-number').value = state.settings.whatsappNumber || '';
+    if ($('s-catalog-subtitle')) $('s-catalog-subtitle').value = state.settings.catalogSubtitle || '';
+    if ($('s-public-catalog-token')) $('s-public-catalog-token').value = state.settings.publicCatalogToken || '';
 
     $('s-lock-startup').value = String(state.settings.lockOnStartup !== false);
     $('s-autolock').value = String(state.settings.autoLockMinutes || 0);
@@ -9594,6 +9600,9 @@
           if (typeof ss.compressPhotos === 'boolean') state.settings.compressPhotos = ss.compressPhotos;
           if (typeof ss.hideWipInClientMode === 'boolean') state.settings.hideWipInClientMode = ss.hideWipInClientMode;
           if (ss.geminiModel) state.settings.geminiModel = String(ss.geminiModel);
+          if (ss.whatsappNumber !== undefined) state.settings.whatsappNumber = String(ss.whatsappNumber || '');
+          if (ss.catalogSubtitle !== undefined) state.settings.catalogSubtitle = String(ss.catalogSubtitle || '');
+          if (ss.publicCatalogToken !== undefined) state.settings.publicCatalogToken = String(ss.publicCatalogToken || '');
           state.settings.studioSettingsUpdatedAt = ss.updatedAt || new Date().toISOString();
           teamSettingsUpdated = true;
         }
@@ -9880,7 +9889,7 @@
       };
       const manifest = {
         app: 'PartVault',
-        version: '6.1.0',
+        version: '9.1.0',
         format: 'zip-v1',
         exportedAt: new Date().toISOString(),
         studioPrefs,
@@ -10145,7 +10154,7 @@
       );
     }
     actions.push(
-      { id: 'act-theme', group: 'Azioni rapide', title: state.settings.theme === 'light' ? 'Passa a Tema Scuro (Carbon Atelier)' : 'Passa a Tema Chiaro (Studio Paper)', sub: 'Alterna aspetto interfaccia', badge: 'Tema', run: async () => { state.settings.theme = state.settings.theme === 'light' ? 'dark' : 'light'; await saveSettings(); } },
+      { id: 'act-theme', group: 'Azioni rapide', title: state.settings.theme === 'light' ? 'Passa a tema scuro (Notte)' : 'Passa a tema chiaro (Alluminio)', sub: 'Alterna aspetto interfaccia', badge: 'Tema', run: async () => { state.settings.theme = state.settings.theme === 'light' ? 'dark' : 'light'; await saveSettings(); } },
       { id: 'act-density', group: 'Azioni rapide', title: state.settings.density === 'compact' ? 'Passa a Densità Comoda' : 'Passa a Densità Compatta', sub: 'Regola spaziatura schede e tabelle', badge: 'UI', run: async () => { state.settings.density = state.settings.density === 'compact' ? 'comfortable' : 'compact'; await saveSettings(); } }
     );
 
@@ -11387,6 +11396,85 @@
         }
       });
     }
+    const copyPublicLinkForPart = async (partId = '') => {
+      const folderId = DriveSync.parseFolderId(state.settings.driveFolderUrl);
+      const bUrl = (state.settings.bridgeUrl || '').trim();
+      const pubTok = (($('s-public-catalog-token') && $('s-public-catalog-token').value.trim()) || state.settings.publicCatalogToken || '').trim();
+      if (!folderId || !bUrl) {
+        showToast('Configura prima Google Drive e Bridge Apps Script in Impostazioni → Cloud Drive.', 'error');
+        return;
+      }
+      if (!pubTok) {
+        showToast('Imposta prima un Token Vetrina Pubblica in Impostazioni → Generale (e in PUBLIC_CATALOG_TOKEN nello script Bridge).', 'info');
+        return;
+      }
+      const tmpSettings = Object.assign({}, state.settings, { publicCatalogToken: pubTok });
+      const url = DriveSync.buildPublicCatalogUrl(tmpSettings, partId, true);
+      try {
+        await navigator.clipboard.writeText(url);
+        showToast(partId ? 'Link diretto del prodotto nella Vetrina Clienti copiato!' : 'Link Vetrina Pubblica Clienti copiato negli appunti!', 'success');
+      } catch {
+        showToast('Impossibile copiare il link negli appunti.', 'error');
+      }
+    };
+
+    if ($('btn-psm-publink')) {
+      $('btn-psm-publink').addEventListener('click', () => {
+        const pid = state.currentSummaryPartId;
+        if (pid) copyPublicLinkForPart(pid);
+      });
+    }
+    if ($('btn-cm-publink')) {
+      $('btn-cm-publink').addEventListener('click', () => {
+        if (state.currentClientPart) copyPublicLinkForPart(state.currentClientPart.id);
+      });
+    }
+    if ($('btn-gen-public-token')) {
+      $('btn-gen-public-token').addEventListener('click', () => {
+        const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+        let tok = 'VETRINA-';
+        for (let i = 0; i < 12; i++) tok += chars[Math.floor(Math.random() * chars.length)];
+        if ($('s-public-catalog-token')) $('s-public-catalog-token').value = tok;
+        showToast('Token generato: premi "Salva preferenze" e incollalo in PUBLIC_CATALOG_TOKEN nello script Bridge.', 'info');
+      });
+    }
+    if ($('btn-copy-public-catalog-url')) {
+      $('btn-copy-public-catalog-url').addEventListener('click', () => copyPublicLinkForPart(''));
+    }
+    if ($('btn-open-public-catalog')) {
+      $('btn-open-public-catalog').addEventListener('click', () => {
+        const folderId = DriveSync.parseFolderId(state.settings.driveFolderUrl);
+        const bUrl = (state.settings.bridgeUrl || '').trim();
+        const pubTok = (($('s-public-catalog-token') && $('s-public-catalog-token').value.trim()) || state.settings.publicCatalogToken || '').trim();
+        if (!folderId || !bUrl || !pubTok) {
+          showToast('Configura prima Bridge Drive e Token Vetrina Pubblica, poi salva le preferenze.', 'info');
+          return;
+        }
+        const url = DriveSync.buildPublicCatalogUrl(Object.assign({}, state.settings, { publicCatalogToken: pubTok }), '', true);
+        window.open(url, '_blank', 'noopener');
+      });
+    }
+    if ($('btn-export-catalogo-config')) {
+      $('btn-export-catalogo-config').addEventListener('click', () => {
+        const folderId = DriveSync.parseFolderId(state.settings.driveFolderUrl);
+        const bUrl = (state.settings.bridgeUrl || '').trim();
+        const pubTok = (($('s-public-catalog-token') && $('s-public-catalog-token').value.trim()) || state.settings.publicCatalogToken || '').trim();
+        if (!folderId || !bUrl || !pubTok) {
+          showToast('Compila prima Drive, Bridge e Token Vetrina Pubblica.', 'error');
+          return;
+        }
+        const src = DriveSync.generateCatalogConfigSource(Object.assign({}, state.settings, { publicCatalogToken: pubTok }));
+        const blob = new Blob([src], { type: 'application/javascript;charset=utf-8' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = 'catalogo_config.js';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+        showToast('catalogo_config.js scaricato! Caricalo accanto a catalogo.html sul tuo hosting.', 'success');
+      });
+    }
     $('lightbox').addEventListener('click', closeLightbox);
     $('btn-lightbox-close').addEventListener('click', (e) => { e.stopPropagation(); closeLightbox(); });
 
@@ -11408,7 +11496,7 @@
 
     $('btn-copy-apps-script').addEventListener('click', async () => {
       await navigator.clipboard.writeText(DriveSync.APPS_SCRIPT_TEMPLATE);
-      showToast('Script v6.1.0 copiato! Incollalo su script.google.com.', 'success');
+      showToast('Script v9.1.0 copiato! Incollalo su script.google.com.', 'success');
     });
 
     const onAutoSyncSettingChange = async () => {
@@ -11498,7 +11586,7 @@
         const res = await DriveSync.testBridge(state.settings);
         setSyncProgress(`✓ Connesso alla cartella "${res.folderName}"!`, 100);
         setTimeout(() => $('sync-progress-wrap').classList.add('hidden'), 1800);
-        showToast(`Connessione riuscita! Cartella: "${res.folderName}"${res.geminiEnabled ? ' · Gemini Vision Team attivo!' : ''}`, 'success');
+        showToast(`Connessione riuscita! Cartella: "${res.folderName}"${res.geminiEnabled ? ' · Gemini AI attivo' : ''}${res.publicCatalogEnabled ? ' · Vetrina Clienti attiva' : ''}`, 'success');
       } catch (err) {
         setSyncProgress('Errore: ' + err.message, null);
         showToast(err.message, 'error');
@@ -11601,6 +11689,9 @@
       if ($('s-sound-feedback')) state.settings.soundFeedback = $('s-sound-feedback').value === 'true';
       if ($('s-gemini-api-key')) state.settings.geminiApiKey = $('s-gemini-api-key').value.trim();
       if ($('s-gemini-model')) state.settings.geminiModel = $('s-gemini-model').value || 'gemini-3.5-flash-lite';
+      if ($('s-whatsapp-number')) state.settings.whatsappNumber = $('s-whatsapp-number').value.trim();
+      if ($('s-catalog-subtitle')) state.settings.catalogSubtitle = $('s-catalog-subtitle').value.trim();
+      if ($('s-public-catalog-token')) state.settings.publicCatalogToken = $('s-public-catalog-token').value.trim();
       state.settings.studioSettingsUpdatedAt = new Date().toISOString();
       await saveSettings();
       await markPendingSync();
@@ -12016,14 +12107,20 @@
     return state.parts.filter((p) => !p.deleted && !(p.photos && p.photos.length) && getFirst3DFileRef(p));
   }
 
+  let _cancelCoversFlag = false;
+  function cancelCoverGeneration() { _cancelCoversFlag = true; }
+
   async function generateMissingCovers(onProgress) {
+    _cancelCoversFlag = false;
     const todo = partsMissingCover();
-    let ok = 0; const failed = [];
+    let ok = 0; const failed = []; let cancelled = false;
     for (let i = 0; i < todo.length; i++) {
+      if (_cancelCoversFlag) { cancelled = true; break; }
       const part = todo[i];
       if (onProgress) onProgress(i, todo.length, part);
       try {
         const png = await renderCoverFrom3D(part);
+        if (_cancelCoversFlag) { cancelled = true; break; }
         await saveCoverPng(part.id, png);
         ok++;
       } catch (err) {
@@ -12031,7 +12128,7 @@
       }
     }
     if (ok) { await markPendingSync(); await reloadData(); }
-    return { ok, failed, total: todo.length };
+    return { ok, failed, total: todo.length, cancelled };
   }
 
   window.PVApp = {
@@ -12059,7 +12156,8 @@
     openJob: (jobId) => { switchView('queue'); openQueueModal(jobId); },
     openFilament: (id) => { switchView('filaments'); openFilamentModal(id); },
     adjustStock: (id, delta) => adjustPartStock(id, delta),
-    exitClientMode: () => { const b = $('btn-exit-showroom'); if (b) b.click(); },
+    exitClientMode: () => { showLockScreen('exit-client'); },
+    cancelCoverGeneration,
     partsMissingCover,
     generateMissingCovers,
     onChange: (fn) => { pvListeners.add(fn); return () => pvListeners.delete(fn); },

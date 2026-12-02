@@ -238,7 +238,10 @@
     return `<section class="pv-dash-card pv-dash-covers">
       <h3>Copertine dai file 3D</h3>
       <p>${missing.length === 1 ? '1 ricambio ha' : missing.length + ' ricambi hanno'} un file 3D ma nessuna foto. Posso creare una vista del pezzo da usare come copertina.</p>
-      <button type="button" class="btn btn-primary" data-covers>Crea ${missing.length === 1 ? 'la copertina' : 'le ' + missing.length + ' copertine'}</button>
+      <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+        <button type="button" class="btn btn-primary" data-covers>Crea ${missing.length === 1 ? 'la copertina' : 'le ' + missing.length + ' copertine'}</button>
+        <button type="button" class="btn hidden" data-covers-cancel>Annulla</button>
+      </div>
       <p class="pv-dash-covers-status" aria-live="polite"></p>
     </section>`;
   }
@@ -316,7 +319,7 @@
 
   async function onClick(e) {
     const A = window.PVApp;
-    const t = e.target.closest('[data-go],[data-job],[data-part],[data-reorder],[data-fil],[data-done],[data-covers]');
+    const t = e.target.closest('[data-go],[data-job],[data-part],[data-reorder],[data-fil],[data-done],[data-covers],[data-covers-cancel]');
     if (!t || !root().contains(t)) return;
     if (t.tagName === 'A') return;
     if (t.dataset.go) go(t.dataset.go);
@@ -325,14 +328,23 @@
     else if (t.dataset.job) A.openJob(t.dataset.job);
     else if (t.dataset.part) A.openPart(t.dataset.part);
     else if (t.dataset.fil) A.openFilament(t.dataset.fil);
+    else if (t.hasAttribute('data-covers-cancel')) {
+      if (A.cancelCoverGeneration) A.cancelCoverGeneration();
+      t.disabled = true;
+    }
     else if (t.hasAttribute('data-covers')) {
       const status = root().querySelector('.pv-dash-covers-status');
+      const cancelBtn = root().querySelector('[data-covers-cancel]');
       t.disabled = true;
+      if (cancelBtn) { cancelBtn.disabled = false; cancelBtn.classList.remove('hidden'); }
       const res = await A.generateMissingCovers((i, n, p) => { if (status) status.textContent = `Creo ${i + 1} di ${n}: ${p.id}…`; });
+      if (cancelBtn) cancelBtn.classList.add('hidden');
       if (status) {
-        status.textContent = res.failed.length
-          ? `Create ${res.ok} di ${res.total}. Non riuscite: ${res.failed.map((f) => f.id + ' (' + f.reason + ')').join(', ')}`
-          : `Create ${res.ok} copertine.`;
+        status.textContent = res.cancelled
+          ? `Operazione interrotta: create ${res.ok} di ${res.total} copertine.`
+          : res.failed.length
+            ? `Create ${res.ok} di ${res.total}. Non riuscite: ${res.failed.map((f) => f.id + ' (' + f.reason + ')').join(', ')}`
+            : `Create ${res.ok} copertine.`;
       }
       t.disabled = false;
       render();

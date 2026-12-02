@@ -1,11 +1,15 @@
-// PartVault Studio PWA — service worker v9.0.0
+// PartVault Studio PWA — service worker v9.1.0
 // Per pubblicare un aggiornamento incrementa VERSION.
 // L'installazione scarica i file scavalcando la cache HTTP del browser (GitHub Pages
 // la tiene 10 minuti): senza { cache: 'reload' } la nuova versione partiva con file vecchi.
-const VERSION = 'pv-studio-9.0.0-app1';
+const VERSION = 'pv-studio-9.1.0-app1';
 const ASSETS = [
   './',
   './index.html',
+  './catalogo.html',
+  './catalogo.css',
+  './catalogo.js',
+  './catalogo_config.js',
   './manifest.webmanifest',
   './styles.css',
   './pwa.css',
@@ -97,16 +101,18 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
 
   const isPage = req.mode === 'navigate';
+  const isPublicCatalogPage = isPage && /\/catalogo\.html$/i.test(url.pathname);
+  const pageKey = isPublicCatalogPage ? './catalogo.html' : './index.html';
   event.respondWith((async () => {
     const cache = await caches.open(VERSION);
-    // Strict Cache-First for versioned precached assets: guarantees atomic version consistency
-    // (never mixes new index.html with old app.js during non-atomic deploys; updates happen via VERSION bump).
-    const cached = await cache.match(isPage ? './index.html' : req, { ignoreSearch: true });
+    // Strict Cache-First for versioned precached assets: keeps index.html (officina)
+    // and catalogo.html (vetrina pubblica clienti) completely separate.
+    const cached = await cache.match(isPage ? pageKey : req, { ignoreSearch: true });
     if (cached) return cached;
     try {
       const res = await fetch(req, { cache: 'no-cache' });
       if (res && res.status === 200 && res.type === 'basic') {
-        cache.put(isPage ? './index.html' : req, res.clone()).catch(() => {});
+        cache.put(isPage ? pageKey : req, res.clone()).catch(() => {});
       }
       return res;
     } catch {

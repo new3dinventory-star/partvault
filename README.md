@@ -1,6 +1,16 @@
-# PartVault Studio v9.0.0 — "Banco" (Standalone PWA)
+# PartVault Studio v9.1.0 — "Banco" + Vetrina Pubblica Separata (Standalone PWA)
 
-Web App progressiva autonoma per officina di stampa 3D (Smartphone, Tablet e PC).
+Web App progressiva autonoma per officina di stampa 3D (Smartphone, Tablet e PC), ora con **Vetrina Pubblica Clienti separata (`catalogo.html`)** a 0 €.
+
+## Novità v9.1.0
+- **Vetrina Pubblica Clienti separata (`catalogo.html` + `catalogo.js` + `catalogo.css` + `catalogo_config.js`):**
+  - Pagina dedicata e completamente separata dall'app operativa: non carica `app.js`, né Dashboard, né PIN, né tasto *Esci verso l'officina*.
+  - **Filtro lato server in Google Apps Script (`apps_script_bridge.gs` v9.1.0):** endpoint in sola lettura `readPublicCatalog` e `downloadPublicPhoto` (protetti dal token `PUBLIC_CATALOG_TOKEN`, distinto da `SECRET_KEY`) con whitelist lato server delle foto approvate.
+  - **Zero dati sensibili:** mai trasmessi codici di riferimento interni (sostituiti da hash opaco `P-XXXXXXXX`), materiale, peso, costi, margini, giacenze esatte, note officina, file CAD, bobine, coda ordini o PIN.
+  - **Richiesta diretta WhatsApp & link al singolo prodotto:** il cliente compone la richiesta e la invia al **numero WhatsApp dell'officina** configurato in *Impostazioni → Generale*; dall'app operativa puoi copiare il link della vetrina, esportare `catalogo_config.js` (per link puliti `.../catalogo.html`) oppure copiare il **Link cliente** del singolo ricambio (`catalogo.html?p=P-XXXXXXXX`).
+- **Rifiniture audit v9.0.0:** `showroom.js` riallineata (senza codice interno, peso e materiale, con WhatsApp aziendale e sottotitolo configurabile), `<body class="is-pwa">` anti-FOUC, uscita Vetrina affidabile su Safari/iOS, icona dedicata per *Modalità guanti*, pulsante **Annulla** sulle copertine 3D in Dashboard, contrasto WCAG AA sul pulsante WhatsApp (`#15803D`), apertura istantanea dal blocco Scansiona mobile e Service Worker `pv-studio-9.1.0-app1` con routing separato `index.html` / `catalogo.html`.
+
+---
 
 ## Novità v9.0.0
 **Dashboard** (nuova pagina d'apertura, Alt+0)

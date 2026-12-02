@@ -1,0 +1,735 @@
+// =========================================================================
+// PartVault v9.1.0 — Google Apps Script Bridge (Progetti/Marca/Modello/Progetto)
+// =========================================================================
+// STRUTTURA SU GOOGLE DRIVE:
+//   [Cartella Root]/
+//     ├── Asset/                                       -> partvault_catalog.json, catalogo_partvault.csv
+//     └── Progetti/
+//           ├── Panatta/
+//           │     ├── Monolith/
+//           │     │     └── PAN-MON-001_Boccola/       -> Foto, .3mf, .stl, .f3d, PDF del progetto
+//           │     └── Universale/
+//           │           └── PAN-UNI-001_Perno/         -> File dei ricambi senza modello
+//           └── [Altra Marca]/
+//                 └── [Modello]/
+//                       └── [Codice_Nome]/
+//
+// COME ATTIVARLO / AGGIORNARLO IN 60 SECONDI:
+// 1. Vai su https://script.google.com (nuovo progetto o progetto esistente).
+// 2. Sostituisci il codice con tutto questo file.
+// 3. Imposta la tua chiave segreta personale qui sotto in SECRET_KEY.
+// 4. Clicca "Esegui il deployment" -> "Gestisci deployment" -> Modifica (matita)
+//    -> Versione: "Nuova versione" -> "Esegui il deployment"
+//    (oppure "Nuovo deployment": App web | Esegui come: Me | Accesso: Chiunque).
+// 5. Verifica URL Web App + SECRET_KEY in PartVault -> Impostazioni.
+// =========================================================================
+
+var SECRET_KEY = 'CAMBIA_QUESTA_CHIAVE_SEGRETA';
+
+// Opzionale (Team Gemini Vision AI — 0 € Free Tier):
+// Incolla qui la tua chiave Google AI Studio (https://aistudio.google.com/apikey)
+// oppure impostala in Impostazioni progetto -> Proprieta script -> GEMINI_API_KEY.
+// La chiave resta SOLO su Google Apps Script: tutti i membri del team (PC e PWA)
+// avranno AI Vision attivo automaticamente senza mai esporre la chiave nel browser.
+var GEMINI_API_KEY = '';
+
+// Opzionale (Vetrina Pubblica Clienti — catalogo.html, SOLA LETTURA):
+// Imposta un token dedicato (diverso da SECRET_KEY!) qui sotto oppure in
+// Impostazioni progetto -> Proprieta script -> PUBLIC_CATALOG_TOKEN.
+// Consente ai clienti di consultare catalogo.html e le sole foto approvate
+// senza mai esporre costi, margini, codici interni, materiale, peso, stock o PIN.
+var PUBLIC_CATALOG_TOKEN = '';
+
+function getPublicCatalogToken_() {
+  try {
+    var propTok = PropertiesService.getScriptProperties().getProperty('PUBLIC_CATALOG_TOKEN');
+    if (propTok && String(propTok).trim()) return String(propTok).trim();
+  } catch (e) {}
+  var t = String(PUBLIC_CATALOG_TOKEN || '').trim();
+  if (!t || t === 'CAMBIA_TOKEN_VETRINA') return '';
+  return t;
+}
+
+function makePublicPartId_(rawId) {
+  var s = String(rawId || '');
+  var h = 0x811c9dc5;
+  for (var i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul ? Math.imul(h, 0x01000193) : ((h * 16777619) >>> 0);
+  }
+  return 'P-' + ((h >>> 0).toString(16).toUpperCase().padStart ? (h >>> 0).toString(16).toUpperCase().padStart(8, '0') : ('00000000' + (h >>> 0).toString(16).toUpperCase()).slice(-8));
+}
+
+function isPartPublicVisible_(part, hideWip) {
+  if (!part || part.deleted) return false;
+  var st = String(part.status || '').trim();
+  if (st === 'Da sistemare') return false;
+  if (hideWip && (st === 'In revisione' || st === 'Bozza' || st === 'Prototipo')) return false;
+  return true;
+}
+
+function buildSanitizedPublicPayload_(rawCat, modifiedTime) {
+  var ss = (rawCat && rawCat.studioSettings && typeof rawCat.studioSettings === 'object') ? rawCat.studioSettings : {};
+  var sb = (rawCat && rawCat.studioBrand && typeof rawCat.studioBrand === 'object') ? rawCat.studioBrand : {};
+  var hideWip = ss.hideWipInClientMode !== false;
+  var parts = (rawCat && Array.isArray(rawCat.parts)) ? rawCat.parts : [];
+  var publicItems = [];
+  var allowedPhotoIds = {};
+
+  for (var i = 0; i < parts.length; i++) {
+    var p = parts[i];
+    if (!isPartPublicVisible_(p, hideWip)) continue;
+    var photosRaw = Array.isArray(p.photos) ? p.photos : [];
+    var pubPhotos = [];
+    for (var j = 0; j < photosRaw.length; j++) {
+      var ph = photosRaw[j];
+      if (ph && ph.driveFileId) {
+        var fid = String(ph.driveFileId).trim();
+        if (fid) {
+          pubPhotos.push({ fileId: fid, isCover: !!ph.isCover });
+          allowedPhotoIds[fid] = true;
+        }
+      }
+    }
+    var numPrice = (p.price !== '' && p.price !== null && p.price !== undefined && !isNaN(Number(p.price)) && Number(p.price) > 0)
+      ? Number(p.price)
+      : null;
+    var stockVal = Number(p.stock);
+    var availableNow = (p.stock !== '' && p.stock !== null && p.stock !== undefined && !isNaN(stockVal) && stockVal > 0);
+    publicItems.push({
+      pubId: makePublicPartId_(p.id),
+      name: String(p.name || 'Prodotto').trim(),
+      brand: String(p.brand || '').trim(),
+      model: String(p.model || '').trim(),
+      dimensions: String(p.dimensions || '').trim(),
+      price: numPrice,
+      availableNow: availableNow,
+      description: String(p.clientNotes || '').trim(),
+      photos: pubPhotos
+    });
+  }
+
+  var waClean = String(ss.whatsappNumber || '').replace(/[^0-9]/g, '');
+  return {
+    allowedPhotoIds: allowedPhotoIds,
+    payload: {
+      ok: true,
+      updatedAt: String(modifiedTime || ''),
+      companyName: String(ss.companyName || 'PartVault Studio').trim() || 'PartVault Studio',
+      customLogo: (typeof sb.customLogo === 'string' && sb.customLogo.length <= 160000) ? sb.customLogo : '',
+      whatsappNumber: waClean,
+      catalogSubtitle: String(ss.catalogSubtitle || '').trim(),
+      items: publicItems
+    }
+  };
+}
+
+function getGeminiApiKey_() {
+  try {
+    var propKey = PropertiesService.getScriptProperties().getProperty('GEMINI_API_KEY');
+    if (propKey && String(propKey).trim()) return String(propKey).trim();
+  } catch (e) {}
+  var k = String(GEMINI_API_KEY || '').trim();
+  if (!k || k === 'INSERISCI_CHIAVE_GEMINI') return '';
+  return k;
+}
+
+function parseGeminiJsonServer_(text) {
+  var clean = String(text || '').trim();
+  var fence = clean.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  if (fence && fence[1]) clean = fence[1].trim();
+  var start = clean.indexOf('{');
+  var end = clean.lastIndexOf('}');
+  if (start >= 0 && end > start) clean = clean.slice(start, end + 1);
+  return JSON.parse(clean);
+}
+
+function invokeGeminiVisionOnce_(apiKey, model, imageBase64) {
+  var prompt = [
+    'Sei un esperto di filamenti per stampa 3D. Analizza questa foto di una bobina / etichetta di filamento 3D.',
+    'Estrai con la massima precisione cio che leggi sull\'etichetta e osservi dal filo avvolto.',
+    'Restituisci ESCLUSIVAMENTE un oggetto JSON valido con queste chiavi esatte:',
+    '{',
+    '  "brand": "marca esatta es. Bambu Lab, Sunlu, eSUN, Polymaker, Prusament, Elegoo, Creality, Overture, Eryone, QIDI oppure stringa vuota",',
+    '  "line": "linea/serie es. PLA Basic, PLA Matte, PETG HF, PETG-CF, PAHT-CF, PolyLite PLA oppure stringa vuota",',
+    '  "material": "materiale normalizzato es. PLA, PLA Matte, PLA Silk, PLA+, PETG, PETG HF, PETG-CF, ASA, ABS, PA6-CF, PAHT-CF, TPU 95A, PC",',
+    '  "colorName": "nome colore in italiano chiaro es. Nero, Grigio Antracite, Bianco, Rosso, Blu, Verde, Trasparente",',
+    '  "colorHex": "colore esadecimale stimato del filamento es. #2B2F36 oppure stringa vuota",',
+    '  "weightGrams": 1000,',
+    '  "spoolType": "plastic | cardboard | refill | unknown",',
+    '  "nozzleTemp": "es. 230-250°C oppure stringa vuota",',
+    '  "bedTemp": "es. 70-80°C oppure stringa vuota",',
+    '  "barcodeOrSku": "eventuale codice EAN/UPC o SKU a 5 cifre letto sull\'etichetta oppure stringa vuota",',
+    '  "confidence": 0-100',
+    '}',
+    'Se un campo non e leggibile usa "" (o null per weightGrams). Non aggiungere altro testo fuori dal JSON.'
+  ].join('\n');
+
+  var url = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent';
+  var payload = {
+    contents: [{
+      parts: [
+        { text: prompt },
+        { inline_data: { mime_type: 'image/jpeg', data: imageBase64 } }
+      ]
+    }],
+    generationConfig: {
+      temperature: 0.1,
+      maxOutputTokens: 420,
+      responseMimeType: 'application/json'
+    }
+  };
+  var res = UrlFetchApp.fetch(url, {
+    method: 'post',
+    contentType: 'application/json',
+    headers: { 'x-goog-api-key': apiKey },
+    payload: JSON.stringify(payload),
+    muteHttpExceptions: true
+  });
+  var code = res.getResponseCode();
+  var bodyTxt = res.getContentText() || '';
+  if (code < 200 || code >= 300) {
+    var errMsg = 'Errore Gemini HTTP ' + code;
+    try {
+      var errObj = JSON.parse(bodyTxt);
+      if (errObj && errObj.error && errObj.error.message) errMsg = errObj.error.message;
+    } catch (pe) {}
+    return { ok: false, httpStatus: code, error: errMsg };
+  }
+  var data = JSON.parse(bodyTxt);
+  var parts = (data && data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts) || [];
+  var outTxt = '';
+  for (var i = 0; i < parts.length; i++) {
+    if (parts[i] && parts[i].text) outTxt += parts[i].text + '\n';
+  }
+  if (!outTxt.trim()) return { ok: false, httpStatus: 500, error: 'Risposta vuota da Gemini Vision.' };
+  var parsed = parseGeminiJsonServer_(outTxt);
+  return { ok: true, result: parsed, modelUsed: model };
+}
+
+function cleanSeg(name, fallback) {
+  var c = String(name || '').replace(/[\/\\:*?"<>|]/g, '').replace(/\s+/g, ' ').trim();
+  return c || (fallback || '');
+}
+
+function getOrCreateSubfolder(parentFolder, name, cache) {
+  var key = parentFolder.getId() + '::' + name;
+  if (cache && cache[key]) return cache[key];
+  var it = parentFolder.getFoldersByName(name);
+  var dir = it.hasNext() ? it.next() : parentFolder.createFolder(name);
+  if (cache) cache[key] = dir;
+  return dir;
+}
+
+function findSubfolder(parentFolder, name, cache) {
+  if (!parentFolder || !name) return null;
+  var key = parentFolder.getId() + '::' + name;
+  if (cache && cache.hasOwnProperty(key)) return cache[key];
+  var it = parentFolder.getFoldersByName(name);
+  var dir = it.hasNext() ? it.next() : null;
+  if (cache) cache[key] = dir;
+  return dir;
+}
+
+function resolveProjectFolder(root, brandFolder, modelFolder, projectFolder, legacySub, createIfMissing, cache, useLegacyRoot) {
+  var bClean = cleanSeg(brandFolder, 'Generale');
+  var mClean = cleanSeg(modelFolder, 'Universale');
+  var pClean = cleanSeg(projectFolder, '');
+
+  if (pClean) {
+    var baseParent = root;
+    if (!useLegacyRoot) {
+      baseParent = createIfMissing ? getOrCreateSubfolder(root, 'Progetti', cache) : findSubfolder(root, 'Progetti', cache);
+      if (!baseParent) return null;
+    }
+    var bDir = createIfMissing ? getOrCreateSubfolder(baseParent, bClean, cache) : findSubfolder(baseParent, bClean, cache);
+    if (!bDir) return null;
+    var mDir = createIfMissing ? getOrCreateSubfolder(bDir, mClean, cache) : findSubfolder(bDir, mClean, cache);
+    if (!mDir) return null;
+    return createIfMissing ? getOrCreateSubfolder(mDir, pClean, cache) : findSubfolder(mDir, pClean, cache);
+  }
+
+  var sName = cleanSeg(legacySub, 'File');
+  var parent = root;
+  var rawBrand = cleanSeg(brandFolder, '');
+  if (rawBrand) {
+    parent = createIfMissing ? getOrCreateSubfolder(root, rawBrand, cache) : findSubfolder(root, rawBrand, cache);
+    if (!parent) return null;
+  }
+  return createIfMissing ? getOrCreateSubfolder(parent, sName, cache) : findSubfolder(parent, sName, cache);
+}
+
+function findFileByName(folder, name) {
+  if (!folder || !name) return null;
+  var it = folder.getFilesByName(name);
+  return it.hasNext() ? it.next() : null;
+}
+
+function trashFolderIfEmpty(folder, rootId) {
+  if (!folder) return;
+  try {
+    if (folder.getId() === rootId || folder.isTrashed()) return;
+    var fName = folder.getName();
+    if (fName === 'Asset' || fName === 'Progetti') return;
+    if (!folder.getFiles().hasNext() && !folder.getFolders().hasNext()) {
+      folder.setTrashed(true);
+    }
+  } catch (err) {
+    // ignore permission/trash errors
+  }
+}
+
+function jsonOut(obj) {
+  return ContentService
+    .createTextOutput(JSON.stringify(obj))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
+function withScriptLock(fn) {
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(15000)) {
+    return jsonOut({ ok: false, retryable: true, error: 'Un altro operatore sta salvando il catalogo su Drive. Riprova tra qualche secondo.' });
+  }
+  try {
+    return fn();
+  } finally {
+    try { lock.releaseLock(); } catch (lockErr) {}
+  }
+}
+
+function doPost(e) {
+  try {
+    if (!e || !e.postData || !e.postData.contents) {
+      return jsonOut({ ok: false, error: 'Payload richiesta mancante.' });
+    }
+    if (!SECRET_KEY || SECRET_KEY === 'CAMBIA_QUESTA_CHIAVE_SEGRETA') {
+      return jsonOut({ ok: false, error: 'Configura prima SECRET_KEY nello script Google Apps Script.' });
+    }
+    var req = JSON.parse(e.postData.contents);
+    var action = req.action;
+
+    // --- ENDPOINT PUBBLICI SOLA LETTURA (Vetrina Clienti catalogo.html) ---
+    if (action === 'readPublicCatalog' || action === 'downloadPublicPhoto') {
+      var pubToken = getPublicCatalogToken_();
+      if (!pubToken) {
+        return jsonOut({ ok: false, error: 'Vetrina pubblica non attivata (imposta PUBLIC_CATALOG_TOKEN nello script Bridge).' });
+      }
+      if (!req.publicToken || String(req.publicToken).trim() !== pubToken) {
+        return jsonOut({ ok: false, error: 'Token vetrina non valido.' });
+      }
+      if (!req.folderId) {
+        return jsonOut({ ok: false, error: 'ID cartella Google Drive mancante.' });
+      }
+      var pubRoot = DriveApp.getFolderById(req.folderId);
+      var pubDirCache = {};
+      var pubAssetDir = findSubfolder(pubRoot, 'Asset', pubDirCache);
+      if (!pubAssetDir) return jsonOut({ ok: false, error: 'Catalogo non ancora pubblicato.' });
+      var pubCatFile = findFileByName(pubAssetDir, 'partvault_catalog.json');
+      if (!pubCatFile) return jsonOut({ ok: false, error: 'Catalogo non ancora pubblicato.' });
+      var pubParsed = JSON.parse(pubCatFile.getBlob().getDataAsString('UTF-8') || '{}');
+      var built = buildSanitizedPublicPayload_(pubParsed, pubCatFile.getLastUpdated().toISOString());
+
+      if (action === 'readPublicCatalog') {
+        return jsonOut(built.payload);
+      }
+      // action === 'downloadPublicPhoto' (strict whitelist check against public parts' photos ONLY)
+      var reqFid = String(req.fileId || '').trim();
+      if (!reqFid || !built.allowedPhotoIds[reqFid]) {
+        return jsonOut({ ok: false, error: 'Immagine non autorizzata nella vetrina pubblica.' });
+      }
+      var imgFile = DriveApp.getFileById(reqFid);
+      var imgBlob = imgFile.getBlob();
+      return jsonOut({
+        ok: true,
+        mime: imgBlob.getContentType() || 'image/jpeg',
+        base64: Utilities.base64Encode(imgBlob.getBytes())
+      });
+    }
+
+    if (!req.secret || req.secret !== SECRET_KEY) {
+      return jsonOut({ ok: false, error: 'Chiave segreta non valida.' });
+    }
+    if (!req.folderId) {
+      return jsonOut({ ok: false, error: 'ID cartella Google Drive mancante.' });
+    }
+
+    var root = DriveApp.getFolderById(req.folderId);
+    var rootId = root.getId();
+    var dirCache = {};
+
+    if (action === 'ping') {
+      return jsonOut({
+        ok: true,
+        folderName: root.getName(),
+        version: '9.1.0',
+        geminiEnabled: !!getGeminiApiKey_(),
+        publicCatalogEnabled: !!getPublicCatalogToken_()
+      });
+    }
+
+    if (action === 'geminiVision') {
+      var gKey = getGeminiApiKey_();
+      if (!gKey) {
+        return jsonOut({
+          ok: false,
+          needsKey: true,
+          error: 'GEMINI_API_KEY non configurata nello script Apps Script del Team.'
+        });
+      }
+      var imgB64 = String(req.imageBase64 || '').trim();
+      if (!imgB64 || imgB64.length < 100) {
+        return jsonOut({ ok: false, error: 'Immagine bobina mancante o non valida.' });
+      }
+      var reqModel = String(req.model || 'gemini-3.5-flash-lite').trim() || 'gemini-3.5-flash-lite';
+      var out = invokeGeminiVisionOnce_(gKey, reqModel, imgB64);
+      if (!out.ok && (out.httpStatus === 404 || out.httpStatus === 429)) {
+        var fbModel = reqModel === 'gemini-3.5-flash-lite' ? 'gemini-3.8-flash' : 'gemini-3.5-flash-lite';
+        out = invokeGeminiVisionOnce_(gKey, fbModel, imgB64);
+      }
+      if (!out.ok) {
+        return jsonOut({ ok: false, httpStatus: out.httpStatus || 500, error: out.error || 'Errore Gemini Vision.' });
+      }
+      return jsonOut({ ok: true, result: out.result, modelUsed: out.modelUsed });
+    }
+
+    if (action === 'lookupBarcode') {
+      var rawCode = String(req.code || '').replace(/[^0-9A-Za-z-]/g, '').trim();
+      if (!rawCode || rawCode.length < 6) {
+        return jsonOut({ ok: false, error: 'Codice a barre non valido.' });
+      }
+      // 1) Try Open Products Facts (free, open, no API key)
+      try {
+        var opfUrl = 'https://world.openproductsfacts.org/api/v2/product/' + encodeURIComponent(rawCode) + '.json';
+        var opfRes = UrlFetchApp.fetch(opfUrl, { muteHttpExceptions: true, followRedirects: true });
+        if (opfRes.getResponseCode() === 200) {
+          var opfData = JSON.parse(opfRes.getContentText());
+          if (opfData && opfData.status === 1 && opfData.product) {
+            var p = opfData.product;
+            var pTitle = String(p.product_name || p.product_name_it || p.product_name_en || p.generic_name || '').trim();
+            var pBrand = String(p.brands || '').split(',')[0].trim();
+            if (pTitle || pBrand) {
+              return jsonOut({
+                ok: true,
+                found: true,
+                source: 'OpenProductsFacts',
+                code: rawCode,
+                title: pTitle,
+                brand: pBrand,
+                category: String(p.categories || '').slice(0, 120)
+              });
+            }
+          }
+        }
+      } catch (opfErr) {}
+
+      // 2) Try UPCitemdb trial endpoint (free public lookup)
+      try {
+        var upcUrl = 'https://api.upcitemdb.com/prod/trial/lookup?upc=' + encodeURIComponent(rawCode);
+        var upcRes = UrlFetchApp.fetch(upcUrl, { muteHttpExceptions: true, followRedirects: true });
+        if (upcRes.getResponseCode() === 200) {
+          var upcData = JSON.parse(upcRes.getContentText());
+          if (upcData && Array.isArray(upcData.items) && upcData.items.length > 0) {
+            var it0 = upcData.items[0];
+            return jsonOut({
+              ok: true,
+              found: true,
+              source: 'UPCitemdb',
+              code: rawCode,
+              title: String(it0.title || '').trim(),
+              brand: String(it0.brand || '').trim(),
+              color: String(it0.color || '').trim(),
+              weight: String(it0.weight || '').trim(),
+              category: String(it0.category || '').slice(0, 120)
+            });
+          }
+        }
+      } catch (upcErr) {}
+
+      return jsonOut({ ok: true, found: false, code: rawCode });
+    }
+
+    if (action === 'checkMeta') {
+      var assetDir0 = getOrCreateSubfolder(root, 'Asset', dirCache);
+      var f0 = findFileByName(assetDir0, 'partvault_catalog.json');
+      if (!f0) return jsonOut({ ok: true, exists: false, modifiedTime: '' });
+      return jsonOut({
+        ok: true,
+        exists: true,
+        modifiedTime: f0.getLastUpdated().toISOString()
+      });
+    }
+
+    if (action === 'readCatalog') {
+      var assetDir = getOrCreateSubfolder(root, 'Asset', dirCache);
+      var f = findFileByName(assetDir, 'partvault_catalog.json');
+      if (!f) return jsonOut({ ok: true, found: false, catalog: null, modifiedTime: '' });
+      var rawCat = f.getBlob().getDataAsString('UTF-8');
+      if (!rawCat || !rawCat.trim()) {
+        return jsonOut({ ok: true, found: false, catalog: null, modifiedTime: '' });
+      }
+      var parsedCat;
+      try {
+        parsedCat = JSON.parse(rawCat);
+      } catch (parseErr) {
+        return jsonOut({ ok: false, error: 'Catalogo remoto JSON corrotto: ' + String(parseErr) });
+      }
+      return jsonOut({
+        ok: true,
+        found: true,
+        modifiedTime: f.getLastUpdated().toISOString(),
+        catalog: parsedCat
+      });
+    }
+
+    if (action === 'writeCatalog') {
+      return withScriptLock(function() {
+        var assetDir2 = getOrCreateSubfolder(root, 'Asset', dirCache);
+        var existing = findFileByName(assetDir2, 'partvault_catalog.json');
+        if (existing && req.expectedModifiedTime) {
+          var currentMod = existing.getLastUpdated().toISOString();
+          if (currentMod !== String(req.expectedModifiedTime)) {
+            return jsonOut({
+              ok: false,
+              conflict: true,
+              modifiedTime: currentMod,
+              error: 'Conflitto di versione: il catalogo su Drive è stato aggiornato da un altro operatore.'
+            });
+          }
+        }
+        var jsonStr = JSON.stringify(req.catalog);
+        var targetFile;
+        if (existing) {
+          existing.setContent(jsonStr);
+          targetFile = existing;
+        } else {
+          targetFile = assetDir2.createFile('partvault_catalog.json', jsonStr, MimeType.PLAIN_TEXT);
+        }
+
+        if (req.csvText) {
+          var csvExisting = findFileByName(assetDir2, 'catalogo_partvault.csv');
+          if (csvExisting) csvExisting.setContent(req.csvText);
+          else assetDir2.createFile('catalogo_partvault.csv', req.csvText, MimeType.CSV);
+        }
+        return jsonOut({
+          ok: true,
+          modifiedTime: targetFile.getLastUpdated().toISOString()
+        });
+      });
+    }
+
+    if (action === 'uploadFile') {
+      var targetDir = resolveProjectFolder(
+        root,
+        req.brandFolder || '',
+        req.modelFolder || '',
+        req.projectFolder || '',
+        req.subfolder || 'File',
+        true,
+        dirCache,
+        false
+      );
+      var bytes = Utilities.base64Decode(req.base64);
+      var blob = Utilities.newBlob(bytes, req.mime || 'application/octet-stream', req.name);
+      var old = findFileByName(targetDir, req.name);
+      var created = targetDir.createFile(blob);
+      if (old && old.getId() !== created.getId()) {
+        try { old.setTrashed(true); } catch (trashErr) {}
+      }
+      return jsonOut({ ok: true, fileId: created.getId(), url: created.getUrl() });
+    }
+
+    if (action === 'uploadFilesBatch') {
+      var batch = Array.isArray(req.files) ? req.files : [];
+      var results = [];
+      for (var bi = 0; bi < batch.length; bi++) {
+        var item = batch[bi];
+        try {
+          var bTargetDir = resolveProjectFolder(
+            root,
+            item.brandFolder || '',
+            item.modelFolder || '',
+            item.projectFolder || '',
+            item.subfolder || 'File',
+            true,
+            dirCache,
+            false
+          );
+          var bBytes = Utilities.base64Decode(item.base64);
+          var bBlob = Utilities.newBlob(bBytes, item.mime || 'application/octet-stream', item.name);
+          var bOld = findFileByName(bTargetDir, item.name);
+          var bCreated = bTargetDir.createFile(bBlob);
+          if (bOld && bOld.getId() !== bCreated.getId()) {
+            try { bOld.setTrashed(true); } catch (bTrashErr) {}
+          }
+          results.push({ id: item.id || '', ok: true, fileId: bCreated.getId(), url: bCreated.getUrl() });
+        } catch (bErr) {
+          results.push({ id: item.id || '', ok: false, error: String(bErr) });
+        }
+      }
+      return jsonOut({ ok: true, results: results });
+    }
+
+    if (action === 'downloadFile') {
+      var file = null;
+      if (req.fileId) {
+        try { file = DriveApp.getFileById(req.fileId); } catch (err) { file = null; }
+      }
+      if (!file && req.name) {
+        if (req.projectFolder) {
+          var pDir = resolveProjectFolder(root, req.brandFolder || '', req.modelFolder || '', req.projectFolder, '', false, dirCache, false);
+          file = findFileByName(pDir, req.name);
+          if (!file) {
+            var legPDir = resolveProjectFolder(root, req.brandFolder || '', req.modelFolder || '', req.projectFolder, '', false, dirCache, true);
+            file = findFileByName(legPDir, req.name);
+          }
+        }
+        if (!file && req.brandFolder) {
+          var legBrandSub = resolveProjectFolder(root, req.brandFolder, '', '', req.subfolder || 'File', false, dirCache, true);
+          file = findFileByName(legBrandSub, req.name);
+        }
+        if (!file) {
+          var legRootSub = findSubfolder(root, req.subfolder || 'File', dirCache);
+          file = findFileByName(legRootSub, req.name);
+        }
+      }
+      if (!file) return jsonOut({ ok: false, error: 'File non trovato su Drive.' });
+      var b = file.getBlob();
+      return jsonOut({
+        ok: true,
+        fileId: file.getId(),
+        mime: b.getContentType(),
+        base64: Utilities.base64Encode(b.getBytes())
+      });
+    }
+
+    if (action === 'deleteFiles') {
+      return withScriptLock(function() {
+      var items = Array.isArray(req.files) ? req.files : [];
+      var trashedCount = 0;
+      var dirsToCheckEmpty = [];
+
+      for (var i = 0; i < items.length; i++) {
+        var it = items[i];
+        var trashed = false;
+        if (it.fileId) {
+          try {
+            var byId = DriveApp.getFileById(it.fileId);
+            if (byId && !byId.isTrashed()) {
+              var parents = byId.getParents();
+              while (parents.hasNext()) dirsToCheckEmpty.push(parents.next());
+              byId.setTrashed(true);
+              trashed = true;
+              trashedCount++;
+            }
+          } catch (errId) {
+            // fallback by name below
+          }
+        }
+        if (!trashed && it.name) {
+          var dirs = [];
+          if (it.projectFolder) {
+            var pj = resolveProjectFolder(root, it.brandFolder || '', it.modelFolder || '', it.projectFolder, '', false, dirCache, false);
+            if (pj) dirs.push(pj);
+            var pjLeg = resolveProjectFolder(root, it.brandFolder || '', it.modelFolder || '', it.projectFolder, '', false, dirCache, true);
+            if (pjLeg) dirs.push(pjLeg);
+          }
+          if (it.brandFolder) {
+            var lb = resolveProjectFolder(root, it.brandFolder, '', '', it.subfolder || 'File', false, dirCache, true);
+            if (lb) dirs.push(lb);
+          }
+          var lr = findSubfolder(root, it.subfolder || 'File', dirCache);
+          if (lr) dirs.push(lr);
+
+          for (var d = 0; d < dirs.length; d++) {
+            var fIt = dirs[d].getFilesByName(it.name);
+            while (fIt.hasNext()) {
+              var candidate = fIt.next();
+              if (!candidate.isTrashed()) {
+                candidate.setTrashed(true);
+                trashedCount++;
+                dirsToCheckEmpty.push(dirs[d]);
+              }
+            }
+          }
+        }
+      }
+
+      var partIds = Array.isArray(req.deletedPartIds) ? req.deletedPartIds : [];
+      if (partIds.length > 0) {
+        var matchesPartId = function(nameStr) {
+          for (var p = 0; p < partIds.length; p++) {
+            var pid = String(partIds[p]);
+            if (nameStr === pid || nameStr.indexOf(pid + '_') === 0) return true;
+          }
+          return false;
+        };
+
+        var sweepFilesInFolder = function(folderObj) {
+          if (!folderObj) return;
+          var allFiles = folderObj.getFiles();
+          while (allFiles.hasNext()) {
+            var cur = allFiles.next();
+            var curName = cur.getName();
+            if (curName === 'partvault_catalog.json' || curName === 'catalogo_partvault.csv') continue;
+            if (matchesPartId(curName) && !cur.isTrashed()) {
+              cur.setTrashed(true);
+              trashedCount++;
+            }
+          }
+        };
+
+        var sweepBrandContainer = function(containerFolder) {
+          if (!containerFolder) return;
+          var brandFolders = containerFolder.getFolders();
+          while (brandFolders.hasNext()) {
+            var bf = brandFolders.next();
+            var bfName = bf.getName();
+            if (bfName === 'Foto' || bfName === 'File' || bfName === 'Asset' || bfName === 'Progetti') continue;
+
+            var level2 = bf.getFolders();
+            while (level2.hasNext()) {
+              var mf = level2.next();
+              var mfName = mf.getName();
+              if (mfName === 'Foto' || mfName === 'File' || mfName === 'Asset') {
+                sweepFilesInFolder(mf);
+                continue;
+              }
+              var projFolders = mf.getFolders();
+              while (projFolders.hasNext()) {
+                var pf = projFolders.next();
+                var pfName = pf.getName();
+                if (matchesPartId(pfName) && !pf.isTrashed()) {
+                  pf.setTrashed(true);
+                  trashedCount++;
+                } else {
+                  sweepFilesInFolder(pf);
+                  dirsToCheckEmpty.push(pf);
+                }
+              }
+            }
+          }
+        };
+
+        var subNames = ['Foto', 'File', 'Asset'];
+        for (var s = 0; s < subNames.length; s++) {
+          sweepFilesInFolder(findSubfolder(root, subNames[s], dirCache));
+        }
+
+        // Sweep new /Progetti/[Marca]/[Modello]/[Progetto] + legacy /[Marca]/[Modello]/[Progetto]
+        sweepBrandContainer(findSubfolder(root, 'Progetti', dirCache));
+        sweepBrandContainer(root);
+      }
+
+      for (var c = 0; c < dirsToCheckEmpty.length; c++) {
+        trashFolderIfEmpty(dirsToCheckEmpty[c], rootId);
+      }
+
+      return jsonOut({ ok: true, trashedCount: trashedCount });
+      });
+    }
+
+    return jsonOut({ ok: false, error: 'Azione non riconosciuta: ' + action });
+  } catch (err) {
+    return jsonOut({ ok: false, error: String(err) });
+  }
+}

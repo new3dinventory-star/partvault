@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="it" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Catalogo Prodotti — PartVault</title>
+  <meta name="theme-color" content="#13212D">
+  <meta name="description" content="Catalogo prodotti e ricambi stampati in 3D su misura.">
+  <link rel="icon" type="image/svg+xml" href="icons/favicon.svg">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="catalogo.css?v=9.1.0">
+</head>
+<body>
+  <header class="pub-bar">
+    <div class="pub-brand">
+      <img id="pub-logo" src="icons/icon-192.png" alt="">
+      <strong id="pub-company">Catalogo Prodotti</strong>
+    </div>
+    <label class="pub-search">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input id="pub-q" type="search" placeholder="Cerca un prodotto, una marca o un modello…" autocomplete="off" aria-label="Cerca nel catalogo">
+    </label>
+    <button type="button" class="pub-icon-btn" id="pub-theme-btn" title="Cambia tema chiaro / scuro" aria-label="Cambia tema chiaro o scuro">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z"/></svg>
+    </button>
+    <button type="button" class="pub-basket-btn" id="pub-basket-open" aria-label="La tua richiesta">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11l-1.5 9h-11z"/><path d="M9 6 8 3H4"/><circle cx="10" cy="20" r="1.4"/><circle cx="17" cy="20" r="1.4"/></svg>
+      <span>Richiesta</span><b id="pub-basket-count">0</b>
+    </button>
+  </header>
+
+  <main class="pub-main">
+    <section class="pub-intro">
+      <h1>Catalogo Prodotti</h1>
+      <p id="pub-intro-sub">Caricamento catalogo in corso…</p>
+    </section>
+
+    <nav class="pub-chips" id="pub-brands" aria-label="Filtra per marca"></nav>
+    <nav class="pub-chips pub-chips-sub" id="pub-models" aria-label="Filtra per modello"></nav>
+    <p class="pub-count" id="pub-count" aria-live="polite"></p>
+
+    <div class="pub-grid" id="pub-grid"></div>
+    <div class="pub-state-box hidden" id="pub-state"></div>
+    <div class="pub-state-box hidden" id="pub-empty">
+      <h2>Nessun prodotto trovato</h2>
+      <p>Prova con un'altra parola o rimuovi il filtro. Se il pezzo non è presente in catalogo, contattaci: possiamo progettarlo su misura.</p>
+    </div>
+  </main>
+
+  <footer class="pub-footer">
+    <span id="pub-foot-company">Catalogo Prodotti</span>
+    <span id="pub-foot-updated"></span>
+  </footer>
+
+  <!-- Scheda Dettaglio Prodotto -->
+  <div class="pub-sheet-back hidden" id="pub-detail-back" role="dialog" aria-modal="true" aria-labelledby="pub-d-name">
+    <article class="pub-detail">
+      <button type="button" class="pub-close" data-pub-close aria-label="Chiudi">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+      </button>
+      <div class="pub-d-media">
+        <div class="pub-d-photo" id="pub-d-photo"></div>
+        <div class="pub-d-thumbs" id="pub-d-thumbs"></div>
+      </div>
+      <div class="pub-d-info">
+        <p class="pub-d-compat" id="pub-d-compat"></p>
+        <h2 id="pub-d-name"></h2>
+        <p class="pub-d-avail" id="pub-d-avail"></p>
+        <p class="pub-d-price" id="pub-d-price"></p>
+        <p class="pub-d-desc" id="pub-d-desc"></p>
+        <dl class="pub-d-specs" id="pub-d-specs"></dl>
+        <div class="pub-d-add">
+          <div class="pub-qty" role="group" aria-label="Quantità">
+            <button type="button" data-d-qty="-1" aria-label="Uno in meno">−</button>
+            <output id="pub-d-qty">1</output>
+            <button type="button" data-d-qty="1" aria-label="Uno in più">+</button>
+          </div>
+          <button type="button" class="pub-btn pub-btn-primary" id="pub-d-add">Aggiungi alla richiesta</button>
+        </div>
+        <div class="pub-d-more">
+          <button type="button" class="pub-btn" id="pub-d-share">Condividi link prodotto</button>
+        </div>
+      </div>
+    </article>
+  </div>
+
+  <!-- Drawer Richiesta WhatsApp -->
+  <div class="pub-sheet-back hidden" id="pub-basket-back" role="dialog" aria-modal="true" aria-labelledby="pub-b-title">
+    <aside class="pub-basket">
+      <header>
+        <h2 id="pub-b-title">La tua richiesta</h2>
+        <button type="button" class="pub-close" data-pub-close aria-label="Chiudi">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </header>
+      <ul id="pub-b-list"></ul>
+      <p class="pub-b-empty" id="pub-b-empty">Non hai ancora scelto nessun prodotto. Aprine uno e premi "Aggiungi alla richiesta".</p>
+      <footer>
+        <p class="pub-b-total" id="pub-b-total"></p>
+        <p class="pub-b-note">Prezzi indicativi, confermati al momento del preventivo.</p>
+        <button type="button" class="pub-btn pub-btn-wa" id="pub-b-send">Invia su WhatsApp</button>
+        <button type="button" class="pub-btn" id="pub-b-copy">Copia il testo</button>
+      </footer>
+    </aside>
+  </div>
+
+  <script src="catalogo_config.js?v=9.1.0"></script>
+  <script src="catalogo.js?v=9.1.0"></script>
+</body>
+</html>

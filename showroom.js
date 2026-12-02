@@ -1,4 +1,4 @@
-// PartVault Studio v9.0.0 — Vista Cliente "Vetrina"
+// PartVault Studio v9.1.0 — Vista Cliente "Vetrina"
 // Quando la Vista Cliente è attiva, l'app lascia il posto a un catalogo pensato per chi compra:
 // foto, compatibilità, materiale, misure, prezzo e disponibilità. Niente codici interni di stato,
 // costi, margini, giacenze in pezzi, note d'officina, revisioni o file CAD.
@@ -54,7 +54,7 @@
         <div class="sr-brand"><img id="sr-logo" alt=""><strong id="sr-company"></strong></div>
         <label class="sr-search">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-          <input id="sr-q" type="search" placeholder="Cerca un ricambio, una macchina o un riferimento" autocomplete="off" aria-label="Cerca nel catalogo">
+          <input id="sr-q" type="search" placeholder="Cerca un prodotto, una marca o un modello" autocomplete="off" aria-label="Cerca nel catalogo">
         </label>
         <button type="button" class="sr-basket-btn" id="sr-basket-open" aria-label="La tua richiesta">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11l-1.5 9h-11z"/><path d="M9 6 8 3H4"/><circle cx="10" cy="20" r="1.4"/><circle cx="17" cy="20" r="1.4"/></svg>
@@ -136,7 +136,7 @@
       if (ui.brand && p.brand !== ui.brand) return false;
       if (ui.model && p.model !== ui.model) return false;
       if (!q) return true;
-      return [p.name, p.brand, p.model, p.id, material(p), p.dimensions, p.clientNotes].filter(Boolean).join(' ').toLowerCase().includes(q);
+      return [p.name, p.brand, p.model, p.dimensions, p.clientNotes].filter(Boolean).join(' ').toLowerCase().includes(q);
     }).sort((a, b) => String(a.brand || '').localeCompare(String(b.brand || '')) || String(a.name || '').localeCompare(String(b.name || '')));
   }
 
@@ -157,13 +157,14 @@
     const seq = ++renderSeq;
     const list = visibleParts();
     const n = A().clientParts().length;
-    $('sr-intro-sub').textContent = `${n} ${n === 1 ? 'ricambio' : 'ricambi'} per attrezzature da palestra, progettati e stampati in officina.`;
+    const customSub = (A().state.settings && A().state.settings.catalogSubtitle || '').trim();
+    $('sr-intro-sub').textContent = customSub || `${n} ${n === 1 ? 'prodotto' : 'prodotti'} progettati e stampati in 3D su misura.`;
     $('sr-count').textContent = ui.q || ui.brand ? `${list.length} ${list.length === 1 ? 'risultato' : 'risultati'}` : '';
     $('sr-empty').classList.toggle('hidden', list.length > 0);
     const grid = $('sr-grid');
     grid.innerHTML = list.map((p) => {
       const av = availability(p);
-      const specs = [material(p), p.dimensions].filter(Boolean).join(' · ');
+      const specs = p.dimensions || '';
       return `<article class="sr-card" data-id="${esc(p.id)}">
         <button type="button" class="sr-card-hit" data-open="${esc(p.id)}" aria-label="${esc(p.name)}"></button>
         <div class="sr-card-photo" data-photo="${esc(p.id)}"><span class="sr-card-ph" aria-hidden="true"></span></div>
@@ -210,10 +211,9 @@
     $('sr-d-desc').textContent = p.clientNotes || '';
     $('sr-d-desc').classList.toggle('hidden', !p.clientNotes);
     const rows = [
-      ['Materiale', material(p)],
-      ['Misure', p.dimensions],
-      ['Peso', p.weight ? `${p.weight} g` : ''],
-      ['Riferimento', p.id]
+      ['Marca', p.brand],
+      ['Modello / linea', p.model],
+      ['Dimensioni', p.dimensions]
     ].filter((r) => r[1]);
     $('sr-d-specs').innerHTML = rows.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('');
     $('sr-d-qty').textContent = String(ui.basket.get(id) || 1);
@@ -242,7 +242,7 @@
     const lines = [...ui.basket.entries()].map(([id, qty]) => {
       const p = parts.find((x) => x.id === id);
       if (!p) return '';
-      return `• ${qty} × ${p.name}${compat(p) ? ' (' + compat(p) + ')' : ''} — rif. ${p.id} — ${price(p)}`;
+      return `• ${qty} × ${p.name}${compat(p) ? ' (' + compat(p) + ')' : ''}${p.dimensions ? ' · ' + p.dimensions : ''} — ${price(p)}`;
     }).filter(Boolean);
     return `Richiesta ricambi a ${company().name}\n\n${lines.join('\n')}\n\nGrazie, attendo il preventivo.`;
   }
@@ -257,7 +257,7 @@
       const v = Number(p.price);
       if (v > 0) total += v * qty; else allPriced = false;
       return `<li>
-        <div><strong>${esc(p.name)}</strong><small>${esc(compat(p))} · rif. ${esc(p.id)}</small></div>
+        <div><strong>${esc(p.name)}</strong><small>${esc([compat(p), price(p)].filter(Boolean).join(' · '))}</small></div>
         <div class="sr-qty sr-qty-sm" role="group" aria-label="Quantità ${esc(p.name)}">
           <button type="button" data-b-qty="-1" data-id="${esc(id)}" aria-label="Uno in meno">−</button>
           <output>${qty}</output>
@@ -276,6 +276,11 @@
 
   async function sendBasket() {
     const text = basketText();
+    const waDigits = String((A().state.settings && A().state.settings.whatsappNumber) || '').replace(/[^0-9]/g, '');
+    if (waDigits) {
+      window.open('https://wa.me/' + waDigits + '?text=' + encodeURIComponent(text), '_blank', 'noopener');
+      return;
+    }
     if (navigator.share) {
       try { await navigator.share({ title: 'Richiesta ricambi', text }); return; } catch (err) { if (err && err.name === 'AbortError') return; }
     }

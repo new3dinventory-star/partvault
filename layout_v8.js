@@ -195,11 +195,13 @@
       if (!b) return;
       const kind = b.dataset.scan;
       if (kind === 'qr') {
-        const item = document.querySelector('#pv-menu [data-pv="scan"]') || $('pv-nav-scan-center');
-        if (item) item.click();
-      } else {
-        const item = document.querySelector(`#pv-menu [data-pv="${kind}"]`);
-        if (item) item.click();
+        if (window.PVScanActions && window.PVScanActions.qr) window.PVScanActions.qr();
+        else { const item = $('pv-nav-scan-center'); if (item) item.click(); }
+      } else if (kind === 'spoolrec') {
+        if (window.PVScanActions && window.PVScanActions.spool) window.PVScanActions.spool();
+        else if (window.PVSpoolRecognizer) window.PVSpoolRecognizer.open({ tab: 'local' });
+      } else if (kind === 'colormatch') {
+        if (window.PVScanActions && window.PVScanActions.color) window.PVScanActions.color();
       }
     });
   }

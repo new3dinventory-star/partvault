@@ -252,8 +252,8 @@ html body.is-pwa .btn.btn-ghost:hover:not(:disabled) { background: var(--row-hov
 html body.is-pwa .btn.btn-danger { background: transparent; border-color: rgba(185, 48, 42, 0.38); color: var(--danger); }
 html body.is-pwa .btn.btn-danger:hover:not(:disabled) { background: var(--danger); border-color: var(--danger); color: #fff; }
 
-html body.is-pwa .btn.pv-wa-send-btn { background: #1FA855; border-color: #1FA855; color: #fff; }
-html body.is-pwa .btn.pv-wa-send-btn:hover:not(:disabled) { background: #22B95E; border-color: #22B95E; color: #fff; }
+html body.is-pwa .btn.pv-wa-send-btn { background: #15803D; border-color: #15803D; color: #fff; }
+html body.is-pwa .btn.pv-wa-send-btn:hover:not(:disabled) { background: #166534; border-color: #166534; color: #fff; }
 
 html body.is-pwa .form-control,
 html body.is-pwa .select-pill,

@@ -1,4 +1,4 @@
-// PartVault Studio v8.0.0 — Shell App Nativa 10/10 (PWA)
+// PartVault Studio v9.1.0 — Shell App Nativa 10/10 (PWA)
 // Non modifica app.js: mantiene 100% compatibilità con l'estensione Chrome.
 // Novità v4.3.7-app:
 //  - Condivisione nativa Foto + Scheda su WhatsApp (navigator.share con File)
@@ -236,7 +236,8 @@
     }
     const ed = $('editor-modal');
     if (ed && !ed.classList.contains('hidden')) return true;
-    if (document.querySelector('.modal-backdrop:not(.hidden), .lightbox:not(.hidden), .cmd-backdrop:not(.hidden)')) return true;
+    const isDockedSummary = document.body.classList.contains('pv-detail-open');
+    if (document.querySelector(isDockedSummary ? '.modal-backdrop:not(.hidden):not(#part-summary-modal), .lightbox:not(.hidden), .cmd-backdrop:not(.hidden)' : '.modal-backdrop:not(.hidden), .lightbox:not(.hidden), .cmd-backdrop:not(.hidden)')) return true;
     const dot = $('sync-dot');
     if (dot && dot.classList.contains('syncing')) return true;
     const scan = $('pwa-scan');
@@ -812,6 +813,7 @@
     share: SVG('<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/>'),
     torch: SVG('<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>'),
     sun: SVG('<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>'),
+    gloves: SVG('<path d="M18 11V6a2 2 0 0 0-4 0v4M14 10V4a2 2 0 0 0-4 0v6M10 10.5V6a2 2 0 0 0-4 0v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.9-5.9-2.4L3.3 16a2 2 0 0 1 2.9-2.8L6 13.5"/>'),
     filter: SVG('<polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/>'),
     edit: SVG('<path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>'),
     queue: SVG('<polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/>'),
@@ -972,7 +974,7 @@
         <button type="button" class="pv-sheet-item" data-pv="spoolrec">${ICON.spool}<span>Riconosci bobina</span></button>
         <button type="button" class="pv-sheet-item" data-pv="assets">${ICON.db}<span>Archivio file e media</span></button>
         <button type="button" class="pv-sheet-item" data-pv="settings">${ICON.theme}<span>Impostazioni</span></button>
-        <button type="button" class="pv-sheet-item" data-pv="gloves">${ICON.sun}<span>Modalità guanti</span><small id="pv-menu-gloves">Spenta</small></button>
+        <button type="button" class="pv-sheet-item" data-pv="gloves">${ICON.gloves}<span>Modalità guanti</span><small id="pv-menu-gloves">Spenta</small></button>
         <button type="button" class="pv-sheet-item" data-pv="client">${ICON.eye}<span>Vista Cliente</span></button>
         <button type="button" class="pv-sheet-item" data-pv="wakelock">${ICON.sun}<span>Schermo sempre acceso</span><small id="pv-menu-wake">Spento</small></button>
         <button type="button" class="pv-sheet-item" data-pv="theme">${ICON.theme}<span>Tema</span><small id="pv-menu-theme"></small></button>
@@ -1652,6 +1654,7 @@
       if (!head || e.target.closest('button, input, select, textarea, a')) return;
       const modal = head.closest('.modal');
       const backdrop = modal && modal.closest('.modal-backdrop');
+      if (backdrop && backdrop.id === 'part-summary-modal') return;
       const close = modal && modal.querySelector('.modal-header [data-close-modal], .modal-header #btn-close-v3d');
       if (!close) return;
       drag = { modal, backdrop, close, y0: e.touches[0].clientY, dy: 0 };
@@ -1954,6 +1957,7 @@
       <rect class="pv-mark-plate" x="13" y="52.4" width="38" height="1.6" rx="0.8" fill="#4B6172"/>${layers}</svg>`;
   }
   window.PVMark = { svg: pvMarkSvg };
+  window.PVScanActions = { qr: () => openScanner(), color: () => openColorMatcher({ mode: 'match' }), spool: () => { if (window.PVSpoolRecognizer) window.PVSpoolRecognizer.open({ tab: 'local', onClose: updateModalState }); updateModalState(); } };
 
   function showSplash() {
     if (!isStandaloneMode()) return;
