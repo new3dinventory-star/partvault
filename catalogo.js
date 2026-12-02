@@ -1,4 +1,4 @@
-// PartVault Studio v9.1.0 — Vetrina Pubblica Clienti (Standalone, Read-Only)
+// PartVault Studio v9.2.0 — Vetrina Pubblica Clienti (Standalone, Read-Only)
 // Non carica alcun codice operativo, né PIN, né costi, né codici interni.
 (() => {
   'use strict';
@@ -126,6 +126,105 @@
     return new Blob([arr], { type: mime || 'image/jpeg' });
   }
 
+  function getLocalCatalogCacheKey() {
+    if (!st.cfg) return '';
+    return 'pv_pub_cat_v2_' + String(st.cfg.folderId || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48);
+  }
+
+  function readLocalCatalogCache() {
+    try {
+      const k = getLocalCatalogCacheKey();
+      if (!k) return null;
+      const raw = localStorage.getItem(k);
+      if (!raw) return null;
+      const obj = JSON.parse(raw);
+      if (obj && Array.isArray(obj.items)) return obj;
+    } catch { /* ignore */ }
+    return null;
+  }
+
+  function writeLocalCatalogCache(data) {
+    try {
+      const k = getLocalCatalogCacheKey();
+      if (!k || !data) return;
+      const toSave = {
+        updatedAt: data.updatedAt || '',
+        companyName: data.companyName || '',
+        customLogo: data.customLogo || '',
+        whatsappNumber: data.whatsappNumber || '',
+        catalogSubtitle: data.catalogSubtitle || '',
+        items: Array.isArray(data.items) ? data.items : []
+      };
+      try {
+        localStorage.setItem(k, JSON.stringify(toSave));
+      } catch {
+        // Retry without customLogo if localStorage quota is tight
+        toSave.customLogo = '';
+        localStorage.setItem(k, JSON.stringify(toSave));
+      }
+    } catch { /* ignore */ }
+  }
+
+  async function readCachedPhotoBlobUrl(fileId) {
+    if (!fileId) return '';
+    if (st.photoUrlCache.has(fileId)) return st.photoUrlCache.get(fileId);
+    if ('caches' in window) {
+      try {
+        const c = await caches.open('pv-pub-photos-v1');
+        const hit = await c.match(`https://pv-pub-photo.local/${encodeURIComponent(fileId)}`);
+        if (hit) {
+          const b = await hit.blob();
+          const u = URL.createObjectURL(b);
+          st.photoUrlCache.set(fileId, u);
+          return u;
+        }
+      } catch { /* ignore */ }
+    }
+    return '';
+  }
+
+  async function storePhotoBlobInCache(fileId, blob) {
+    if (!fileId || !blob) return '';
+    if ('caches' in window) {
+      try {
+        const c = await caches.open('pv-pub-photos-v1');
+        await c.put(`https://pv-pub-photo.local/${encodeURIComponent(fileId)}`, new Response(blob, { headers: { 'Content-Type': blob.type || 'image/jpeg' } }));
+      } catch { /* ignore */ }
+    }
+    const url = URL.createObjectURL(blob);
+    st.photoUrlCache.set(fileId, url);
+    return url;
+  }
+
+  let _batchSupported = true;
+  async function fetchPublicPhotosBatch(fileIds) {
+    const out = {};
+    if (!fileIds || !fileIds.length) return out;
+    if (_batchSupported) {
+      try {
+        const res = await callPublicBridge({ action: 'downloadPublicPhotosBatch', fileIds });
+        const map = (res && res.photos && typeof res.photos === 'object') ? res.photos : {};
+        for (const [fid, info] of Object.entries(map)) {
+          if (info && info.base64) {
+            const blob = base64ToBlob(info.base64, info.mime || 'image/jpeg');
+            out[fid] = await storePhotoBlobInCache(fid, blob);
+          }
+        }
+        return out;
+      } catch (err) {
+        if (/non riconosciuta/i.test(String(err && err.message || ''))) {
+          _batchSupported = false;
+        }
+      }
+    }
+    // Fallback to single calls if older Bridge
+    for (const fid of fileIds) {
+      const u = await fetchPublicPhotoUrl(fid);
+      if (u) out[fid] = u;
+    }
+    return out;
+  }
+
   async function fetchPublicPhotoUrl(fileId) {
     if (!fileId) return '';
     if (st.photoUrlCache.has(fileId)) return st.photoUrlCache.get(fileId);
@@ -221,23 +320,46 @@
       </article>`;
     }).join('');
 
-    // Progressive lazy photo loading (limited concurrency = 3)
-    const queue = list.slice();
-    const worker = async () => {
-      while (queue.length > 0) {
+    // 1) Instant pass: paint every cover already in RAM / Browser Cache API
+    const missingCovers = []; // { pubId, name, fileId }
+    await Promise.all(list.map(async (it) => {
+      if (!it || !it.photos || !it.photos.length) return;
+      const sorted = it.photos.slice().sort((a, b) => (b.isCover ? 1 : 0) - (a.isCover ? 1 : 0));
+      const fid = sorted[0].fileId;
+      const cachedUrl = await readCachedPhotoBlobUrl(fid);
+      if (seq !== renderSeq) return;
+      if (cachedUrl) {
+        const box = grid.querySelector(`[data-photo-box="${CSS.escape(it.pubId)}"]`);
+        if (box) box.innerHTML = `<img src="${esc(cachedUrl)}" alt="${esc(it.name)}" loading="lazy">`;
+      } else {
+        missingCovers.push({ pubId: it.pubId, name: it.name, fileId: fid });
+      }
+    }));
+
+    // 2) Fast batch fetch (6 photos per HTTP request, 2 concurrent batches)
+    if (seq !== renderSeq || missingCovers.length === 0) return;
+    const batches = [];
+    for (let i = 0; i < missingCovers.length; i += 6) {
+      batches.push(missingCovers.slice(i, i + 6));
+    }
+    const runBatchWorker = async () => {
+      while (batches.length > 0) {
         if (seq !== renderSeq) return;
-        const it = queue.shift();
-        if (!it || !it.photos || !it.photos.length) continue;
-        const sorted = it.photos.slice().sort((a, b) => (b.isCover ? 1 : 0) - (a.isCover ? 1 : 0));
-        const url = await fetchPublicPhotoUrl(sorted[0].fileId);
+        const chunk = batches.shift();
+        const urlMap = await fetchPublicPhotosBatch(chunk.map((x) => x.fileId));
         if (seq !== renderSeq) return;
-        if (url) {
-          const box = grid.querySelector(`[data-photo-box="${CSS.escape(it.pubId)}"]`);
-          if (box) box.innerHTML = `<img src="${esc(url)}" alt="${esc(it.name)}" loading="lazy">`;
+        for (const item of chunk) {
+          let u = urlMap[item.fileId];
+          if (!u) u = await fetchPublicPhotoUrl(item.fileId);
+          if (seq !== renderSeq) return;
+          if (u) {
+            const box = grid.querySelector(`[data-photo-box="${CSS.escape(item.pubId)}"]`);
+            if (box) box.innerHTML = `<img src="${esc(u)}" alt="${esc(item.name)}" loading="lazy">`;
+          }
         }
       }
     };
-    await Promise.all([worker(), worker(), worker()]);
+    await Promise.all([runBatchWorker(), runBatchWorker()]);
   }
 
   // ---------- Dettaglio Prodotto ----------
@@ -408,11 +530,7 @@
       return;
     }
 
-    $('pub-state').classList.add('hidden');
-    $('pub-grid').innerHTML = Array.from({ length: 6 }, () => '<div class="pub-skeleton"></div>').join('');
-
-    try {
-      const data = await callPublicBridge({ action: 'readPublicCatalog' });
+    const applyCatalogData = async (data, openQueryParam = true) => {
       st.companyName = data.companyName || (st.cfg.companyName) || 'Catalogo Prodotti';
       st.customLogo = data.customLogo || '';
       st.whatsappNumber = String(data.whatsappNumber || '').replace(/[^0-9]/g, '');
@@ -428,18 +546,43 @@
         ? `Aggiornato il ${new Date(st.updatedAt).toLocaleDateString('it-IT')}`
         : 'Catalogo online';
 
+      $('pub-state').classList.add('hidden');
       renderChips();
       renderBasket();
       await renderGrid();
 
-      // Open direct product link (?p=P-XXXXXXXX) automatically
-      const pParam = new URLSearchParams(location.search).get('p');
-      if (pParam) {
-        const hit = st.items.find((x) => x.pubId.toUpperCase() === pParam.trim().toUpperCase());
-        if (hit) openDetail(hit.pubId);
+      if (openQueryParam && !st.openPubId) {
+        const pParam = new URLSearchParams(location.search).get('p');
+        if (pParam) {
+          const hit = st.items.find((x) => x.pubId.toUpperCase() === pParam.trim().toUpperCase());
+          if (hit) openDetail(hit.pubId);
+        }
+      }
+    };
+
+    // Instant Stale-While-Revalidate paint from localStorage cache (< 50 ms on repeat visits!)
+    const cachedSnap = readLocalCatalogCache();
+    let paintedFromCache = false;
+    if (cachedSnap) {
+      paintedFromCache = true;
+      await applyCatalogData(cachedSnap, true);
+    } else {
+      $('pub-state').classList.add('hidden');
+      $('pub-grid').innerHTML = Array.from({ length: 6 }, () => '<div class="pub-skeleton"></div>').join('');
+    }
+
+    try {
+      const data = await callPublicBridge({ action: 'readPublicCatalog' });
+      const prevSig = paintedFromCache ? JSON.stringify({ u: cachedSnap.updatedAt, n: cachedSnap.items.length, c: cachedSnap.companyName, w: cachedSnap.whatsappNumber }) : '';
+      const nextSig = JSON.stringify({ u: data.updatedAt, n: (data.items || []).length, c: data.companyName, w: data.whatsappNumber });
+      writeLocalCatalogCache(data);
+      if (!paintedFromCache || prevSig !== nextSig) {
+        await applyCatalogData(data, !paintedFromCache);
       }
     } catch (err) {
-      showErrorState('Catalogo temporaneamente non raggiungibile', err && err.message ? err.message : 'Verifica la connessione e riprova.', true);
+      if (!paintedFromCache) {
+        showErrorState('Catalogo temporaneamente non raggiungibile', err && err.message ? err.message : 'Verifica la connessione e riprova.', true);
+      }
     }
   }
 

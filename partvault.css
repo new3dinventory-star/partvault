@@ -210,7 +210,6 @@ html body.is-pwa #btn-pick-tab-3mf,
 html body.is-pwa #btn-pick-tab-fil-url,
 html body.is-pwa #sync-engine-tabs [data-engine="oauth"],
 html body.is-pwa #sync-panel-oauth,
-html body.is-pwa #btn-export-team-config,
 html body.is-pwa .sidebar-nav > .pv-tab-ink,
 html body.is-pwa .settings-tabs > .pv-tab-ink { display: none !important; }
 

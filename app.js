@@ -2009,14 +2009,25 @@
   }
 
   // ---------- Security & PIN Lock ----------
+  function isPendingRemotePinBootstrap() {
+    const hasEndpoint = !!((state.settings.bridgeUrl || '').trim() && DriveSync.parseFolderId(state.settings.driveFolderUrl));
+    const hasSecret = !!(state.settings.bridgeSecret || '').trim();
+    return hasEndpoint && !hasSecret && (state.settings.syncEngine || 'bridge') === 'bridge';
+  }
+
   function showLockScreen(purpose = 'startup') {
     state.lockPurpose = purpose;
     $('lock-pin-input').value = '';
     $('lock-error').textContent = '';
+    const pendingRemote = isPendingRemotePinBootstrap();
     if (purpose === 'exit-client') {
       $('lock-title').textContent = 'Esci da Modalità Cliente';
       $('lock-subtitle').textContent = 'Inserisci il PIN per tornare allo studio operativo completo.';
       $('lock-cancel-btn').classList.remove('hidden');
+    } else if (pendingRemote) {
+      $('lock-title').textContent = state.settings.companyName || 'Accesso Team';
+      $('lock-subtitle').textContent = 'Inserisci il PIN del team per collegare e sincronizzare questo dispositivo.';
+      $('lock-cancel-btn').classList.add('hidden');
     } else {
       $('lock-title').textContent = 'Accesso protetto';
       $('lock-subtitle').textContent = 'Inserisci il PIN per accedere all\'archivio PartVault.';
@@ -2025,9 +2036,11 @@
     const defHint = $('lock-default-hint');
     if (defHint) {
       defHint.classList.add('hidden');
-      Platform.sha256('1234').then((h1234) => {
-        if (defHint) defHint.classList.toggle('hidden', state.settings.pinHash !== h1234);
-      }).catch(() => {});
+      if (!pendingRemote) {
+        Platform.sha256('1234').then((h1234) => {
+          if (defHint) defHint.classList.toggle('hidden', state.settings.pinHash !== h1234);
+        }).catch(() => {});
+      }
     }
     $('lock-screen').classList.remove('hidden');
     setExtensionSessionUnlocked(false);
@@ -2041,11 +2054,18 @@
     $('lock-error').textContent = '';
   }
 
+  let _pinUnlockBusy = false;
   async function handlePinSubmit(e) {
     e.preventDefault();
+    if (_pinUnlockBusy) return;
     const entered = $('lock-pin-input').value.trim();
+    if (!entered) return;
     const enteredHash = await Platform.sha256(entered);
-    if (enteredHash === state.settings.pinHash) {
+    const pendingRemote = isPendingRemotePinBootstrap();
+    const canTryRemote = !!((state.settings.bridgeUrl || '').trim() && DriveSync.parseFolderId(state.settings.driveFolderUrl) && (state.settings.syncEngine || 'bridge') === 'bridge');
+
+    // 1) Dispositivo già collegato: verifica locale istantanea (funziona anche 100% offline)
+    if (!pendingRemote && enteredHash === state.settings.pinHash) {
       hideLockScreen();
       if (state.lockPurpose === 'exit-client') {
         setClientMode(false);
@@ -2057,10 +2077,56 @@
         }
       }
       state.lastActivity = Date.now();
-    } else {
-      $('lock-error').textContent = 'PIN errato. Riprova.';
-      if (!document.body.classList.contains('pv-touch')) $('lock-pin-input').select();
+      return;
     }
+
+    // 2) Nuovo dispositivo (team_config.js solo PIN) oppure fallback se il PIN team è stato cambiato da un collega
+    if (canTryRemote && typeof DriveSync !== 'undefined' && typeof DriveSync.unlockWithPin === 'function') {
+      _pinUnlockBusy = true;
+      const submitBtn = document.querySelector('#lock-form button[type="submit"]');
+      const prevBtnTxt = submitBtn ? submitBtn.textContent : '';
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.textContent = 'Verifica PIN team…';
+      }
+      try {
+        const res = await DriveSync.unlockWithPin(state.settings, enteredHash);
+        if (res && res.ok && res.secret) {
+          state.settings.bridgeSecret = String(res.secret).trim();
+          state.settings.pinHash = enteredHash;
+          state.settings.pinUpdatedAt = res.pinUpdatedAt || new Date().toISOString();
+          if (res.companyName) state.settings.companyName = res.companyName;
+          if (typeof res.lockOnStartup === 'boolean') state.settings.lockOnStartup = res.lockOnStartup;
+          if (res.autoLockMinutes !== undefined && !isNaN(Number(res.autoLockMinutes))) {
+            state.settings.autoLockMinutes = Number(res.autoLockMinutes);
+          }
+          await saveSettings();
+          hideLockScreen();
+          if (state.lockPurpose === 'exit-client') {
+            setClientMode(false);
+            showToast('PIN team verificato · Modalità Operativa ripristinata.', 'success');
+          } else {
+            showToast(pendingRemote ? 'Dispositivo collegato al team! Sincronizzazione in corso…' : 'PIN team aggiornato e accesso sbloccato.', 'success');
+            runDriveSyncFlow({ silent: false, checkMetaFirst: false });
+          }
+          state.lastActivity = Date.now();
+          return;
+        }
+      } catch (err) {
+        $('lock-error').textContent = (err && err.message) ? err.message : 'PIN errato. Riprova.';
+        if (!document.body.classList.contains('pv-touch')) $('lock-pin-input').select();
+        return;
+      } finally {
+        _pinUnlockBusy = false;
+        if (submitBtn) {
+          submitBtn.disabled = false;
+          submitBtn.textContent = prevBtnTxt || 'Sblocca';
+        }
+      }
+    }
+
+    $('lock-error').textContent = 'PIN errato. Riprova.';
+    if (!document.body.classList.contains('pv-touch')) $('lock-pin-input').select();
   }
 
   function setClientMode(enabled) {
@@ -2310,6 +2376,9 @@
           state.settings.pollIntervalSeconds = TEAM_CONFIG.pollIntervalSeconds;
         }
         state.settings.syncMedia = Platform.isExtension ? DriveSync.normalizeSyncMediaMode(TEAM_CONFIG.syncMedia) : 'cover';
+        if (!state.settings.bridgeSecret && TEAM_CONFIG.pinUnlockEnabled !== false) {
+          state.settings.lockOnStartup = true;
+        }
         await Platform.setStorage('settings', state.settings);
       }
       if (!hasLocalSaved && !state.settings.pinHash && TEAM_CONFIG.defaultPin && String(TEAM_CONFIG.defaultPin).trim().length >= 4) {
@@ -9889,7 +9958,7 @@
       };
       const manifest = {
         app: 'PartVault',
-        version: '9.1.0',
+        version: '9.2.0',
         format: 'zip-v1',
         exportedAt: new Date().toISOString(),
         studioPrefs,
@@ -11496,7 +11565,7 @@
 
     $('btn-copy-apps-script').addEventListener('click', async () => {
       await navigator.clipboard.writeText(DriveSync.APPS_SCRIPT_TEMPLATE);
-      showToast('Script v9.1.0 copiato! Incollalo su script.google.com.', 'success');
+      showToast('Script v9.2.0 copiato! Incollalo su script.google.com.', 'success');
     });
 
     const onAutoSyncSettingChange = async () => {
@@ -11522,18 +11591,30 @@
     $('btn-export-team-config').addEventListener('click', async () => {
       readSyncFieldsIntoSettings();
       await saveSettings();
-      if (!DriveSync.parseFolderId(state.settings.driveFolderUrl)) {
-        showToast('Inserisci prima il link della cartella Google Drive.', 'error');
+      if (!DriveSync.parseFolderId(state.settings.driveFolderUrl) || !(state.settings.bridgeUrl || '').trim()) {
+        showToast('Configura prima link Google Drive e URL Bridge Apps Script.', 'error');
         return;
+      }
+      const h1234 = await Platform.sha256('1234');
+      if (!state.settings.pinHash || state.settings.pinHash === h1234) {
+        showToast('Cambia prima il PIN predefinito (1234) qui sotto e premi Salva Sicurezza: lo sblocco remoto rifiuta 1234 per sicurezza.', 'error');
+        return;
+      }
+      if (!state.settings.pinUpdatedAt) {
+        state.settings.pinUpdatedAt = new Date().toISOString();
+        await saveSettings();
+        await markPendingSync();
       }
       const src = DriveSync.generateTeamConfigSource(state.settings);
       const blob = new Blob([src], { type: 'application/javascript;charset=utf-8' });
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
       a.download = 'team_config.js';
+      document.body.appendChild(a);
       a.click();
+      a.remove();
       setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-      showToast('team_config.js scaricato! Sostituiscilo nella cartella estensione per i colleghi.', 'success');
+      showToast('team_config.js (sicuro, senza chiavi) scaricato! Caricalo sul sito: i colleghi entreranno inserendo solo il PIN.', 'success');
     });
 
     $('btn-apply-invite').addEventListener('click', async () => {
@@ -11586,7 +11667,7 @@
         const res = await DriveSync.testBridge(state.settings);
         setSyncProgress(`✓ Connesso alla cartella "${res.folderName}"!`, 100);
         setTimeout(() => $('sync-progress-wrap').classList.add('hidden'), 1800);
-        showToast(`Connessione riuscita! Cartella: "${res.folderName}"${res.geminiEnabled ? ' · Gemini AI attivo' : ''}${res.publicCatalogEnabled ? ' · Vetrina Clienti attiva' : ''}`, 'success');
+        showToast(`Connessione riuscita! Cartella: "${res.folderName}"${res.geminiEnabled ? ' · Gemini AI' : ''}${res.publicCatalogEnabled ? ' · Vetrina Clienti' : ''}${res.pinUnlockEnabled ? ' · Sblocco PIN remoto' : ''}`, 'success');
       } catch (err) {
         setSyncProgress('Errore: ' + err.message, null);
         showToast(err.message, 'error');

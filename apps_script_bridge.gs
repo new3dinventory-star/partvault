@@ -1,5 +1,5 @@
 // =========================================================================
-// PartVault v9.1.0 — Google Apps Script Bridge (Progetti/Marca/Modello/Progetto)
+// PartVault v9.2.0 — Google Apps Script Bridge (Progetti/Marca/Modello/Progetto)
 // =========================================================================
 // STRUTTURA SU GOOGLE DRIVE:
 //   [Cartella Root]/
@@ -48,6 +48,103 @@ function getPublicCatalogToken_() {
   var t = String(PUBLIC_CATALOG_TOKEN || '').trim();
   if (!t || t === 'CAMBIA_TOKEN_VETRINA') return '';
   return t;
+}
+
+// Opzionale (Accesso Team solo PIN senza codice invito):
+// Se true, un nuovo dispositivo con team_config.js (senza SECRET_KEY) puo
+// sbloccare e avviare la sync inserendo direttamente il PIN ufficiale del team.
+// Rifiuta sempre il PIN base '1234' e blocca dopo 5 tentativi errati per 15 minuti.
+var ALLOW_PIN_UNLOCK = true;
+var DEFAULT_PIN_1234_HASH_ = '03ac674216f3e15c761ee1a5e255f067953623c8b388b4459e13f978d7c846f4';
+
+function constTimeEq_(a, b) {
+  var sa = String(a || '');
+  var sb = String(b || '');
+  if (!sa || sa.length !== sb.length) return false;
+  var diff = 0;
+  for (var i = 0; i < sa.length; i++) {
+    diff |= sa.charCodeAt(i) ^ sb.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
+function getPubCacheKeys_(folderId) {
+  var clean = String(folderId || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
+  return {
+    main: 'pv_pub_v2_' + clean,
+    logo: 'pv_pub_logo_v2_' + clean
+  };
+}
+
+function invalidatePublicCatalogCache_(folderId) {
+  try {
+    var keys = getPubCacheKeys_(folderId);
+    CacheService.getScriptCache().removeAll([keys.main, keys.logo]);
+  } catch (e) {}
+}
+
+function loadPublicCatalogCached_(folderId) {
+  var keys = getPubCacheKeys_(folderId);
+  var cache = null;
+  try { cache = CacheService.getScriptCache(); } catch (e) { cache = null; }
+
+  if (cache) {
+    try {
+      var hit = cache.get(keys.main);
+      if (hit) {
+        var parsedHit = JSON.parse(hit);
+        if (parsedHit && parsedHit.payload && parsedHit.allowedPhotoIds) {
+          var cachedLogo = '';
+          if (parsedHit.hasSeparateLogo) {
+            cachedLogo = cache.get(keys.logo) || '';
+          }
+          if (cachedLogo) parsedHit.payload.customLogo = cachedLogo;
+          return { ok: true, cached: true, payload: parsedHit.payload, allowedPhotoIds: parsedHit.allowedPhotoIds };
+        }
+      }
+    } catch (cErr) {}
+  }
+
+  var pubRoot = DriveApp.getFolderById(folderId);
+  var pubDirCache = {};
+  var pubAssetDir = findSubfolder(pubRoot, 'Asset', pubDirCache);
+  if (!pubAssetDir) return { ok: false, error: 'Catalogo non ancora pubblicato.' };
+  var pubCatFile = findFileByName(pubAssetDir, 'partvault_catalog.json');
+  if (!pubCatFile) return { ok: false, error: 'Catalogo non ancora pubblicato.' };
+  var pubParsed = JSON.parse(pubCatFile.getBlob().getDataAsString('UTF-8') || '{}');
+  var built = buildSanitizedPublicPayload_(pubParsed, pubCatFile.getLastUpdated().toISOString());
+
+  if (cache) {
+    try {
+      var logoStr = built.payload.customLogo || '';
+      var hasSepLogo = false;
+      var payloadForCache = {
+        ok: true,
+        updatedAt: built.payload.updatedAt,
+        companyName: built.payload.companyName,
+        customLogo: '',
+        whatsappNumber: built.payload.whatsappNumber,
+        catalogSubtitle: built.payload.catalogSubtitle,
+        items: built.payload.items
+      };
+      if (logoStr && logoStr.length < 95000) {
+        cache.put(keys.logo, logoStr, 300);
+        hasSepLogo = true;
+      } else if (!logoStr) {
+        cache.remove(keys.logo);
+      }
+      var mainStr = JSON.stringify({
+        hasSeparateLogo: hasSepLogo,
+        payload: payloadForCache,
+        allowedPhotoIds: built.allowedPhotoIds
+      });
+      if (mainStr.length < 95000) {
+        cache.put(keys.main, mainStr, 300);
+      }
+    } catch (wErr) {}
+  }
+
+  return { ok: true, cached: false, payload: built.payload, allowedPhotoIds: built.allowedPhotoIds };
 }
 
 function makePublicPartId_(rawId) {
@@ -308,33 +405,141 @@ function doPost(e) {
     var req = JSON.parse(e.postData.contents);
     var action = req.action;
 
-    // --- ENDPOINT PUBBLICI SOLA LETTURA (Vetrina Clienti catalogo.html) ---
-    if (action === 'readPublicCatalog' || action === 'downloadPublicPhoto') {
+    // --- ENDPOINT SBLOCCO PIN LATO SERVER (Accesso Team senza codice invito) ---
+    if (action === 'unlockWithPin') {
+      if (!ALLOW_PIN_UNLOCK) {
+        return jsonOut({ ok: false, error: 'Sblocco rapido con solo PIN disabilitato nello script Bridge.' });
+      }
+      if (!req.folderId) {
+        return jsonOut({ ok: false, error: 'ID cartella Google Drive mancante.' });
+      }
+      var pinHashIn = String(req.pinHash || '').trim().toLowerCase();
+      if (!/^[a-f0-9]{64}$/.test(pinHashIn)) {
+        return jsonOut({ ok: false, error: 'Formato PIN non valido.' });
+      }
+      if (constTimeEq_(pinHashIn, DEFAULT_PIN_1234_HASH_)) {
+        return jsonOut({
+          ok: false,
+          error: 'Il PIN predefinito (1234) non è consentito per l\'accesso remoto. Cambia prima il PIN in Impostazioni → Sicurezza sul dispositivo principale.'
+        });
+      }
+
+      var rlKey = 'pv_pin_fail_' + String(req.folderId).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
+      var rlCache = null;
+      var failInfo = { count: 0, until: 0 };
+      try {
+        rlCache = CacheService.getScriptCache();
+        var rawFail = rlCache.get(rlKey);
+        if (rawFail) failInfo = JSON.parse(rawFail);
+      } catch (rlErr) {}
+
+      var nowMs = Date.now();
+      if (failInfo.until && nowMs < failInfo.until) {
+        var waitMin = Math.max(1, Math.ceil((failInfo.until - nowMs) / 60000));
+        return jsonOut({
+          ok: false,
+          locked: true,
+          error: 'Troppi tentativi PIN errati. Riprova tra ' + waitMin + (waitMin === 1 ? ' minuto.' : ' minuti.')
+        });
+      }
+
+      var uRoot = DriveApp.getFolderById(req.folderId);
+      var uDirCache = {};
+      var uAssetDir = findSubfolder(uRoot, 'Asset', uDirCache);
+      if (!uAssetDir) {
+        return jsonOut({ ok: false, error: 'Archivio Drive non ancora inizializzato dal dispositivo principale.' });
+      }
+      var uCatFile = findFileByName(uAssetDir, 'partvault_catalog.json');
+      if (!uCatFile) {
+        return jsonOut({ ok: false, error: 'Catalogo Drive non trovato. Esegui prima un Sync dal dispositivo principale.' });
+      }
+      var uCat = JSON.parse(uCatFile.getBlob().getDataAsString('UTF-8') || '{}');
+      var secObj = (uCat && uCat.studioSecurity && typeof uCat.studioSecurity === 'object') ? uCat.studioSecurity : null;
+      var storedHash = secObj ? String(secObj.pinHash || '').trim().toLowerCase() : '';
+      if (!storedHash || constTimeEq_(storedHash, DEFAULT_PIN_1234_HASH_)) {
+        return jsonOut({
+          ok: false,
+          error: 'Nessun PIN team personalizzato salvato su Drive. Sul dispositivo principale imposta un PIN personale (diverso da 1234) e premi Salva Sicurezza.'
+        });
+      }
+
+      if (!constTimeEq_(pinHashIn, storedHash)) {
+        var nextCount = (Number(failInfo.count) || 0) + 1;
+        var nextObj = { count: nextCount, until: nextCount >= 5 ? (nowMs + 15 * 60 * 1000) : 0 };
+        if (rlCache) {
+          try { rlCache.put(rlKey, JSON.stringify(nextObj), 900); } catch (ePut) {}
+        }
+        if (nextCount >= 5) {
+          return jsonOut({ ok: false, locked: true, error: 'Troppi tentativi errati (5/5). Accesso bloccato per 15 minuti.' });
+        }
+        return jsonOut({ ok: false, error: 'PIN errato. Tentativi rimasti: ' + (5 - nextCount) + '.' });
+      }
+
+      // PIN validato: azzera il contatore errori e consegna la chiave operativa al dispositivo
+      if (rlCache) {
+        try { rlCache.remove(rlKey); } catch (eRem) {}
+      }
+      var ssObj = (uCat && uCat.studioSettings && typeof uCat.studioSettings === 'object') ? uCat.studioSettings : {};
+      return jsonOut({
+        ok: true,
+        secret: SECRET_KEY,
+        companyName: String(ssObj.companyName || '').trim(),
+        lockOnStartup: secObj.lockOnStartup !== false,
+        autoLockMinutes: Number(secObj.autoLockMinutes || 0),
+        pinUpdatedAt: String(secObj.updatedAt || '')
+      });
+    }
+
+    // --- ENDPOINT PUBBLICI SOLA LETTURA (Vetrina Clienti catalogo.html + Cache Veloce) ---
+    if (action === 'readPublicCatalog' || action === 'downloadPublicPhoto' || action === 'downloadPublicPhotosBatch') {
       var pubToken = getPublicCatalogToken_();
       if (!pubToken) {
         return jsonOut({ ok: false, error: 'Vetrina pubblica non attivata (imposta PUBLIC_CATALOG_TOKEN nello script Bridge).' });
       }
-      if (!req.publicToken || String(req.publicToken).trim() !== pubToken) {
+      if (!req.publicToken || !constTimeEq_(String(req.publicToken).trim(), pubToken)) {
         return jsonOut({ ok: false, error: 'Token vetrina non valido.' });
       }
       if (!req.folderId) {
         return jsonOut({ ok: false, error: 'ID cartella Google Drive mancante.' });
       }
-      var pubRoot = DriveApp.getFolderById(req.folderId);
-      var pubDirCache = {};
-      var pubAssetDir = findSubfolder(pubRoot, 'Asset', pubDirCache);
-      if (!pubAssetDir) return jsonOut({ ok: false, error: 'Catalogo non ancora pubblicato.' });
-      var pubCatFile = findFileByName(pubAssetDir, 'partvault_catalog.json');
-      if (!pubCatFile) return jsonOut({ ok: false, error: 'Catalogo non ancora pubblicato.' });
-      var pubParsed = JSON.parse(pubCatFile.getBlob().getDataAsString('UTF-8') || '{}');
-      var built = buildSanitizedPublicPayload_(pubParsed, pubCatFile.getLastUpdated().toISOString());
+
+      var pubRes = loadPublicCatalogCached_(req.folderId);
+      if (!pubRes.ok) {
+        return jsonOut({ ok: false, error: pubRes.error || 'Catalogo non ancora pubblicato.' });
+      }
 
       if (action === 'readPublicCatalog') {
-        return jsonOut(built.payload);
+        var outPayload = pubRes.payload;
+        outPayload.fromCache = !!pubRes.cached;
+        return jsonOut(outPayload);
       }
-      // action === 'downloadPublicPhoto' (strict whitelist check against public parts' photos ONLY)
+
+      if (action === 'downloadPublicPhotosBatch') {
+        var reqIds = Array.isArray(req.fileIds) ? req.fileIds.slice(0, 8) : [];
+        var photosMap = {};
+        var totalRawBytes = 0;
+        var MAX_BATCH_RAW = 3600000; // ~3.6 MB raw (~4.8 MB base64) per batch HTTP
+        for (var pi = 0; pi < reqIds.length; pi++) {
+          var fid = String(reqIds[pi] || '').trim();
+          if (!fid || !pubRes.allowedPhotoIds[fid]) continue;
+          try {
+            var pFile = DriveApp.getFileById(fid);
+            var pBlob = pFile.getBlob();
+            var pBytes = pBlob.getBytes();
+            if (totalRawBytes > 0 && (totalRawBytes + pBytes.length) > MAX_BATCH_RAW) break;
+            totalRawBytes += pBytes.length;
+            photosMap[fid] = {
+              mime: pBlob.getContentType() || 'image/jpeg',
+              base64: Utilities.base64Encode(pBytes)
+            };
+          } catch (pErr) {}
+        }
+        return jsonOut({ ok: true, photos: photosMap });
+      }
+
+      // action === 'downloadPublicPhoto' (singola foto con whitelist server)
       var reqFid = String(req.fileId || '').trim();
-      if (!reqFid || !built.allowedPhotoIds[reqFid]) {
+      if (!reqFid || !pubRes.allowedPhotoIds[reqFid]) {
         return jsonOut({ ok: false, error: 'Immagine non autorizzata nella vetrina pubblica.' });
       }
       var imgFile = DriveApp.getFileById(reqFid);
@@ -361,9 +566,10 @@ function doPost(e) {
       return jsonOut({
         ok: true,
         folderName: root.getName(),
-        version: '9.1.0',
+        version: '9.2.0',
         geminiEnabled: !!getGeminiApiKey_(),
-        publicCatalogEnabled: !!getPublicCatalogToken_()
+        publicCatalogEnabled: !!getPublicCatalogToken_(),
+        pinUnlockEnabled: !!ALLOW_PIN_UNLOCK
       });
     }
 
@@ -510,6 +716,7 @@ function doPost(e) {
           if (csvExisting) csvExisting.setContent(req.csvText);
           else assetDir2.createFile('catalogo_partvault.csv', req.csvText, MimeType.CSV);
         }
+        invalidatePublicCatalogCache_(req.folderId);
         return jsonOut({
           ok: true,
           modifiedTime: targetFile.getLastUpdated().toISOString()

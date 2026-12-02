@@ -1,3 +1,19 @@
+# PartVault Studio v9.2.0 — Accesso Team Solo PIN + Vetrina Clienti Veloce (Standalone PWA)
+
+Web App progressiva autonoma per officina di stampa 3D (Smartphone, Tablet e PC) con **accesso team tramite solo PIN** e **Vetrina Pubblica Clienti ad alta velocità**.
+
+## Novità v9.2.0
+- **Sblocco PIN lato server & Sync automatica senza codice team (`unlockWithPin`):**
+  - Esporta **`team_config.js` (Solo PIN)** da *Impostazioni → Team, PIN & Backup* e caricalo nella radice del sito: il file **non contiene né `SECRET_KEY` né PIN**.
+  - Un collega su qualsiasi nuovo telefono/PC apre l'app, digita il **PIN ufficiale del team** e Google Apps Script verifica l'hash SHA-256 (rifiutando sempre `1234` e bloccando dopo 5 tentativi errati per 15 minuti), consegna la sessione e avvia subito la sincronizzazione completa.
+  - Funziona anche se il PIN del team viene cambiato in seguito: inserendo il nuovo PIN su un dispositivo già collegato, l'app si riallinea automaticamente.
+- **Vetrina Pubblica Clienti (`catalogo.html`) ad alta velocità:**
+  - **Cache server `CacheService`** in Apps Script (TTL 5 minuti, invalidata istantaneamente ad ogni salvataggio da PartVault tramite `writeCatalog`).
+  - **Download foto a lotti (`downloadPublicPhotosBatch`):** scarica fino a 6 miniature per chiamata HTTP (con fallback automatico per vecchi Bridge) invece di una richiesta per ogni foto.
+  - **Apertura istantanea *Stale-While-Revalidate*:** i clienti di ritorno vedono catalogo e foto dalla cache locale in meno di 50 ms mentre l'app aggiorna in background eventuali variazioni di prezzo o disponibilità.
+- Service Worker `pv-studio-9.2.0-app1`, cache-busting `?v=9.2.0`.
+
+---
 # PartVault Studio v9.1.0 — "Banco" + Vetrina Pubblica Separata (Standalone PWA)
 
 Web App progressiva autonoma per officina di stampa 3D (Smartphone, Tablet e PC), ora con **Vetrina Pubblica Clienti separata (`catalogo.html`)** a 0 €.

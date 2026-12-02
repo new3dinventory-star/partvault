@@ -1,39 +1,27 @@
 // =========================================================================
-// PartVault v4.3 — Configurazione Zero-Setup del Team (team_config.js)
+// PartVault Studio v9.2.0 — Configurazione Sicura Team (Accesso solo PIN)
 // =========================================================================
-// Compila questo file una sola volta prima di consegnare la cartella/ZIP
-// dell'estensione ai colleghi o alla cliente: al primo avvio PartVault si
-// collega e si sincronizza automaticamente senza toccare le Impostazioni!
+// Genera questo file con 1 clic da:
+//   PartVault -> Impostazioni -> Team, PIN & Backup -> "Esporta team_config.js (Solo PIN)"
+// e caricalo nella radice del tuo hosting HTTPS (es. GitHub Pages).
 //
-// SUGGERIMENTO: Puoi generare questo file gia compilato con 1 clic da
-// PartVault -> Impostazioni & Drive -> "Esporta team_config.js".
+// SICUREZZA: questo file NON contiene la SECRET_KEY ne il PIN.
+// Quando un collega apre la PWA su un nuovo dispositivo e inserisce il PIN del team,
+// Google Apps Script verifica l'hash del PIN (con blocco anti-tentativi), consegna la
+// sessione al dispositivo e avvia subito la sincronizzazione completa.
 // =========================================================================
 
 const TEAM_CONFIG = {
-  // Imposta su true quando hai inserito i dati qui sotto
   enabled: false,
-
-  // Nome azienda/studio mostrato nell'header e nei PDF clienti
+  pinUnlockEnabled: true,
   companyName: 'PartVault Studio',
-
-  // Link della cartella Google Drive condivisa con il team
   driveFolderUrl: '',
-
-  // Motore sync: 'bridge' (Google Apps Script - Zero Cloud Console) oppure 'oauth'
   syncEngine: 'bridge',
-
-  // Se syncEngine === 'bridge'
   bridgeUrl: '',
   bridgeSecret: '',
-
-  // Se syncEngine === 'oauth'
   driveClientId: '',
-
-  // Opzioni Auto-Sync in background
   autoSyncEnabled: true,
-  pollIntervalSeconds: 60, // 30, 60, 300 oppure 0 (solo avvio + salvataggio)
-  syncMedia: true,
-
-  // PIN iniziale per i nuovi PC (lascia '' per usare '1234')
+  pollIntervalSeconds: 60,
+  syncMedia: 'cover',
   defaultPin: ''
 };
