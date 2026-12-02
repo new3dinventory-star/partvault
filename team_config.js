@@ -1,27 +1,19 @@
-// =========================================================================
 // PartVault Studio v9.2.0 — Configurazione Sicura Team (Accesso solo PIN)
-// =========================================================================
-// Genera questo file con 1 clic da:
-//   PartVault -> Impostazioni -> Team, PIN & Backup -> "Esporta team_config.js (Solo PIN)"
-// e caricalo nella radice del tuo hosting HTTPS (es. GitHub Pages).
-//
-// SICUREZZA: questo file NON contiene la SECRET_KEY ne il PIN.
-// Quando un collega apre la PWA su un nuovo dispositivo e inserisce il PIN del team,
-// Google Apps Script verifica l'hash del PIN (con blocco anti-tentativi), consegna la
-// sessione al dispositivo e avvia subito la sincronizzazione completa.
-// =========================================================================
+// Carica questo file nella radice della PWA (es. GitHub Pages): NON contiene
+// alcuna chiave segreta ne PIN. I colleghi apriranno l'app, digiteranno il PIN
+// del team e la sincronizzazione Google Drive partira automaticamente.
 
 const TEAM_CONFIG = {
-  enabled: false,
-  pinUnlockEnabled: true,
-  companyName: 'PartVault Studio',
-  driveFolderUrl: '',
-  syncEngine: 'bridge',
-  bridgeUrl: '',
-  bridgeSecret: '',
-  driveClientId: '',
-  autoSyncEnabled: true,
-  pollIntervalSeconds: 60,
-  syncMedia: 'cover',
-  defaultPin: ''
+  "enabled": true,
+  "pinUnlockEnabled": true,
+  "companyName": "PartVault Studio",
+  "driveFolderUrl": "https://drive.google.com/drive/folders/1dM-Oyfhzzc19_0mH0t2Duep86zLAhq4c?usp=drive_link",
+  "syncEngine": "bridge",
+  "bridgeUrl": "https://script.google.com/macros/s/AKfycbxOlE8QFIrLYuQNJBOxAdK6EM0Bj0Py2NHs5oBJ84jXsB5mxMPgShnsxl-7xDqMYOkVag/exec",
+  "bridgeSecret": "",
+  "driveClientId": "",
+  "autoSyncEnabled": true,
+  "pollIntervalSeconds": 60,
+  "syncMedia": "cover",
+  "defaultPin": ""
 };
