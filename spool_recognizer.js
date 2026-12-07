@@ -805,13 +805,20 @@ window.PVSpoolRecognizer = (() => {
   // ---------------------------------------------------------------------------
   // Gemini Vision AI (Google AI Studio — Free Tier 0 €)
   // ---------------------------------------------------------------------------
+  function normalizeGeminiModelLocal(raw) {
+    const m = String(raw || '').trim();
+    if (!m || m === 'gemini-3.5-flash-lite') return 'gemini-2.5-flash-lite';
+    if (m === 'gemini-3.8-flash') return 'gemini-2.5-flash';
+    return m;
+  }
+
   function getGeminiConfig() {
     const settings = (window.PartVaultSpoolActions && window.PartVaultSpoolActions.getSettings)
       ? window.PartVaultSpoolActions.getSettings()
       : {};
     return {
       apiKey: String(settings.geminiApiKey || '').trim(),
-      model: String(settings.geminiModel || 'gemini-3.5-flash-lite').trim() || 'gemini-3.5-flash-lite'
+      model: normalizeGeminiModelLocal(settings.geminiModel)
     };
   }
 
@@ -1004,7 +1011,7 @@ window.PVSpoolRecognizer = (() => {
         try {
           parsed = await callGeminiVisionOnce(cfg.apiKey, cfg.model, base64);
         } catch (err) {
-          const fallbackModel = cfg.model === 'gemini-3.5-flash-lite' ? 'gemini-3.8-flash' : 'gemini-3.5-flash-lite';
+          const fallbackModel = cfg.model === 'gemini-2.5-flash-lite' ? 'gemini-2.5-flash' : 'gemini-2.5-flash-lite';
           if (err && (err.httpStatus === 404 || err.httpStatus === 429)) {
             setOcrProgressUI(true, `Passaggio automatico a ${fallbackModel}…`, 0.72);
             modelUsed = fallbackModel;
@@ -1222,7 +1229,8 @@ window.PVSpoolRecognizer = (() => {
       setOcrProgressUI(true, 'Scaricamento motore OCR offline (1ª volta)…', 0.1);
       await new Promise((resolve, reject) => {
         const s = document.createElement('script');
-        s.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
+        s.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
+        s.crossOrigin = 'anonymous';
         s.async = true;
         s.onload = resolve;
         s.onerror = () => reject(new Error('Motore OCR non scaricabile offline: connettiti una prima volta per salvarlo in cache.'));
@@ -1231,8 +1239,8 @@ window.PVSpoolRecognizer = (() => {
     }
     if (!st.ocrWorker) {
       st.ocrWorker = await window.Tesseract.createWorker('eng', 1, {
-        workerPath: 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/worker.min.js',
-        corePath: 'https://cdn.jsdelivr.net/npm/tesseract.js-core@5/tesseract-core-simd-lstm.wasm.js',
+        workerPath: 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/worker.min.js',
+        corePath: 'https://cdn.jsdelivr.net/npm/tesseract.js-core@5.1.0/tesseract-core-simd-lstm.wasm.js',
         langPath: 'https://tessdata.projectnaptha.com/4.0.0_fast',
         cacheMethod: 'write',
         logger: (m) => {

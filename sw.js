@@ -1,8 +1,8 @@
-// PartVault Studio PWA — service worker v9.3.3
+// PartVault Studio PWA — service worker v9.3.5
 // Per pubblicare un aggiornamento incrementa VERSION.
 // L'installazione scarica i file scavalcando la cache HTTP del browser (GitHub Pages
 // la tiene 10 minuti): senza { cache: 'reload' } la nuova versione partiva con file vecchi.
-const VERSION = 'pv-studio-9.3.3-app1';
+const VERSION = 'pv-studio-9.3.5-app1';
 const SHARE_CACHE = 'pv-share-incoming-v1';
 const ASSETS = [
   './',
@@ -51,11 +51,33 @@ const ASSETS = [
   './icons/logo-mark.svg'
 ];
 
+// v9.3.5: precache tollerante ai file mancanti (404 / temporaneamente irraggiungibili).
+// Un singolo file opzionale mancante (es. team_config.js, screenshot, catalogo_config.js)
+// non blocca mai più l'installazione e l'aggiornamento del Service Worker.
+async function precacheAssetsTolerant(cache, urls) {
+  let indexOk = false;
+  await Promise.all(urls.map(async (u) => {
+    try {
+      const req = new Request(u, { cache: 'reload' });
+      const res = await fetch(req);
+      if (res && res.ok) {
+        await cache.put(req, res);
+        if (u === './index.html' || u === './') indexOk = true;
+      } else {
+        console.warn('[PartVault SW] Precache saltato (' + (res ? res.status : 'no-res') + '):', u);
+      }
+    } catch (err) {
+      console.warn('[PartVault SW] Precache errore su:', u, err && err.message ? err.message : err);
+    }
+  }));
+  if (!indexOk) {
+    throw new Error('Impossibile scaricare index.html durante l\'installazione del Service Worker.');
+  }
+}
+
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(VERSION)
-      .then((c) => c.addAll(ASSETS.map((u) => new Request(u, { cache: 'reload' }))))
-      .then(() => self.skipWaiting())
+    caches.open(VERSION).then((c) => precacheAssetsTolerant(c, ASSETS))
   );
 });
 
@@ -88,13 +110,20 @@ async function handleIncomingSharePost(request) {
     const existingKeys = await cache.keys();
     await Promise.all(existingKeys.map((k) => cache.delete(k)));
 
+    const MAX_SHARE_FILES = 10;
+    const MAX_SHARE_TOTAL_BYTES = 50 * 1024 * 1024;
     const fileMeta = [];
-    for (let i = 0; i < files.length; i++) {
+    let totalShareBytes = 0;
+    for (let i = 0; i < Math.min(files.length, MAX_SHARE_FILES); i++) {
       const f = files[i];
-      const key = `./__pv_share_file_${i}`;
+      if ((Number(f.size) || 0) > MAX_SHARE_TOTAL_BYTES) continue;
+      if (totalShareBytes + (Number(f.size) || 0) > MAX_SHARE_TOTAL_BYTES) break;
+      const key = `./__pv_share_file_${fileMeta.length}`;
       const mime = f.type || 'application/octet-stream';
       const name = f.name || `file_${i + 1}`;
       const buf = await f.arrayBuffer();
+      if (totalShareBytes + buf.byteLength > MAX_SHARE_TOTAL_BYTES) break;
+      totalShareBytes += buf.byteLength;
       await cache.put(
         key,
         new Response(buf, {

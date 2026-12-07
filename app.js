@@ -67,7 +67,7 @@
     compressPhotos: true,
     hideWipInClientMode: true,
     geminiApiKey: '',
-    geminiModel: 'gemini-3.5-flash-lite',
+    geminiModel: 'gemini-2.5-flash-lite',
     whatsappNumber: '',
     catalogSubtitle: '',
     publicCatalogToken: '',
@@ -2385,6 +2385,9 @@
       state.settings.idFormat = 'dec-seq';
     }
     state.settings.syncMedia = DriveSync.normalizeSyncMediaMode(state.settings.syncMedia);
+    if (typeof DriveSync.normalizeGeminiModel === 'function') {
+      state.settings.geminiModel = DriveSync.normalizeGeminiModel(state.settings.geminiModel);
+    }
     if (!state.settings.driveFolderUrl && state.settings.driveFolderId) {
       state.settings.driveFolderUrl = state.settings.driveFolderId;
     }
@@ -2478,7 +2481,7 @@
     $('s-compress-photos').value = String(state.settings.compressPhotos !== false);
     $('s-hide-wip-client').value = String(state.settings.hideWipInClientMode !== false);
     if ($('s-gemini-api-key')) $('s-gemini-api-key').value = state.settings.geminiApiKey || '';
-    if ($('s-gemini-model')) $('s-gemini-model').value = state.settings.geminiModel || 'gemini-3.5-flash-lite';
+    if ($('s-gemini-model')) $('s-gemini-model').value = (typeof DriveSync.normalizeGeminiModel === 'function' ? DriveSync.normalizeGeminiModel(state.settings.geminiModel) : (state.settings.geminiModel || 'gemini-2.5-flash-lite'));
     if ($('s-whatsapp-number')) $('s-whatsapp-number').value = state.settings.whatsappNumber || '';
     if ($('s-catalog-subtitle')) $('s-catalog-subtitle').value = state.settings.catalogSubtitle || '';
     if ($('s-public-catalog-token')) $('s-public-catalog-token').value = state.settings.publicCatalogToken || '';
@@ -3322,9 +3325,15 @@
   function renderBridgeVersionStatus(info) {
     const el = $('bridge-version-status');
     if (!el || !info) return;
-    el.textContent = info.upToDate
-      ? `Bridge v${info.version}: lettura cartelle Drive attiva.`
-      : `Bridge v${info.version}: aggiorna lo script alla v${info.requiredVersion}. Fino ad allora la ricostruzione usa solo i file di questo dispositivo.`;
+    if (info.upToDate) {
+      el.textContent = info.folderPinned
+        ? `Bridge v${info.version}: sicuro (cartella Drive vincolata) e lettura cartelle attiva.`
+        : `Bridge v${info.version}: lettura cartelle attiva (esegui un Sync per vincolare la cartella Drive).`;
+    } else if (info.canListFiles) {
+      el.textContent = `Bridge v${info.version}: lettura cartelle attiva, ma aggiorna lo script alla v${info.requiredVersion} per la protezione cartella (ALLOWED_FOLDER_ID).`;
+    } else {
+      el.textContent = `Bridge v${info.version}: aggiorna lo script alla v${info.requiredVersion}. Fino ad allora la ricostruzione usa solo i file di questo dispositivo.`;
+    }
     el.classList.toggle('is-warn', !info.upToDate);
   }
 
@@ -7042,7 +7051,7 @@
     getSettings: () => state.settings,
     saveGeminiConfig: async (apiKey, model) => {
       state.settings.geminiApiKey = String(apiKey || '').trim();
-      if (model) state.settings.geminiModel = String(model);
+      if (model) state.settings.geminiModel = (typeof DriveSync.normalizeGeminiModel === 'function' ? DriveSync.normalizeGeminiModel(model) : String(model));
       if ($('s-gemini-api-key')) $('s-gemini-api-key').value = state.settings.geminiApiKey;
       if ($('s-gemini-model')) $('s-gemini-model').value = state.settings.geminiModel;
       await saveSettings();
@@ -9890,7 +9899,7 @@
           if (ss.defaultEnergyRate !== undefined && !isNaN(Number(ss.defaultEnergyRate))) state.settings.defaultEnergyRate = Number(ss.defaultEnergyRate);
           if (typeof ss.compressPhotos === 'boolean') state.settings.compressPhotos = ss.compressPhotos;
           if (typeof ss.hideWipInClientMode === 'boolean') state.settings.hideWipInClientMode = ss.hideWipInClientMode;
-          if (ss.geminiModel) state.settings.geminiModel = String(ss.geminiModel);
+          if (ss.geminiModel) state.settings.geminiModel = (typeof DriveSync.normalizeGeminiModel === 'function' ? DriveSync.normalizeGeminiModel(ss.geminiModel) : String(ss.geminiModel));
           if (ss.whatsappNumber !== undefined) state.settings.whatsappNumber = String(ss.whatsappNumber || '');
           if (ss.catalogSubtitle !== undefined) state.settings.catalogSubtitle = String(ss.catalogSubtitle || '');
           if (ss.publicCatalogToken !== undefined) state.settings.publicCatalogToken = String(ss.publicCatalogToken || '');
@@ -10012,7 +10021,7 @@
       };
       const manifest = {
         app: 'PartVault',
-        version: '9.3.3',
+        version: '9.3.5',
         format: 'zip-v1',
         exportedAt: new Date().toISOString(),
         studioPrefs,
@@ -11609,8 +11618,17 @@
     });
 
     $('btn-copy-apps-script').addEventListener('click', async () => {
-      await navigator.clipboard.writeText(DriveSync.APPS_SCRIPT_TEMPLATE);
-      showToast('Script v9.3.2 copiato! Incollalo su script.google.com.', 'success');
+      const scriptSrc = typeof DriveSync.buildAppsScriptForSettings === 'function'
+        ? DriveSync.buildAppsScriptForSettings(state.settings)
+        : DriveSync.APPS_SCRIPT_TEMPLATE;
+      await navigator.clipboard.writeText(scriptSrc);
+      const hasPinned = !!DriveSync.parseFolderId(state.settings && state.settings.driveFolderUrl);
+      showToast(
+        hasPinned
+          ? 'Script v9.3.5 copiato con ALLOWED_FOLDER_ID precompilato! Incollalo su script.google.com.'
+          : 'Script v9.3.5 copiato! Imposta SECRET_KEY e ALLOWED_FOLDER_ID su script.google.com.',
+        'success'
+      );
     });
 
     const onAutoSyncSettingChange = async () => {
@@ -11786,7 +11804,7 @@
       state.settings.hideWipInClientMode = $('s-hide-wip-client').value === 'true';
       if ($('s-sound-feedback')) state.settings.soundFeedback = $('s-sound-feedback').value === 'true';
       if ($('s-gemini-api-key')) state.settings.geminiApiKey = $('s-gemini-api-key').value.trim();
-      if ($('s-gemini-model')) state.settings.geminiModel = $('s-gemini-model').value || 'gemini-3.5-flash-lite';
+      if ($('s-gemini-model')) state.settings.geminiModel = (typeof DriveSync.normalizeGeminiModel === 'function' ? DriveSync.normalizeGeminiModel($('s-gemini-model').value) : ($('s-gemini-model').value || 'gemini-2.5-flash-lite'));
       if ($('s-whatsapp-number')) state.settings.whatsappNumber = $('s-whatsapp-number').value.trim();
       if ($('s-catalog-subtitle')) state.settings.catalogSubtitle = $('s-catalog-subtitle').value.trim();
       if ($('s-public-catalog-token')) state.settings.publicCatalogToken = $('s-public-catalog-token').value.trim();
@@ -11799,7 +11817,7 @@
     if ($('btn-test-gemini')) {
       $('btn-test-gemini').addEventListener('click', async () => {
         const key = ($('s-gemini-api-key') && $('s-gemini-api-key').value.trim()) || '';
-        const model = ($('s-gemini-model') && $('s-gemini-model').value) || 'gemini-3.5-flash-lite';
+        const model = (typeof DriveSync.normalizeGeminiModel === 'function' ? DriveSync.normalizeGeminiModel($('s-gemini-model') && $('s-gemini-model').value) : (($('s-gemini-model') && $('s-gemini-model').value) || 'gemini-2.5-flash-lite'));
         if (!key) {
           if (DriveSync.hasBridgeConfigured && DriveSync.hasBridgeConfigured(state.settings)) {
             const btn = $('btn-test-gemini');
@@ -11814,8 +11832,8 @@
                 if (stEl) stEl.textContent = `✓ Modalità Team attiva via Apps Script Bridge (chiave protetta lato server) · Modello: ${model}.`;
                 showToast('Gemini Vision Team attivo sul Bridge Apps Script per tutti i dispositivi!', 'success');
               } else {
-                if (stEl) stEl.textContent = 'Bridge connesso, ma GEMINI_API_KEY non è ancora impostata nello script Apps Script (aggiorna lo script v5.4.3).';
-                showToast('Incolla GEMINI_API_KEY nello script Apps Script Bridge (v5.4.3) e pubblica una nuova versione.', 'info');
+                if (stEl) stEl.textContent = 'Bridge connesso, ma GEMINI_API_KEY non è ancora impostata nello script Apps Script (v9.3.5).';
+                showToast('Imposta GEMINI_API_KEY nelle Proprietà script del Bridge (v9.3.5) e pubblica una nuova versione.', 'info');
               }
             } catch (err) {
               showToast('Errore test Bridge Team: ' + (err && err.message ? err.message : String(err)), 'error');
@@ -12078,6 +12096,56 @@
     });
   }
 
+  // v9.3.4: evita che il browser ripristini o autocompili filtri/ricerca all'avvio
+  let _userTypedGlobalSearch = false;
+  function resetAllStartupFilters() {
+    state.search = '';
+    state.statusFilter = 'all';
+    state.brandFilter = '';
+    state.modelFilter = '';
+    state.queueStatusFilter = 'active';
+    state.queuePrinterFilter = '';
+    state.filAvailabilityFilter = 'all';
+    state.filTypeFilter = '';
+    state.filModelFilter = '';
+    state.filColorFilter = '';
+    state.filGradeFilter = '';
+    state.filLocationFilter = '';
+    state.assetTypeFilter = 'all';
+    state.assetBrandFilter = '';
+    state.assetSyncFilter = 'all';
+
+    if ($('search-input')) $('search-input').value = '';
+    if ($('btn-search-clear')) $('btn-search-clear').classList.add('hidden');
+    const resetSelects = [
+      ['brand-filter', ''],
+      ['model-filter', ''],
+      ['queue-printer-filter', ''],
+      ['fil-type-filter', ''],
+      ['fil-model-filter', ''],
+      ['fil-color-filter', ''],
+      ['fil-grade-filter', ''],
+      ['fil-location-filter', ''],
+      ['asset-type-filter', 'all'],
+      ['asset-brand-filter', ''],
+      ['asset-sync-filter', 'all']
+    ];
+    for (const [sid, defVal] of resetSelects) {
+      const el = $(sid);
+      if (el) el.value = defVal;
+    }
+    if ($('status-filters')) {
+      $('status-filters').querySelectorAll('.seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.status === 'all'));
+    }
+    if ($('queue-status-filters')) {
+      $('queue-status-filters').querySelectorAll('.seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.qstatus === 'active'));
+    }
+    if ($('fil-availability-filters')) {
+      $('fil-availability-filters').querySelectorAll('.seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.favail === 'all'));
+    }
+    updateResetFiltersVisibility();
+  }
+
   async function init() {
     await PartDB.open();
     await loadSettings();
@@ -12087,6 +12155,23 @@
     await loadPrintQueue();
     initComboboxes();
     bindEvents();
+    resetAllStartupFilters();
+    // Guardia anti-autocompilazione tardiva del browser su #search-input (es. password manager dopo il PIN)
+    if ($('search-input')) {
+      $('search-input').addEventListener('keydown', () => { _userTypedGlobalSearch = true; }, { passive: true });
+      $('search-input').addEventListener('pointerdown', () => { _userTypedGlobalSearch = true; }, { passive: true });
+      const clearLateAutofill = () => {
+        const inp = $('search-input');
+        if (!_userTypedGlobalSearch && inp && inp.value && !state.search) {
+          inp.value = '';
+          if ($('btn-search-clear')) $('btn-search-clear').classList.add('hidden');
+          updateResetFiltersVisibility();
+        }
+      };
+      setTimeout(clearLateAutofill, 180);
+      setTimeout(clearLateAutofill, 750);
+      window.addEventListener('pageshow', clearLateAutofill);
+    }
     bindAutoSyncLifecycle();
     setupAutoLockMonitor();
     setupAutoSyncScheduler();

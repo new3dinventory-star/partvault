@@ -1,5 +1,5 @@
 // =========================================================================
-// PartVault v9.3.2 — Google Apps Script Bridge (Progetti/Marca/Modello/Progetto)
+// PartVault v9.3.5 — Google Apps Script Bridge (Progetti/Marca/Modello/Progetto)
 // =========================================================================
 // STRUTTURA SU GOOGLE DRIVE:
 //   [Cartella Root]/
@@ -25,6 +25,13 @@
 // =========================================================================
 
 var SECRET_KEY = 'CAMBIA_QUESTA_CHIAVE_SEGRETA';
+
+// SICUREZZA (v9.3.4 — Folder Pinning obbligatorio per unlockWithPin e Vetrina):
+// Incolla qui l'ID della tua cartella Google Drive PartVault (oppure impostalo in
+// Proprieta script -> ALLOWED_FOLDER_ID). Se copi lo script da Impostazioni -> Sync,
+// questo campo viene precompilato automaticamente. Se lasciato vuoto, il Bridge si
+// vincolera automaticamente al primo Sync autenticato con SECRET_KEY (PINNED_FOLDER_ID).
+var ALLOWED_FOLDER_ID = '';
 
 // Opzionale (Team Gemini Vision AI — 0 € Free Tier):
 // Incolla qui la tua chiave Google AI Studio (https://aistudio.google.com/apikey)
@@ -66,6 +73,96 @@ function constTimeEq_(a, b) {
     diff |= sa.charCodeAt(i) ^ sb.charCodeAt(i);
   }
   return diff === 0;
+}
+
+function cleanFolderId_(raw) {
+  var s = String(raw || '').trim();
+  if (!s || s === 'INSERISCI_ID_CARTELLA_DRIVE') return '';
+  if (!/^[a-zA-Z0-9_-]{10,128}$/.test(s)) return '';
+  return s;
+}
+
+function getConfiguredAllowedFolderId_() {
+  try {
+    var propId = PropertiesService.getScriptProperties().getProperty('ALLOWED_FOLDER_ID');
+    var cleanProp = cleanFolderId_(propId);
+    if (cleanProp) return cleanProp;
+  } catch (e) {}
+  return cleanFolderId_(ALLOWED_FOLDER_ID);
+}
+
+function getPinnedFolderId_() {
+  var explicitId = getConfiguredAllowedFolderId_();
+  if (explicitId) return explicitId;
+  try {
+    var pinned = PropertiesService.getScriptProperties().getProperty('PINNED_FOLDER_ID');
+    return cleanFolderId_(pinned);
+  } catch (e) {
+    return '';
+  }
+}
+
+function ensureFolderPinnedOnAuth_(folderId) {
+  var clean = cleanFolderId_(folderId);
+  if (!clean) return;
+  if (getConfiguredAllowedFolderId_()) return;
+  try {
+    var props = PropertiesService.getScriptProperties();
+    var existing = cleanFolderId_(props.getProperty('PINNED_FOLDER_ID'));
+    if (!existing) {
+      props.setProperty('PINNED_FOLDER_ID', clean);
+    }
+  } catch (e) {}
+}
+
+// Verifica ricorsiva che un file Drive si trovi effettivamente dentro la cartella root di PartVault
+function isFileInsideRoot_(file, rootId) {
+  if (!file || !rootId) return false;
+  var visited = {};
+  var queue = [];
+  try {
+    var parents = file.getParents();
+    while (parents.hasNext()) queue.push({ folder: parents.next(), depth: 0 });
+  } catch (e) {
+    return false;
+  }
+  while (queue.length > 0) {
+    var cur = queue.shift();
+    if (!cur || !cur.folder || cur.depth > 10) continue;
+    var fid = '';
+    try { fid = cur.folder.getId(); } catch (eId) { continue; }
+    if (!fid || visited[fid]) continue;
+    visited[fid] = true;
+    if (fid === rootId) return true;
+    try {
+      var up = cur.folder.getParents();
+      while (up.hasNext()) queue.push({ folder: up.next(), depth: cur.depth + 1 });
+    } catch (eUp) {}
+  }
+  return false;
+}
+
+function readPinFailState_(rlKey) {
+  try {
+    var rawProp = PropertiesService.getScriptProperties().getProperty(rlKey);
+    if (rawProp) return JSON.parse(rawProp);
+  } catch (e1) {}
+  try {
+    var rawCache = CacheService.getScriptCache().get(rlKey);
+    if (rawCache) return JSON.parse(rawCache);
+  } catch (e2) {}
+  return { count: 0, until: 0 };
+}
+
+function writePinFailState_(rlKey, obj) {
+  var str = JSON.stringify(obj);
+  try { PropertiesService.getScriptProperties().setProperty(rlKey, str); } catch (e1) {}
+  try { CacheService.getScriptCache().put(rlKey, str, 900); } catch (e2) {}
+}
+
+function clearPinFailState_(rlKey) {
+  try { PropertiesService.getScriptProperties().deleteProperty(rlKey); } catch (e1) {}
+  try { CacheService.getScriptCache().remove(rlKey); } catch (e2) {}
 }
 
 function getPubCacheKeys_(folderId) {
@@ -376,7 +473,7 @@ function trashFolderIfEmpty(folder, rootId) {
   }
 }
 
-var BRIDGE_VERSION = '9.3.2';
+var BRIDGE_VERSION = '9.3.5';
 
 // v9.3.2: metadati PartVault salvati nella descrizione del file Drive
 function applyFileMeta_(file, meta) {
@@ -448,8 +545,20 @@ function doPost(e) {
       if (!ALLOW_PIN_UNLOCK) {
         return jsonOut({ ok: false, error: 'Sblocco rapido con solo PIN disabilitato nello script Bridge.' });
       }
-      if (!req.folderId) {
-        return jsonOut({ ok: false, error: 'ID cartella Google Drive mancante.' });
+      var reqFolderClean = cleanFolderId_(req.folderId);
+      if (!reqFolderClean) {
+        return jsonOut({ ok: false, error: 'ID cartella Google Drive mancante o non valido.' });
+      }
+      // SICUREZZA v9.3.4: rifiuta qualsiasi cartella diversa da quella vincolata al Bridge
+      var pinnedFolderId = getPinnedFolderId_();
+      if (!pinnedFolderId) {
+        return jsonOut({
+          ok: false,
+          error: 'Bridge non ancora vincolato a una cartella Drive. Imposta ALLOWED_FOLDER_ID nello script oppure esegui prima un Sync dal dispositivo principale.'
+        });
+      }
+      if (!constTimeEq_(reqFolderClean, pinnedFolderId)) {
+        return jsonOut({ ok: false, error: 'Cartella Google Drive non autorizzata per questo Bridge.' });
       }
       var pinHashIn = String(req.pinHash || '').trim().toLowerCase();
       if (!/^[a-f0-9]{64}$/.test(pinHashIn)) {
@@ -462,69 +571,63 @@ function doPost(e) {
         });
       }
 
-      var rlKey = 'pv_pin_fail_' + String(req.folderId).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
-      var rlCache = null;
-      var failInfo = { count: 0, until: 0 };
-      try {
-        rlCache = CacheService.getScriptCache();
-        var rawFail = rlCache.get(rlKey);
-        if (rawFail) failInfo = JSON.parse(rawFail);
-      } catch (rlErr) {}
-
-      var nowMs = Date.now();
-      if (failInfo.until && nowMs < failInfo.until) {
-        var waitMin = Math.max(1, Math.ceil((failInfo.until - nowMs) / 60000));
-        return jsonOut({
-          ok: false,
-          locked: true,
-          error: 'Troppi tentativi PIN errati. Riprova tra ' + waitMin + (waitMin === 1 ? ' minuto.' : ' minuti.')
-        });
-      }
-
-      var uRoot = DriveApp.getFolderById(req.folderId);
-      var uDirCache = {};
-      var uAssetDir = findSubfolder(uRoot, 'Asset', uDirCache);
-      if (!uAssetDir) {
-        return jsonOut({ ok: false, error: 'Archivio Drive non ancora inizializzato dal dispositivo principale.' });
-      }
-      var uCatFile = findFileByName(uAssetDir, 'partvault_catalog.json');
-      if (!uCatFile) {
-        return jsonOut({ ok: false, error: 'Catalogo Drive non trovato. Esegui prima un Sync dal dispositivo principale.' });
-      }
-      var uCat = JSON.parse(uCatFile.getBlob().getDataAsString('UTF-8') || '{}');
-      var secObj = (uCat && uCat.studioSecurity && typeof uCat.studioSecurity === 'object') ? uCat.studioSecurity : null;
-      var storedHash = secObj ? String(secObj.pinHash || '').trim().toLowerCase() : '';
-      if (!storedHash || constTimeEq_(storedHash, DEFAULT_PIN_1234_HASH_)) {
-        return jsonOut({
-          ok: false,
-          error: 'Nessun PIN team personalizzato salvato su Drive. Sul dispositivo principale imposta un PIN personale (diverso da 1234) e premi Salva Sicurezza.'
-        });
-      }
-
-      if (!constTimeEq_(pinHashIn, storedHash)) {
-        var nextCount = (Number(failInfo.count) || 0) + 1;
-        var nextObj = { count: nextCount, until: nextCount >= 5 ? (nowMs + 15 * 60 * 1000) : 0 };
-        if (rlCache) {
-          try { rlCache.put(rlKey, JSON.stringify(nextObj), 900); } catch (ePut) {}
+      return withScriptLock(function() {
+        var rlKey = 'pv_pin_fail_' + pinnedFolderId.slice(0, 64);
+        var failInfo = readPinFailState_(rlKey);
+        var nowMs = Date.now();
+        if (failInfo.until && nowMs < failInfo.until) {
+          var waitMin = Math.max(1, Math.ceil((failInfo.until - nowMs) / 60000));
+          return jsonOut({
+            ok: false,
+            locked: true,
+            error: 'Troppi tentativi PIN errati. Riprova tra ' + waitMin + (waitMin === 1 ? ' minuto.' : ' minuti.')
+          });
         }
-        if (nextCount >= 5) {
-          return jsonOut({ ok: false, locked: true, error: 'Troppi tentativi errati (5/5). Accesso bloccato per 15 minuti.' });
+        if (failInfo.until && nowMs >= failInfo.until) {
+          failInfo = { count: 0, until: 0 };
         }
-        return jsonOut({ ok: false, error: 'PIN errato. Tentativi rimasti: ' + (5 - nextCount) + '.' });
-      }
 
-      // PIN validato: azzera il contatore errori e consegna la chiave operativa al dispositivo
-      if (rlCache) {
-        try { rlCache.remove(rlKey); } catch (eRem) {}
-      }
-      var ssObj = (uCat && uCat.studioSettings && typeof uCat.studioSettings === 'object') ? uCat.studioSettings : {};
-      return jsonOut({
-        ok: true,
-        secret: SECRET_KEY,
-        companyName: String(ssObj.companyName || '').trim(),
-        lockOnStartup: secObj.lockOnStartup !== false,
-        autoLockMinutes: Number(secObj.autoLockMinutes || 0),
-        pinUpdatedAt: String(secObj.updatedAt || '')
+        var uRoot = DriveApp.getFolderById(pinnedFolderId);
+        var uDirCache = {};
+        var uAssetDir = findSubfolder(uRoot, 'Asset', uDirCache);
+        if (!uAssetDir) {
+          return jsonOut({ ok: false, error: 'Archivio Drive non ancora inizializzato dal dispositivo principale.' });
+        }
+        var uCatFile = findFileByName(uAssetDir, 'partvault_catalog.json');
+        if (!uCatFile) {
+          return jsonOut({ ok: false, error: 'Catalogo Drive non trovato. Esegui prima un Sync dal dispositivo principale.' });
+        }
+        var uCat = JSON.parse(uCatFile.getBlob().getDataAsString('UTF-8') || '{}');
+        var secObj = (uCat && uCat.studioSecurity && typeof uCat.studioSecurity === 'object') ? uCat.studioSecurity : null;
+        var storedHash = secObj ? String(secObj.pinHash || '').trim().toLowerCase() : '';
+        if (!storedHash || constTimeEq_(storedHash, DEFAULT_PIN_1234_HASH_)) {
+          return jsonOut({
+            ok: false,
+            error: 'Nessun PIN team personalizzato salvato su Drive. Sul dispositivo principale imposta un PIN personale (diverso da 1234) e premi Salva Sicurezza.'
+          });
+        }
+
+        if (!constTimeEq_(pinHashIn, storedHash)) {
+          var nextCount = (Number(failInfo.count) || 0) + 1;
+          var nextObj = { count: nextCount, until: nextCount >= 5 ? (nowMs + 15 * 60 * 1000) : 0 };
+          writePinFailState_(rlKey, nextObj);
+          if (nextCount >= 5) {
+            return jsonOut({ ok: false, locked: true, error: 'Troppi tentativi errati (5/5). Accesso bloccato per 15 minuti.' });
+          }
+          return jsonOut({ ok: false, error: 'PIN errato. Tentativi rimasti: ' + (5 - nextCount) + '.' });
+        }
+
+        // PIN validato: azzera il contatore errori e consegna la chiave operativa al dispositivo
+        clearPinFailState_(rlKey);
+        var ssObj = (uCat && uCat.studioSettings && typeof uCat.studioSettings === 'object') ? uCat.studioSettings : {};
+        return jsonOut({
+          ok: true,
+          secret: SECRET_KEY,
+          companyName: String(ssObj.companyName || '').trim(),
+          lockOnStartup: secObj.lockOnStartup !== false,
+          autoLockMinutes: Number(secObj.autoLockMinutes || 0),
+          pinUpdatedAt: String(secObj.updatedAt || '')
+        });
       });
     }
 
@@ -537,11 +640,16 @@ function doPost(e) {
       if (!req.publicToken || !constTimeEq_(String(req.publicToken).trim(), pubToken)) {
         return jsonOut({ ok: false, error: 'Token vetrina non valido.' });
       }
-      if (!req.folderId) {
-        return jsonOut({ ok: false, error: 'ID cartella Google Drive mancante.' });
+      var pubFolderClean = cleanFolderId_(req.folderId);
+      if (!pubFolderClean) {
+        return jsonOut({ ok: false, error: 'ID cartella Google Drive mancante o non valido.' });
+      }
+      var pubAllowedId = getPinnedFolderId_();
+      if (pubAllowedId && !constTimeEq_(pubFolderClean, pubAllowedId)) {
+        return jsonOut({ ok: false, error: 'Cartella vetrina non autorizzata per questo Bridge.' });
       }
 
-      var pubRes = loadPublicCatalogCached_(req.folderId);
+      var pubRes = loadPublicCatalogCached_(pubFolderClean);
       if (!pubRes.ok) {
         return jsonOut({ ok: false, error: pubRes.error || 'Catalogo non ancora pubblicato.' });
       }
@@ -562,6 +670,7 @@ function doPost(e) {
           if (!fid || !pubRes.allowedPhotoIds[fid]) continue;
           try {
             var pFile = DriveApp.getFileById(fid);
+            if (!isFileInsideRoot_(pFile, pubFolderClean)) continue;
             var pBlob = pFile.getBlob();
             var pBytes = pBlob.getBytes();
             if (totalRawBytes > 0 && (totalRawBytes + pBytes.length) > MAX_BATCH_RAW) break;
@@ -575,12 +684,15 @@ function doPost(e) {
         return jsonOut({ ok: true, photos: photosMap });
       }
 
-      // action === 'downloadPublicPhoto' (singola foto con whitelist server)
+      // action === 'downloadPublicPhoto' (singola foto con whitelist server + confinamento cartella)
       var reqFid = String(req.fileId || '').trim();
       if (!reqFid || !pubRes.allowedPhotoIds[reqFid]) {
         return jsonOut({ ok: false, error: 'Immagine non autorizzata nella vetrina pubblica.' });
       }
       var imgFile = DriveApp.getFileById(reqFid);
+      if (!isFileInsideRoot_(imgFile, pubFolderClean)) {
+        return jsonOut({ ok: false, error: 'Immagine fuori dalla cartella autorizzata.' });
+      }
       var imgBlob = imgFile.getBlob();
       return jsonOut({
         ok: true,
@@ -589,15 +701,21 @@ function doPost(e) {
       });
     }
 
-    if (!req.secret || req.secret !== SECRET_KEY) {
+    if (!req.secret || !constTimeEq_(String(req.secret), String(SECRET_KEY))) {
       return jsonOut({ ok: false, error: 'Chiave segreta non valida.' });
     }
-    if (!req.folderId) {
-      return jsonOut({ ok: false, error: 'ID cartella Google Drive mancante.' });
+    var authFolderClean = cleanFolderId_(req.folderId);
+    if (!authFolderClean) {
+      return jsonOut({ ok: false, error: 'ID cartella Google Drive mancante o non valido.' });
+    }
+    var explicitAllowedId = getConfiguredAllowedFolderId_();
+    if (explicitAllowedId && !constTimeEq_(authFolderClean, explicitAllowedId)) {
+      return jsonOut({ ok: false, error: 'Cartella Google Drive non autorizzata (ALLOWED_FOLDER_ID).' });
     }
 
-    var root = DriveApp.getFolderById(req.folderId);
+    var root = DriveApp.getFolderById(authFolderClean);
     var rootId = root.getId();
+    ensureFolderPinnedOnAuth_(rootId);
     var dirCache = {};
 
     if (action === 'ping') {
@@ -605,7 +723,8 @@ function doPost(e) {
         ok: true,
         folderName: root.getName(),
         version: BRIDGE_VERSION,
-        capabilities: ['listProjectFiles', 'fileMeta', 'uploadFilesBatch'],
+        capabilities: ['listProjectFiles', 'fileMeta', 'uploadFilesBatch', 'folderPinning', 'pathConfinement'],
+        folderPinned: !!getPinnedFolderId_(),
         geminiEnabled: !!getGeminiApiKey_(),
         publicCatalogEnabled: !!getPublicCatalogToken_(),
         pinUnlockEnabled: !!ALLOW_PIN_UNLOCK
@@ -625,10 +744,14 @@ function doPost(e) {
       if (!imgB64 || imgB64.length < 100) {
         return jsonOut({ ok: false, error: 'Immagine bobina mancante o non valida.' });
       }
-      var reqModel = String(req.model || 'gemini-3.5-flash-lite').trim() || 'gemini-3.5-flash-lite';
+      var rawReqModel = String(req.model || 'gemini-2.5-flash-lite').trim();
+      // v9.3.5: rimappa automaticamente i vecchi nomi modello non validi salvati sui client precedenti
+      if (rawReqModel === 'gemini-3.5-flash-lite') rawReqModel = 'gemini-2.5-flash-lite';
+      else if (rawReqModel === 'gemini-3.8-flash') rawReqModel = 'gemini-2.5-flash';
+      var reqModel = /^[a-zA-Z0-9._-]{3,64}$/.test(rawReqModel) ? rawReqModel : 'gemini-2.5-flash-lite';
       var out = invokeGeminiVisionOnce_(gKey, reqModel, imgB64);
       if (!out.ok && (out.httpStatus === 404 || out.httpStatus === 429)) {
-        var fbModel = reqModel === 'gemini-3.5-flash-lite' ? 'gemini-3.8-flash' : 'gemini-3.5-flash-lite';
+        var fbModel = reqModel === 'gemini-2.5-flash-lite' ? 'gemini-2.5-flash' : 'gemini-2.5-flash-lite';
         out = invokeGeminiVisionOnce_(gKey, fbModel, imgB64);
       }
       if (!out.ok) {
@@ -845,7 +968,10 @@ function doPost(e) {
     if (action === 'downloadFile') {
       var file = null;
       if (req.fileId) {
-        try { file = DriveApp.getFileById(req.fileId); } catch (err) { file = null; }
+        try {
+          var candDl = DriveApp.getFileById(req.fileId);
+          if (candDl && isFileInsideRoot_(candDl, rootId)) file = candDl;
+        } catch (err) { file = null; }
       }
       if (!file && req.name) {
         if (req.projectFolder) {
@@ -887,7 +1013,7 @@ function doPost(e) {
         if (it.fileId) {
           try {
             var byId = DriveApp.getFileById(it.fileId);
-            if (byId && !byId.isTrashed()) {
+            if (byId && !byId.isTrashed() && isFileInsideRoot_(byId, rootId)) {
               var parents = byId.getParents();
               while (parents.hasNext()) dirsToCheckEmpty.push(parents.next());
               byId.setTrashed(true);

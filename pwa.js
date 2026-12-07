@@ -1,4 +1,4 @@
-// PartVault Studio v9.3.3 — Shell App Nativa 10/10 (PWA)
+// PartVault Studio v9.3.5 — Shell App Nativa 10/10 (PWA)
 // Non modifica app.js: mantiene 100% compatibilità con l'estensione Chrome.
 // Novità v4.3.7-app:
 //  - Condivisione nativa Foto + Scheda su WhatsApp (navigator.share con File)
@@ -248,8 +248,6 @@
     if (ed && !ed.classList.contains('hidden')) return true;
     const isDockedSummary = document.body.classList.contains('pv-detail-open');
     if (document.querySelector(isDockedSummary ? '.modal-backdrop:not(.hidden):not(#part-summary-modal), .lightbox:not(.hidden), .cmd-backdrop:not(.hidden)' : '.modal-backdrop:not(.hidden), .lightbox:not(.hidden), .cmd-backdrop:not(.hidden)')) return true;
-    const dot = $('sync-dot');
-    if (dot && dot.classList.contains('syncing')) return true;
     const scan = $('pwa-scan');
     if (scan && !scan.classList.contains('hidden')) return true;
     const cm = $('pv-color-matcher');
@@ -260,21 +258,28 @@
   }
 
   let waitingSwWorker = null;
+  let updateDismissedForWorker = null;
 
   function applyWaitingUpdate() {
+    if (swReloading) return;
     swReloading = true;
-    if (waitingSwWorker) {
-      waitingSwWorker.postMessage({ type: 'SKIP_WAITING' });
-      // Fallback reload if controllerchange does not fire quickly
-      setTimeout(() => location.reload(), 1200);
+    const bar = $('pwa-update');
+    if (bar) bar.remove();
+    if (waitingSwWorker && waitingSwWorker.state === 'installed') {
+      try { waitingSwWorker.postMessage({ type: 'SKIP_WAITING' }); } catch { /* ignore */ }
+      setTimeout(() => location.reload(), 900);
     } else {
       location.reload();
     }
   }
 
   function showUpdateBanner(worker = null) {
-    if (worker) waitingSwWorker = worker;
-    if ($('pwa-update')) return;
+    if (worker) {
+      if (worker.state === 'activated' || worker.state === 'redundant') return;
+      if (updateDismissedForWorker === worker) return;
+      waitingSwWorker = worker;
+    }
+    if (swReloading || $('pwa-update')) return;
     const bar = document.createElement('div');
     bar.id = 'pwa-update';
     bar.setAttribute('role', 'status');
@@ -283,13 +288,17 @@
       '<button type="button" class="btn btn-sm btn-primary" id="pwa-update-go">Aggiorna</button>';
     document.body.appendChild(bar);
     $('pwa-update-go').addEventListener('click', applyWaitingUpdate);
-    $('pwa-update-later').addEventListener('click', () => bar.remove());
+    $('pwa-update-later').addEventListener('click', () => {
+      updateDismissedForWorker = waitingSwWorker;
+      bar.remove();
+    });
   }
 
   function handleWaitingWorker(worker) {
-    if (!worker) return;
+    if (!worker || worker.state !== 'installed') return;
+    if (!navigator.serviceWorker.controller || worker === navigator.serviceWorker.controller) return;
     waitingSwWorker = worker;
-    if (performance.now() < 8000 && !hasWorkInProgress()) {
+    if (performance.now() < 12000 && !hasWorkInProgress()) {
       applyWaitingUpdate();
     } else {
       showUpdateBanner(worker);
@@ -302,9 +311,11 @@
     if (!isSecure) return;
 
     const hadController = !!navigator.serviceWorker.controller;
+    let reloadedOnCtrl = false;
     navigator.serviceWorker.addEventListener('controllerchange', () => {
-      if (!hadController) return;
+      if (!hadController || reloadedOnCtrl) return;
       if (swReloading || !hasWorkInProgress()) {
+        reloadedOnCtrl = true;
         swReloading = true;
         location.reload();
         return;
@@ -313,7 +324,7 @@
     });
 
     navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((reg) => {
-      if (reg.waiting) handleWaitingWorker(reg.waiting);
+      if (reg.waiting && reg.waiting.state === 'installed') handleWaitingWorker(reg.waiting);
       reg.addEventListener('updatefound', () => {
         const nw = reg.installing;
         if (!nw) return;
@@ -2767,6 +2778,7 @@
       syncBiometricUI();
       syncNotificationsUI();
       updateAppBadge();
+      updateAllFilterBadges();
       if (window.PVApp && typeof window.PVApp.onChange === 'function') {
         window.PVApp.onChange(() => {
           syncBiometricUI();

@@ -15,8 +15,9 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="PartVault">
   <meta name="format-detection" content="telephone=no">
-  <link rel="stylesheet" href="app.css?v=9.3.3">
-  <link rel="stylesheet" href="print.css?v=9.3.3" media="print">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://cdn.jsdelivr.net https://accounts.google.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' blob:; worker-src 'self' blob: https://cdn.jsdelivr.net; frame-src 'self' https://accounts.google.com; connect-src 'self' blob: data: https://script.google.com https://script.googleusercontent.com https://www.googleapis.com https://accounts.google.com https://generativelanguage.googleapis.com https://donkie.github.io https://cdn.jsdelivr.net https://tessdata.projectnaptha.com https://world.openproductsfacts.org https://api.upcitemdb.com; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <link rel="stylesheet" href="app.css?v=9.3.5">
+  <link rel="stylesheet" href="print.css?v=9.3.5" media="print">
 </head>
 <body class="is-pwa">
 
@@ -52,7 +53,7 @@
         <div class="sidebar-brand-text" style="min-width:0; flex:1;">
           <div class="brand-name" id="brand-name-display">PartVault Studio</div>
           <div class="brand-meta">
-            <span class="ver-pill">v9.0</span>
+            <span class="ver-pill">v9.3.5</span>
             <span id="sidebar-operator-label" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">Operatore</span>
           </div>
         </div>
@@ -180,7 +181,7 @@
 
         <div class="search-wrap">
           <svg class="ico search-ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
-          <input type="search" id="search-input" enterkeyhint="search" placeholder="Cerca ricambi, codici, marca, modello, posizione o QR…">
+          <input type="search" id="search-input" name="pv-global-search" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" enterkeyhint="search" placeholder="Cerca ricambi, codici, marca, modello, posizione o QR…">
           <button type="button" id="btn-search-clear" class="search-clear-btn hidden" title="Pulisci ricerca (Esc)" aria-label="Pulisci ricerca">×</button>
           <button type="button" id="btn-open-cmd-palette" class="search-kbd-btn" title="Apri Command Palette rapida (Ctrl+K)">Ctrl+K</button>
         </div>
@@ -256,13 +257,13 @@
           </div>
 
           <div class="toolbar-controls">
-            <select id="brand-filter" class="select-pill" aria-label="Filtra per marca">
+            <select id="brand-filter" autocomplete="off" class="select-pill" aria-label="Filtra per marca">
               <option value="">Tutte le marche</option>
             </select>
-            <select id="model-filter" class="select-pill hidden" aria-label="Filtra per modello">
+            <select id="model-filter" autocomplete="off" class="select-pill hidden" aria-label="Filtra per modello">
               <option value="">Tutti i modelli</option>
             </select>
-            <select id="sort-select" class="select-pill" aria-label="Ordina schede">
+            <select id="sort-select" autocomplete="off" class="select-pill" aria-label="Ordina schede">
               <option value="updated-desc">Più recenti</option>
               <option value="id-asc">Codice (PAN-...)</option>
               <option value="name-asc">Nome (A-Z)</option>
@@ -383,7 +384,7 @@
           </div>
 
           <div class="toolbar-controls">
-            <select id="queue-printer-filter" class="select-pill" aria-label="Filtra per stampante">
+            <select id="queue-printer-filter" autocomplete="off" class="select-pill" aria-label="Filtra per stampante">
               <option value="">Tutte le stampanti</option>
             </select>
             <span id="queue-results-count" class="results-meta-pill">0 ordini</span>
@@ -477,16 +478,16 @@
           </div>
 
           <div class="toolbar-controls">
-            <select id="fil-type-filter" class="select-pill" aria-label="Filtra per tipo materiale">
+            <select id="fil-type-filter" autocomplete="off" class="select-pill" aria-label="Filtra per tipo materiale">
               <option value="">Tutti i tipi</option>
             </select>
-            <select id="fil-model-filter" class="select-pill" aria-label="Filtra per modello / marca">
+            <select id="fil-model-filter" autocomplete="off" class="select-pill" aria-label="Filtra per modello / marca">
               <option value="">Tutti i modelli</option>
             </select>
-            <select id="fil-color-filter" class="select-pill" aria-label="Filtra per colore">
+            <select id="fil-color-filter" autocomplete="off" class="select-pill" aria-label="Filtra per colore">
               <option value="">Tutti i colori</option>
             </select>
-            <select id="fil-grade-filter" class="select-pill" aria-label="Filtra per affidabilità A-F">
+            <select id="fil-grade-filter" autocomplete="off" class="select-pill" aria-label="Filtra per affidabilità A-F">
               <option value="">Affidabilità: tutti</option>
               <option value="A">Target A — eccellente</option>
               <option value="B">Target B — ottimo</option>
@@ -496,10 +497,10 @@
               <option value="F">Target F — sconsigliato</option>
               <option value="UNRATED">Non valutato</option>
             </select>
-            <select id="fil-location-filter" class="select-pill" aria-label="Filtra per ubicazione">
+            <select id="fil-location-filter" autocomplete="off" class="select-pill" aria-label="Filtra per ubicazione">
               <option value="">Tutte le ubicazioni</option>
             </select>
-            <select id="fil-sort-select" class="select-pill" aria-label="Ordina filamenti">
+            <select id="fil-sort-select" autocomplete="off" class="select-pill" aria-label="Ordina filamenti">
               <option value="code-asc">Codice (A-Z)</option>
               <option value="avail-asc">Disponibilità</option>
               <option value="grade-desc">Affidabilità (A → F)</option>
@@ -619,7 +620,7 @@
           </div>
 
           <div class="toolbar-controls" id="asset-files-controls">
-            <select id="asset-type-filter" class="select-pill">
+            <select id="asset-type-filter" autocomplete="off" class="select-pill">
               <option value="all">Tutti gli elementi</option>
               <option value="has-media">Solo con media allegati</option>
               <option value="photo">Con foto (/Foto/)</option>
@@ -627,10 +628,10 @@
               <option value="asset">Con doc extra (/Asset/)</option>
               <option value="no-media">Senza media allegati</option>
             </select>
-            <select id="asset-brand-filter" class="select-pill">
+            <select id="asset-brand-filter" autocomplete="off" class="select-pill">
               <option value="">Tutte le marche</option>
             </select>
-            <select id="asset-sync-filter" class="select-pill">
+            <select id="asset-sync-filter" autocomplete="off" class="select-pill">
               <option value="all">Tutti gli stati Drive</option>
               <option value="synced">Completamente su Drive</option>
               <option value="local">Con file locali da inviare</option>
@@ -809,7 +810,7 @@
 
             <div id="sync-panel-bridge">
               <div class="info-banner success">
-                <strong>Zero Google Cloud console e Zero Drive desktop:</strong> 1) Clicca <em>Copia Script v9.3.2 (.gs)</em> &rarr; 2) Incollalo su <strong>script.google.com</strong> (imposta <code>SECRET_KEY</code>) &rarr; 3) <em>Deployment &rarr; app web</em> &rarr; 4) Incolla URL e chiave qui sotto.
+                <strong>Zero Google Cloud console e Zero Drive desktop:</strong> 1) Clicca <em>Copia Script v9.3.5 (.gs)</em> &rarr; 2) Incollalo su <strong>script.google.com</strong> (imposta <code>SECRET_KEY</code>) &rarr; 3) <em>Deployment &rarr; app web</em> &rarr; 4) Incolla URL e chiave qui sotto.
               </div>
               <div class="form-grid">
                 <div class="form-group">
@@ -822,7 +823,7 @@
                 </div>
               </div>
               <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:11px;">
-                <button type="button" id="btn-copy-apps-script" class="btn btn-sm">Copia Script v9.3.2 (.gs)</button>
+                <button type="button" id="btn-copy-apps-script" class="btn btn-sm">Copia Script v9.3.5 (.gs)</button>
                 <button type="button" id="btn-save-sync-config" class="btn btn-sm">Salva configurazione</button>
                 <button type="button" id="btn-test-bridge" class="btn btn-sm">Testa connessione</button>
                 <button type="button" id="btn-run-bridge-sync" class="btn btn-sm btn-primary">Sincronizza ora</button>
@@ -959,17 +960,16 @@
                 </select>
               </div>
               <div class="form-group full" style="margin-top:8px; padding-top:12px; border-top:1px solid var(--border);">
-                <label for="s-gemini-api-key">Gemini vision AI — team bridge o chiave locale <span class="opt">(con bridge Apps Script v9.3.2 è automatico per tutto il team)</span></label>
+                <label for="s-gemini-api-key">Gemini vision AI — team bridge o chiave locale <span class="opt">(con bridge Apps Script v9.3.5 è automatico per tutto il team)</span></label>
                 <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
                   <input id="s-gemini-api-key" class="form-control" type="password" autocomplete="off" placeholder="Lascia vuoto se usi GEMINI_API_KEY nel Bridge Team, oppure inserisci chiave locale AIzaSy..." style="flex:1 1 260px;">
-                  <select id="s-gemini-model" class="form-control" style="flex:0 1 230px;" aria-label="Modello Gemini Vision">
-                    <option value="gemini-3.5-flash-lite">Gemini 3.5 Flash-Lite (Free · veloce)</option>
-                    <option value="gemini-3.8-flash">Gemini 3.8 Flash (Free · alta precisione)</option>
-                    <option value="gemini-2.5-flash-lite">Gemini 2.5 Flash-Lite (Legacy)</option>
+                  <select id="s-gemini-model" class="form-control" style="flex:0 1 240px;" aria-label="Modello Gemini Vision">
+                    <option value="gemini-2.5-flash-lite">Gemini 2.5 Flash-Lite (Free · veloce)</option>
+                    <option value="gemini-2.5-flash">Gemini 2.5 Flash (Free · alta precisione)</option>
                   </select>
                   <button type="button" id="btn-test-gemini" class="btn btn-sm btn-copper">Testa / verifica</button>
                 </div>
-                <small class="form-hint" id="s-gemini-status"><strong>Consigliato per tutto il team:</strong> incolla la chiave gratuita una sola volta in <code>GEMINI_API_KEY</code> dentro il tuo <strong>Apps Script Bridge</strong> (Cloud Drive → Copia Script v9.3.2) e aggiorna il deployment: tutti i colleghi (PC e PWA) useranno AI Vision automaticamente senza inserire chiavi né esporle su GitHub.</small>
+                <small class="form-hint" id="s-gemini-status"><strong>Consigliato per tutto il team:</strong> incolla la chiave gratuita una sola volta in <code>GEMINI_API_KEY</code> dentro il tuo <strong>Apps Script Bridge</strong> (Cloud Drive → Copia Script v9.3.5) e aggiorna il deployment: tutti i colleghi (PC e PWA) useranno AI Vision automaticamente senza inserire chiavi né esporle su GitHub.</small>
               </div>
               <div class="form-group full" style="margin-top:8px; padding-top:12px; border-top:1px solid var(--border);">
                 <label>Vetrina Pubblica Clienti (<code>catalogo.html</code>) &amp; WhatsApp <span class="opt">(link separato dall'app operativa · sola lettura)</span></label>
@@ -995,7 +995,7 @@
                   <button type="button" id="btn-open-public-catalog" class="btn btn-sm">Apri Vetrina &#8599;</button>
                   <button type="button" id="btn-export-catalogo-config" class="btn btn-sm" title="Scarica catalogo_config.js da caricare accanto a catalogo.html per avere un link pulito senza parametri">Esporta catalogo_config.js</button>
                 </div>
-                <small class="form-hint" id="s-public-catalog-hint">Imposta lo stesso <code>PUBLIC_CATALOG_TOKEN</code> nello script <strong>Apps Script Bridge v9.3.2</strong> e pubblica una nuova versione: i clienti vedranno solo <code>catalogo.html</code> (foto, marca, modello, dimensioni, prezzo e richiesta WhatsApp), senza mai accedere all'officina né a codici, materiale, peso, costi o PIN.</small>
+                <small class="form-hint" id="s-public-catalog-hint">Imposta lo stesso <code>PUBLIC_CATALOG_TOKEN</code> nello script <strong>Apps Script Bridge v9.3.5</strong> e pubblica una nuova versione: i clienti vedranno solo <code>catalogo.html</code> (foto, marca, modello, dimensioni, prezzo e richiesta WhatsApp), senza mai accedere all'officina né a codici, materiale, peso, costi o PIN.</small>
               </div>
             </div>
             <div style="margin-top:12px;">
@@ -2544,24 +2544,24 @@
   <div id="toast-container" class="toast-container"></div>
 
   <!-- External MV3 Scripts -->
-  <script src="platform.js?v=9.3.3"></script>
-  <script src="db.js?v=9.3.3"></script>
-  <script src="combobox.js?v=9.3.3"></script>
-  <script src="parser3mf.js?v=9.3.3"></script>
-  <script src="viewer3d.js?v=9.3.3"></script>
-  <script src="qrcode.js?v=9.3.3"></script>
-  <script src="sync_merge.js?v=9.3.3"></script>
-  <script src="drive_sync.js?v=9.3.3"></script>
-  <script src="spoolmandb.js?v=9.3.3"></script>
-  <script src="team_config.js?v=9.3.3"></script>
-  <script src="app.js?v=9.3.3"></script>
-  <script src="qr_decoder.js?v=9.3.3"></script>
-  <script src="color_matcher.js?v=9.3.3"></script>
-  <script src="spool_recognizer.js?v=9.3.3"></script>
-  <script src="client_card_share.js?v=9.3.3"></script>
-  <script src="pwa.js?v=9.3.3"></script>
-  <script src="layout_v8.js?v=9.3.3"></script>
-  <script src="dashboard.js?v=9.3.3"></script>
-  <script src="showroom.js?v=9.3.3"></script>
+  <script src="platform.js?v=9.3.5"></script>
+  <script src="db.js?v=9.3.5"></script>
+  <script src="combobox.js?v=9.3.5"></script>
+  <script src="parser3mf.js?v=9.3.5"></script>
+  <script src="viewer3d.js?v=9.3.5"></script>
+  <script src="qrcode.js?v=9.3.5"></script>
+  <script src="sync_merge.js?v=9.3.5"></script>
+  <script src="drive_sync.js?v=9.3.5"></script>
+  <script src="spoolmandb.js?v=9.3.5"></script>
+  <script src="team_config.js?v=9.3.5"></script>
+  <script src="app.js?v=9.3.5"></script>
+  <script src="qr_decoder.js?v=9.3.5"></script>
+  <script src="color_matcher.js?v=9.3.5"></script>
+  <script src="spool_recognizer.js?v=9.3.5"></script>
+  <script src="client_card_share.js?v=9.3.5"></script>
+  <script src="pwa.js?v=9.3.5"></script>
+  <script src="layout_v8.js?v=9.3.5"></script>
+  <script src="dashboard.js?v=9.3.5"></script>
+  <script src="showroom.js?v=9.3.5"></script>
 </body>
 </html>
