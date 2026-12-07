@@ -67,7 +67,7 @@
     compressPhotos: true,
     hideWipInClientMode: true,
     geminiApiKey: '',
-    geminiModel: 'gemini-2.5-flash-lite',
+    geminiModel: 'gemini-3.5-flash-lite',
     whatsappNumber: '',
     catalogSubtitle: '',
     publicCatalogToken: '',
@@ -2481,7 +2481,7 @@
     $('s-compress-photos').value = String(state.settings.compressPhotos !== false);
     $('s-hide-wip-client').value = String(state.settings.hideWipInClientMode !== false);
     if ($('s-gemini-api-key')) $('s-gemini-api-key').value = state.settings.geminiApiKey || '';
-    if ($('s-gemini-model')) $('s-gemini-model').value = (typeof DriveSync.normalizeGeminiModel === 'function' ? DriveSync.normalizeGeminiModel(state.settings.geminiModel) : (state.settings.geminiModel || 'gemini-2.5-flash-lite'));
+    if ($('s-gemini-model')) $('s-gemini-model').value = (typeof DriveSync.normalizeGeminiModel === 'function' ? DriveSync.normalizeGeminiModel(state.settings.geminiModel) : (state.settings.geminiModel || 'gemini-3.5-flash-lite'));
     if ($('s-whatsapp-number')) $('s-whatsapp-number').value = state.settings.whatsappNumber || '';
     if ($('s-catalog-subtitle')) $('s-catalog-subtitle').value = state.settings.catalogSubtitle || '';
     if ($('s-public-catalog-token')) $('s-public-catalog-token').value = state.settings.publicCatalogToken || '';
@@ -10021,7 +10021,7 @@
       };
       const manifest = {
         app: 'PartVault',
-        version: '9.3.5',
+        version: '9.3.6',
         format: 'zip-v1',
         exportedAt: new Date().toISOString(),
         studioPrefs,
@@ -11625,8 +11625,8 @@
       const hasPinned = !!DriveSync.parseFolderId(state.settings && state.settings.driveFolderUrl);
       showToast(
         hasPinned
-          ? 'Script v9.3.5 copiato con ALLOWED_FOLDER_ID precompilato! Incollalo su script.google.com.'
-          : 'Script v9.3.5 copiato! Imposta SECRET_KEY e ALLOWED_FOLDER_ID su script.google.com.',
+          ? 'Script v9.3.6 copiato con ALLOWED_FOLDER_ID precompilato! Incollalo su script.google.com.'
+          : 'Script v9.3.6 copiato! Imposta SECRET_KEY e ALLOWED_FOLDER_ID su script.google.com.',
         'success'
       );
     });
@@ -11804,7 +11804,7 @@
       state.settings.hideWipInClientMode = $('s-hide-wip-client').value === 'true';
       if ($('s-sound-feedback')) state.settings.soundFeedback = $('s-sound-feedback').value === 'true';
       if ($('s-gemini-api-key')) state.settings.geminiApiKey = $('s-gemini-api-key').value.trim();
-      if ($('s-gemini-model')) state.settings.geminiModel = (typeof DriveSync.normalizeGeminiModel === 'function' ? DriveSync.normalizeGeminiModel($('s-gemini-model').value) : ($('s-gemini-model').value || 'gemini-2.5-flash-lite'));
+      if ($('s-gemini-model')) state.settings.geminiModel = (typeof DriveSync.normalizeGeminiModel === 'function' ? DriveSync.normalizeGeminiModel($('s-gemini-model').value) : ($('s-gemini-model').value || 'gemini-3.5-flash-lite'));
       if ($('s-whatsapp-number')) state.settings.whatsappNumber = $('s-whatsapp-number').value.trim();
       if ($('s-catalog-subtitle')) state.settings.catalogSubtitle = $('s-catalog-subtitle').value.trim();
       if ($('s-public-catalog-token')) state.settings.publicCatalogToken = $('s-public-catalog-token').value.trim();
@@ -11817,7 +11817,7 @@
     if ($('btn-test-gemini')) {
       $('btn-test-gemini').addEventListener('click', async () => {
         const key = ($('s-gemini-api-key') && $('s-gemini-api-key').value.trim()) || '';
-        const model = (typeof DriveSync.normalizeGeminiModel === 'function' ? DriveSync.normalizeGeminiModel($('s-gemini-model') && $('s-gemini-model').value) : (($('s-gemini-model') && $('s-gemini-model').value) || 'gemini-2.5-flash-lite'));
+        const model = (typeof DriveSync.normalizeGeminiModel === 'function' ? DriveSync.normalizeGeminiModel($('s-gemini-model') && $('s-gemini-model').value) : (($('s-gemini-model') && $('s-gemini-model').value) || 'gemini-3.5-flash-lite'));
         if (!key) {
           if (DriveSync.hasBridgeConfigured && DriveSync.hasBridgeConfigured(state.settings)) {
             const btn = $('btn-test-gemini');
@@ -11832,8 +11832,8 @@
                 if (stEl) stEl.textContent = `✓ Modalità Team attiva via Apps Script Bridge (chiave protetta lato server) · Modello: ${model}.`;
                 showToast('Gemini Vision Team attivo sul Bridge Apps Script per tutti i dispositivi!', 'success');
               } else {
-                if (stEl) stEl.textContent = 'Bridge connesso, ma GEMINI_API_KEY non è ancora impostata nello script Apps Script (v9.3.5).';
-                showToast('Imposta GEMINI_API_KEY nelle Proprietà script del Bridge (v9.3.5) e pubblica una nuova versione.', 'info');
+                if (stEl) stEl.textContent = 'Bridge connesso, ma GEMINI_API_KEY non è ancora impostata nello script Apps Script (v9.3.6).';
+                showToast('Imposta GEMINI_API_KEY nelle Proprietà script del Bridge (v9.3.6) e pubblica una nuova versione.', 'info');
               }
             } catch (err) {
               showToast('Errore test Bridge Team: ' + (err && err.message ? err.message : String(err)), 'error');

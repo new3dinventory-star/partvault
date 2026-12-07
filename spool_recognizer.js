@@ -807,8 +807,9 @@ window.PVSpoolRecognizer = (() => {
   // ---------------------------------------------------------------------------
   function normalizeGeminiModelLocal(raw) {
     const m = String(raw || '').trim();
-    if (!m || m === 'gemini-3.5-flash-lite') return 'gemini-2.5-flash-lite';
-    if (m === 'gemini-3.8-flash') return 'gemini-2.5-flash';
+    if (!m || m === 'gemini-2.5-flash-lite' || m === 'gemini-2.5-flash' || m === 'gemini-2.0-flash') {
+      return 'gemini-3.5-flash-lite';
+    }
     return m;
   }
 
@@ -1011,7 +1012,7 @@ window.PVSpoolRecognizer = (() => {
         try {
           parsed = await callGeminiVisionOnce(cfg.apiKey, cfg.model, base64);
         } catch (err) {
-          const fallbackModel = cfg.model === 'gemini-2.5-flash-lite' ? 'gemini-2.5-flash' : 'gemini-2.5-flash-lite';
+          const fallbackModel = cfg.model === 'gemini-3.5-flash-lite' ? 'gemini-3.8-flash' : 'gemini-3.5-flash-lite';
           if (err && (err.httpStatus === 404 || err.httpStatus === 429)) {
             setOcrProgressUI(true, `Passaggio automatico a ${fallbackModel}…`, 0.72);
             modelUsed = fallbackModel;

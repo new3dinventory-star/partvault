@@ -16,8 +16,8 @@
   <meta name="apple-mobile-web-app-title" content="PartVault">
   <meta name="format-detection" content="telephone=no">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://cdn.jsdelivr.net https://accounts.google.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' blob:; worker-src 'self' blob: https://cdn.jsdelivr.net; frame-src 'self' https://accounts.google.com; connect-src 'self' blob: data: https://script.google.com https://script.googleusercontent.com https://www.googleapis.com https://accounts.google.com https://generativelanguage.googleapis.com https://donkie.github.io https://cdn.jsdelivr.net https://tessdata.projectnaptha.com https://world.openproductsfacts.org https://api.upcitemdb.com; object-src 'none'; base-uri 'self'; form-action 'self'">
-  <link rel="stylesheet" href="app.css?v=9.3.5">
-  <link rel="stylesheet" href="print.css?v=9.3.5" media="print">
+  <link rel="stylesheet" href="app.css?v=9.3.6">
+  <link rel="stylesheet" href="print.css?v=9.3.6" media="print">
 </head>
 <body class="is-pwa">
 
@@ -53,7 +53,7 @@
         <div class="sidebar-brand-text" style="min-width:0; flex:1;">
           <div class="brand-name" id="brand-name-display">PartVault Studio</div>
           <div class="brand-meta">
-            <span class="ver-pill">v9.3.5</span>
+            <span class="ver-pill">v9.3.6</span>
             <span id="sidebar-operator-label" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">Operatore</span>
           </div>
         </div>
@@ -810,7 +810,7 @@
 
             <div id="sync-panel-bridge">
               <div class="info-banner success">
-                <strong>Zero Google Cloud console e Zero Drive desktop:</strong> 1) Clicca <em>Copia Script v9.3.5 (.gs)</em> &rarr; 2) Incollalo su <strong>script.google.com</strong> (imposta <code>SECRET_KEY</code>) &rarr; 3) <em>Deployment &rarr; app web</em> &rarr; 4) Incolla URL e chiave qui sotto.
+                <strong>Zero Google Cloud console e Zero Drive desktop:</strong> 1) Clicca <em>Copia Script v9.3.6 (.gs)</em> &rarr; 2) Incollalo su <strong>script.google.com</strong> (imposta <code>SECRET_KEY</code>) &rarr; 3) <em>Deployment &rarr; app web</em> &rarr; 4) Incolla URL e chiave qui sotto.
               </div>
               <div class="form-grid">
                 <div class="form-group">
@@ -823,7 +823,7 @@
                 </div>
               </div>
               <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:11px;">
-                <button type="button" id="btn-copy-apps-script" class="btn btn-sm">Copia Script v9.3.5 (.gs)</button>
+                <button type="button" id="btn-copy-apps-script" class="btn btn-sm">Copia Script v9.3.6 (.gs)</button>
                 <button type="button" id="btn-save-sync-config" class="btn btn-sm">Salva configurazione</button>
                 <button type="button" id="btn-test-bridge" class="btn btn-sm">Testa connessione</button>
                 <button type="button" id="btn-run-bridge-sync" class="btn btn-sm btn-primary">Sincronizza ora</button>
@@ -960,16 +960,16 @@
                 </select>
               </div>
               <div class="form-group full" style="margin-top:8px; padding-top:12px; border-top:1px solid var(--border);">
-                <label for="s-gemini-api-key">Gemini vision AI — team bridge o chiave locale <span class="opt">(con bridge Apps Script v9.3.5 è automatico per tutto il team)</span></label>
+                <label for="s-gemini-api-key">Gemini vision AI — team bridge o chiave locale <span class="opt">(con bridge Apps Script v9.3.6 è automatico per tutto il team)</span></label>
                 <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
                   <input id="s-gemini-api-key" class="form-control" type="password" autocomplete="off" placeholder="Lascia vuoto se usi GEMINI_API_KEY nel Bridge Team, oppure inserisci chiave locale AIzaSy..." style="flex:1 1 260px;">
                   <select id="s-gemini-model" class="form-control" style="flex:0 1 240px;" aria-label="Modello Gemini Vision">
-                    <option value="gemini-2.5-flash-lite">Gemini 2.5 Flash-Lite (Free · veloce)</option>
-                    <option value="gemini-2.5-flash">Gemini 2.5 Flash (Free · alta precisione)</option>
+                    <option value="gemini-3.5-flash-lite">Gemini 3.5 Flash-Lite (Free · veloce)</option>
+                    <option value="gemini-3.8-flash">Gemini 3.8 Flash (Free · alta precisione)</option>
                   </select>
                   <button type="button" id="btn-test-gemini" class="btn btn-sm btn-copper">Testa / verifica</button>
                 </div>
-                <small class="form-hint" id="s-gemini-status"><strong>Consigliato per tutto il team:</strong> incolla la chiave gratuita una sola volta in <code>GEMINI_API_KEY</code> dentro il tuo <strong>Apps Script Bridge</strong> (Cloud Drive → Copia Script v9.3.5) e aggiorna il deployment: tutti i colleghi (PC e PWA) useranno AI Vision automaticamente senza inserire chiavi né esporle su GitHub.</small>
+                <small class="form-hint" id="s-gemini-status"><strong>Consigliato per tutto il team:</strong> incolla la chiave gratuita una sola volta in <code>GEMINI_API_KEY</code> dentro il tuo <strong>Apps Script Bridge</strong> (Cloud Drive → Copia Script v9.3.6) e aggiorna il deployment: tutti i colleghi (PC e PWA) useranno AI Vision automaticamente senza inserire chiavi né esporle su GitHub.</small>
               </div>
               <div class="form-group full" style="margin-top:8px; padding-top:12px; border-top:1px solid var(--border);">
                 <label>Vetrina Pubblica Clienti (<code>catalogo.html</code>) &amp; WhatsApp <span class="opt">(link separato dall'app operativa · sola lettura)</span></label>
@@ -995,7 +995,7 @@
                   <button type="button" id="btn-open-public-catalog" class="btn btn-sm">Apri Vetrina &#8599;</button>
                   <button type="button" id="btn-export-catalogo-config" class="btn btn-sm" title="Scarica catalogo_config.js da caricare accanto a catalogo.html per avere un link pulito senza parametri">Esporta catalogo_config.js</button>
                 </div>
-                <small class="form-hint" id="s-public-catalog-hint">Imposta lo stesso <code>PUBLIC_CATALOG_TOKEN</code> nello script <strong>Apps Script Bridge v9.3.5</strong> e pubblica una nuova versione: i clienti vedranno solo <code>catalogo.html</code> (foto, marca, modello, dimensioni, prezzo e richiesta WhatsApp), senza mai accedere all'officina né a codici, materiale, peso, costi o PIN.</small>
+                <small class="form-hint" id="s-public-catalog-hint">Imposta lo stesso <code>PUBLIC_CATALOG_TOKEN</code> nello script <strong>Apps Script Bridge v9.3.6</strong> e pubblica una nuova versione: i clienti vedranno solo <code>catalogo.html</code> (foto, marca, modello, dimensioni, prezzo e richiesta WhatsApp), senza mai accedere all'officina né a codici, materiale, peso, costi o PIN.</small>
               </div>
             </div>
             <div style="margin-top:12px;">
@@ -2544,24 +2544,24 @@
   <div id="toast-container" class="toast-container"></div>
 
   <!-- External MV3 Scripts -->
-  <script src="platform.js?v=9.3.5"></script>
-  <script src="db.js?v=9.3.5"></script>
-  <script src="combobox.js?v=9.3.5"></script>
-  <script src="parser3mf.js?v=9.3.5"></script>
-  <script src="viewer3d.js?v=9.3.5"></script>
-  <script src="qrcode.js?v=9.3.5"></script>
-  <script src="sync_merge.js?v=9.3.5"></script>
-  <script src="drive_sync.js?v=9.3.5"></script>
-  <script src="spoolmandb.js?v=9.3.5"></script>
-  <script src="team_config.js?v=9.3.5"></script>
-  <script src="app.js?v=9.3.5"></script>
-  <script src="qr_decoder.js?v=9.3.5"></script>
-  <script src="color_matcher.js?v=9.3.5"></script>
-  <script src="spool_recognizer.js?v=9.3.5"></script>
-  <script src="client_card_share.js?v=9.3.5"></script>
-  <script src="pwa.js?v=9.3.5"></script>
-  <script src="layout_v8.js?v=9.3.5"></script>
-  <script src="dashboard.js?v=9.3.5"></script>
-  <script src="showroom.js?v=9.3.5"></script>
+  <script src="platform.js?v=9.3.6"></script>
+  <script src="db.js?v=9.3.6"></script>
+  <script src="combobox.js?v=9.3.6"></script>
+  <script src="parser3mf.js?v=9.3.6"></script>
+  <script src="viewer3d.js?v=9.3.6"></script>
+  <script src="qrcode.js?v=9.3.6"></script>
+  <script src="sync_merge.js?v=9.3.6"></script>
+  <script src="drive_sync.js?v=9.3.6"></script>
+  <script src="spoolmandb.js?v=9.3.6"></script>
+  <script src="team_config.js?v=9.3.6"></script>
+  <script src="app.js?v=9.3.6"></script>
+  <script src="qr_decoder.js?v=9.3.6"></script>
+  <script src="color_matcher.js?v=9.3.6"></script>
+  <script src="spool_recognizer.js?v=9.3.6"></script>
+  <script src="client_card_share.js?v=9.3.6"></script>
+  <script src="pwa.js?v=9.3.6"></script>
+  <script src="layout_v8.js?v=9.3.6"></script>
+  <script src="dashboard.js?v=9.3.6"></script>
+  <script src="showroom.js?v=9.3.6"></script>
 </body>
 </html>

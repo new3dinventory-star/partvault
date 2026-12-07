@@ -1,5 +1,5 @@
 // =========================================================================
-// PartVault v9.3.5 — Google Apps Script Bridge (Progetti/Marca/Modello/Progetto)
+// PartVault v9.3.6 — Google Apps Script Bridge (Progetti/Marca/Modello/Progetto)
 // =========================================================================
 // STRUTTURA SU GOOGLE DRIVE:
 //   [Cartella Root]/
@@ -473,7 +473,7 @@ function trashFolderIfEmpty(folder, rootId) {
   }
 }
 
-var BRIDGE_VERSION = '9.3.5';
+var BRIDGE_VERSION = '9.3.6';
 
 // v9.3.2: metadati PartVault salvati nella descrizione del file Drive
 function applyFileMeta_(file, meta) {
@@ -744,14 +744,15 @@ function doPost(e) {
       if (!imgB64 || imgB64.length < 100) {
         return jsonOut({ ok: false, error: 'Immagine bobina mancante o non valida.' });
       }
-      var rawReqModel = String(req.model || 'gemini-2.5-flash-lite').trim();
-      // v9.3.5: rimappa automaticamente i vecchi nomi modello non validi salvati sui client precedenti
-      if (rawReqModel === 'gemini-3.5-flash-lite') rawReqModel = 'gemini-2.5-flash-lite';
-      else if (rawReqModel === 'gemini-3.8-flash') rawReqModel = 'gemini-2.5-flash';
-      var reqModel = /^[a-zA-Z0-9._-]{3,64}$/.test(rawReqModel) ? rawReqModel : 'gemini-2.5-flash-lite';
+      var rawReqModel = String(req.model || 'gemini-3.5-flash-lite').trim();
+      // v9.3.6: migra automaticamente i modelli 2.5 dismessi verso la serie 3.x attiva
+      if (rawReqModel === 'gemini-2.5-flash-lite' || rawReqModel === 'gemini-2.5-flash' || rawReqModel === 'gemini-2.0-flash') {
+        rawReqModel = 'gemini-3.5-flash-lite';
+      }
+      var reqModel = /^[a-zA-Z0-9._-]{3,64}$/.test(rawReqModel) ? rawReqModel : 'gemini-3.5-flash-lite';
       var out = invokeGeminiVisionOnce_(gKey, reqModel, imgB64);
       if (!out.ok && (out.httpStatus === 404 || out.httpStatus === 429)) {
-        var fbModel = reqModel === 'gemini-2.5-flash-lite' ? 'gemini-2.5-flash' : 'gemini-2.5-flash-lite';
+        var fbModel = reqModel === 'gemini-3.5-flash-lite' ? 'gemini-3.8-flash' : 'gemini-3.5-flash-lite';
         out = invokeGeminiVisionOnce_(gKey, fbModel, imgB64);
       }
       if (!out.ok) {
