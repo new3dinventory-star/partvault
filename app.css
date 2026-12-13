@@ -3372,6 +3372,12 @@ html[data-theme="dark"] body.is-pwa .drawer-footer {
     top: env(titlebar-area-height, 36px);
     height: calc(100vh - env(titlebar-area-height, 36px));
   }
+  body.pv-wco .command-bar {
+    top: env(titlebar-area-height, 36px) !important;
+  }
+  body.pv-wco:not(.client-mode) #part-summary-modal {
+    top: env(titlebar-area-height, 36px) !important;
+  }
   body.pv-wco button,
   body.pv-wco input,
   body.pv-wco select,
@@ -3379,4 +3385,160 @@ html[data-theme="dark"] body.is-pwa .drawer-footer {
     -webkit-app-region: no-drag;
     app-region: no-drag;
   }
+}
+
+/* === v9.3.8 Native App Upgrades (View Transitions, Active WCO, PiP, Voice Dictation) === */
+@media (prefers-reduced-motion: no-preference) {
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation-duration: 180ms;
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+}
+
+.psm-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+/* Active Window Controls Overlay Titlebar */
+#pv-wco-bar {
+  display: none;
+}
+@media (display-mode: window-controls-overlay) {
+  body.pv-wco #pv-wco-bar {
+    position: fixed;
+    top: 0;
+    left: env(titlebar-area-x, 0px);
+    width: env(titlebar-area-width, 100%);
+    height: env(titlebar-area-height, 36px);
+    z-index: 960;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 0 12px;
+    color: #E4E9EC;
+    font-size: 12px;
+    -webkit-app-region: drag;
+    app-region: drag;
+    user-select: none;
+  }
+  body.pv-wco .pv-wco-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-weight: 700;
+    letter-spacing: 0.01em;
+    white-space: nowrap;
+    min-width: 0;
+  }
+  body.pv-wco .pv-wco-brand img {
+    border-radius: 4px;
+    flex-shrink: 0;
+  }
+  body.pv-wco .pv-wco-search {
+    -webkit-app-region: no-drag;
+    app-region: no-drag;
+    display: inline-flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    flex: 0 1 340px;
+    height: 24px;
+    padding: 0 10px;
+    border-radius: 6px;
+    border: 1px solid rgba(220, 232, 242, 0.14);
+    background: rgba(255, 255, 255, 0.07);
+    color: #B9C8D4;
+    font-size: 11.5px;
+    cursor: pointer;
+    transition: background 0.14s ease, border-color 0.14s ease;
+  }
+  body.pv-wco .pv-wco-search:hover {
+    background: rgba(255, 255, 255, 0.12);
+    border-color: rgba(226, 169, 59, 0.55);
+    color: #FFFFFF;
+  }
+  body.pv-wco .pv-wco-search kbd {
+    font-family: ui-monospace, monospace;
+    font-size: 10px;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: rgba(0, 0, 0, 0.28);
+    color: #E2A93B;
+  }
+  body.pv-wco .pv-wco-sync {
+    -webkit-app-region: no-drag;
+    app-region: no-drag;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 24px;
+    padding: 0 9px;
+    border-radius: 999px;
+    border: 1px solid rgba(220, 232, 242, 0.12);
+    background: rgba(255, 255, 255, 0.06);
+    color: #D2DCE4;
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  body.pv-wco .pv-wco-sync i {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #8A99A6;
+    display: inline-block;
+  }
+  body.pv-wco .pv-wco-sync[data-state="connected"] i { background: #5BC68C; }
+  body.pv-wco .pv-wco-sync[data-state="pending"] i { background: #E2A93B; }
+  body.pv-wco .pv-wco-sync[data-state="syncing"] i { background: #E2A93B; animation: pv-mic-pulse 0.9s infinite; }
+  body.pv-wco .pv-wco-sync:hover { background: rgba(255, 255, 255, 0.12); }
+}
+
+/* Voice Dictation Mic Button */
+.pv-mic-wrap {
+  position: relative;
+  display: block;
+}
+.pv-mic-wrap textarea {
+  padding-right: 40px !important;
+}
+.pv-mic-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  border: 1px solid var(--border-strong, rgba(19, 33, 45, 0.18));
+  background: var(--surface-2, #F1F3F0);
+  color: var(--text-secondary, #3A4B59);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+.pv-mic-wrap > .pv-mic-btn {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 2;
+}
+.pv-mic-btn:hover {
+  border-color: var(--brass, #E2A93B);
+  color: var(--text, #13212D);
+}
+.pv-mic-btn.is-recording {
+  background: var(--danger, #B9302A);
+  border-color: var(--danger, #B9302A);
+  color: #FFFFFF;
+  animation: pv-mic-pulse 1s ease-in-out infinite;
+}
+@keyframes pv-mic-pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.72; transform: scale(0.94); }
 }

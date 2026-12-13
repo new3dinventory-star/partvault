@@ -870,7 +870,7 @@ window.PVSpoolRecognizer = (() => {
         }],
         generationConfig: {
           temperature: 0.1,
-          maxOutputTokens: 420,
+          maxOutputTokens: 1024,
           responseMimeType: 'application/json'
         }
       })
@@ -885,7 +885,7 @@ window.PVSpoolRecognizer = (() => {
     }
     const data = await res.json();
     const parts = (data && data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts) || [];
-    const txt = parts.map((p) => p.text || '').join('\n').trim();
+    const txt = parts.filter((p) => p && !p.thought).map((p) => p.text || '').join('\n').trim();
     if (!txt) throw new Error('Risposta vuota da Gemini Vision.');
     return parseGeminiJsonSafe(txt);
   }
@@ -1289,7 +1289,8 @@ window.PVSpoolRecognizer = (() => {
     setOcrProgressUI(true, 'Pre-elaborazione contrasto etichetta…', 0.08);
 
     try {
-      const isExt = typeof Platform !== 'undefined' && Platform.isExtension;
+      // v9.3.7: in modalità PWA usa sempre runOcrDirectPwa (ocr_sandbox.html esiste solo nell'estensione Chrome)
+      const isExt = typeof Platform !== 'undefined' && Platform.isExtension && typeof chrome !== 'undefined' && !!chrome.runtime && !!chrome.runtime.id;
       const out = isExt
         ? await runOcrViaExtensionSandbox(prep.dataUrl0, prep.dataUrl90, prep.dataUrlInv)
         : await runOcrDirectPwa(prep.dataUrl0, prep.dataUrl90, prep.dataUrlInv);

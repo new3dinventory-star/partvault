@@ -1,4 +1,4 @@
-// PartVault v3.6.3 — High-Compatibility Native .3mf & Deep Fusion .f3d/.f3z Parser
+// PartVault v9.3.7 — High-Compatibility Native .3mf (DEFLATE) & Deep Fusion .f3d/.f3z Parser
 // Supporto completo per Bambu Studio, OrcaSlicer, PrusaSlicer, Cura, Fusion 360, SolidWorks, 3MF standard:
 // - Decompressione streaming senza deadlock anche su file .model multi-MB
 // - Supporto archivi ZIP64, codifica UTF-8 / UTF-16, prefissi namespace XML (<m:mesh>, <m:vertex>, ...)
@@ -954,7 +954,22 @@ const Parser3MF = (() => {
     return (crc ^ 0xffffffff) >>> 0;
   }
 
-  async function buildZipBlob(entries) {
+  async function deflateRaw(uint8) {
+    if (typeof CompressionStream === 'undefined') return null;
+    try {
+      const cs = new CompressionStream('deflate-raw');
+      const stream = new Blob([uint8]).stream().pipeThrough(cs);
+      const ab = await new Response(stream).arrayBuffer();
+      return new Uint8Array(ab);
+    } catch {
+      return null;
+    }
+  }
+
+  const INCOMPRESSIBLE_EXT_RX = /\.(?:jpe?g|png|webp|gif|avif|zip|3mf|f3d|f3z|gz|br|mp4|webm|woff2)$/i;
+
+  async function buildZipBlob(entries, opts = {}) {
+    const useDeflate = opts.compress !== false && typeof CompressionStream !== 'undefined';
     const chunks = [];
     const centralDir = [];
     let offset = 0;
@@ -963,7 +978,8 @@ const Parser3MF = (() => {
     const dosDate = ((Math.max(1980, now.getFullYear()) - 1980) << 9) | (((now.getMonth() + 1) & 15) << 5) | (now.getDate() & 31);
 
     for (const ent of entries || []) {
-      const nameBytes = teUtf8.encode(String(ent.name || 'file'));
+      const nameStr = String(ent.name || 'file');
+      const nameBytes = teUtf8.encode(nameStr);
       let dataU8;
       if (ent.data instanceof Uint8Array) dataU8 = ent.data;
       else if (ent.data instanceof Blob) dataU8 = new Uint8Array(await ent.data.arrayBuffer());
@@ -971,25 +987,41 @@ const Parser3MF = (() => {
       else dataU8 = new Uint8Array(0);
 
       const crc = crc32Bytes(dataU8);
-      const size = dataU8.byteLength;
+      const uncompSize = dataU8.byteLength;
+      let method = 0;
+      let payloadPart = ent.data instanceof Blob ? ent.data : dataU8;
+      let compSize = uncompSize;
+
+      const wantCompress = ent.compress !== undefined
+        ? !!ent.compress
+        : (useDeflate && uncompSize >= 128 && !INCOMPRESSIBLE_EXT_RX.test(nameStr));
+
+      if (wantCompress && useDeflate) {
+        const deflated = await deflateRaw(dataU8);
+        if (deflated && deflated.byteLength < uncompSize) {
+          method = 8; // DEFLATE
+          payloadPart = deflated;
+          compSize = deflated.byteLength;
+        }
+      }
 
       // Local File Header (30 bytes + filename)
       const lfh = new ArrayBuffer(30 + nameBytes.length);
       const lv = new DataView(lfh);
       lv.setUint32(0, 0x04034b50, true);
-      lv.setUint16(4, 20, true);      // version needed
-      lv.setUint16(6, 0x0800, true);  // UTF-8 filename flag
-      lv.setUint16(8, 0, true);       // method STORE
+      lv.setUint16(4, 20, true);       // version needed (2.0)
+      lv.setUint16(6, 0x0800, true);   // UTF-8 filename flag
+      lv.setUint16(8, method, true);   // 0=STORE, 8=DEFLATE
       lv.setUint16(10, dosTime, true);
       lv.setUint16(12, dosDate, true);
       lv.setUint32(14, crc, true);
-      lv.setUint32(18, size, true);
-      lv.setUint32(22, size, true);
+      lv.setUint32(18, compSize, true);
+      lv.setUint32(22, uncompSize, true);
       lv.setUint16(26, nameBytes.length, true);
       lv.setUint16(28, 0, true);
       new Uint8Array(lfh, 30).set(nameBytes);
 
-      chunks.push(new Uint8Array(lfh), ent.data instanceof Blob ? ent.data : dataU8);
+      chunks.push(new Uint8Array(lfh), payloadPart);
 
       // Central Directory Header (46 bytes + filename)
       const cdh = new ArrayBuffer(46 + nameBytes.length);
@@ -998,12 +1030,12 @@ const Parser3MF = (() => {
       cv.setUint16(4, 20, true);
       cv.setUint16(6, 20, true);
       cv.setUint16(8, 0x0800, true);
-      cv.setUint16(10, 0, true);
+      cv.setUint16(10, method, true);
       cv.setUint16(12, dosTime, true);
       cv.setUint16(14, dosDate, true);
       cv.setUint32(16, crc, true);
-      cv.setUint32(20, size, true);
-      cv.setUint32(24, size, true);
+      cv.setUint32(20, compSize, true);
+      cv.setUint32(24, uncompSize, true);
       cv.setUint16(28, nameBytes.length, true);
       cv.setUint16(30, 0, true);
       cv.setUint16(32, 0, true);
@@ -1014,7 +1046,7 @@ const Parser3MF = (() => {
       new Uint8Array(cdh, 46).set(nameBytes);
       centralDir.push(new Uint8Array(cdh));
 
-      offset += 30 + nameBytes.length + size;
+      offset += 30 + nameBytes.length + compSize;
     }
 
     let cdSize = 0;

@@ -1,4 +1,37 @@
-# PartVault Studio v9.3.2 — Sync multi-dispositivo senza perdite (Standalone PWA)
+# PartVault Studio v9.3.8 — Esperienza App Ultra-Nativa (Standalone PWA)
+
+## Novità v9.3.8 (Desktop & Mobile Native Upgrade — nessuna modifica richiesta al Bridge `v9.3.7`)
+- **Finestra singola & deep-link di sistema (`manifest.webmanifest`):** aggiunti `launch_handler: focus-existing`, `edge_side_panel` e protocollo `web+partvault://` (`web+partvault://part/<CODICE>`, `web+partvault://view/<vista>`, `web+partvault://new`).
+- **Titlebar desktop attiva (*Window Controls Overlay*):** su PWA desktop la barra superiore ospita ora logo, pulsante rapido `Ctrl+K` e indicatore di sync cliccabile.
+- **View Transitions API:** transizioni fluide tra le viste e apertura/chiusura della scheda articolo (rispetta `prefers-reduced-motion`).
+- **Scheda sempre in primo piano (*Document Picture-in-Picture*):** pulsante **Sgancia** nella scheda articolo per aprire una mini-finestra floating sopra Fusion 360 o Bambu Studio con foto, quote (copiabili in 1 clic), specifiche, note tecniche e stepper giacenza live.
+- **Dettatura vocale officina (*Web Speech API*):** pulsante microfono (`it-IT`) su *Note interne officina*, *Descrizione Cliente* e *Nota nuova revisione*.
+- **Cartella di lavoro locale PC (*File System Access API*):** collegabile in *Impostazioni → Sicurezza* (persistita in IndexedDB `handles`) per salvare backup `.zip` e file 3D direttamente nella cartella di Bambu Studio/CAD con un clic.
+- **Affidabilità multi-finestra & offline:** aggiunto lock atomico cross-tab (`navigator.locks`) su `runDriveSyncFlow` e registrazione **Background Sync API** (`pv-drive-sync`) per riprendere la sincronizzazione appena torna la rete.
+
+---
+
+## Storico v9.3.7 — Base Stabile Pre-Lab 3D
+
+## Novità v9.3.7 (Base pulita prima di Lab 3D `v9.4.0`)
+- **Ricerca Fuzzy, Rilevanza & Quote da Calibro (`fuzzy_search.js`):** nuovo motore zero-dipendenze (`window.PVSearch`) integrato in Catalogo, Filamenti, Coda e Command Palette (`Ctrl+K`). Tollera refusi di battitura (Damerau-Levenshtein), normalizza accenti/codici, ordina per rilevanza pesata per campo e riconosce automaticamente le **ricerche per quote** (es. `48x32`, `Ø42`, `42 26 ±3`).
+- **Compressione DEFLATE nativa su ZIP & `.3MF` (`parser3mf.js`):** `buildZipBlob` comprime automaticamente JSON, XML, `.model`, `.stl` e `.gcode` tramite `CompressionStream('deflate-raw')` (saltando le immagini già compresse), riducendo la dimensione dei backup e preparando il motore di scrittura `.3mf` per **Lab 3D**.
+- **6 Bugfix mirati:**
+  1. Import backup in modalità *Unisci* ora passa da `PVSyncMerge.mergePartRecords` (non sovrascrive più revisioni o foto recenti).
+  2. Budget Gemini Vision alzato a `maxOutputTokens: 1024` (e `64` sul test) filtrando eventuali parti `thought` sui modelli `gemini-3.5-flash-lite` / `gemini-3.8-flash`.
+  3. Re-sync dopo conflitto in `processMediaQueue` ora propaga anche `studioBrand`, `studioSettings` e `studioSecurity`.
+  4. Barra di ricerca `.command-bar` e scheda laterale desktop allineate correttamente sotto la titlebar in modalità *Window Controls Overlay*.
+  5. App Badge azzerato automaticamente in *Vista Cliente* (`clientMode`).
+  6. Rimossa l'invocazione legacy di `ocr_sandbox.html` in modalità PWA.
+- **Ottimizzazioni Bridge Apps Script (`v9.3.7`):** cache per-richiesta su `isFileInsideRoot_` (azzera le chiamate Drive ridondanti nei batch) e cache Vetrina Pubblica compressa `gzip` + spezzata a blocchi da 85 KB (supera il limite 100 KB di `CacheService` anche oltre 500 ricambi).
+
+## Riepilogo v9.3.3 – v9.3.6 (già incluse)
+- **App Nativa (`v9.3.3`):** sblocco biometrico WebAuthn, `share_target` con ricezione file, `file_handlers` per `.STL`/`.3MF`/`.OBJ`, App Badging, notifiche locali e titlebar desktop personalizzata.
+- **Sicurezza & Affidabilità (`v9.3.4` – `v9.3.6`):** Folder Pinning obbligatorio (`ALLOWED_FOLDER_ID` precompilato alla copia dello script), confinamento `isFileInsideRoot_`, rate-limit PIN persistente su `PropertiesService`, CSP stretta su `index.html` e `catalogo.html`, reset filtri anti-autocompilazione all'avvio, Service Worker con precache tollerante ai file mancanti (`precacheAssetsTolerant`) e modelli Gemini attivi `gemini-3.5-flash-lite` / `gemini-3.8-flash`.
+
+---
+
+## Storico v9.3.2 — Sync multi-dispositivo senza perdite
 
 ## Novità v9.3.2 (⚠️ aggiorna lo script Bridge Apps Script alla v9.3.2 e tutti i dispositivi del team)
 - **Unione per `id` invece di "vince l'ultimo salvataggio":** quando due dispositivi modificano offline lo stesso ricambio, la sync unisce `revisionHistory`, `photos`, `attachments` e `assets` elemento per elemento. I campi semplici (nome, prezzi, note…) seguono ancora la copia più recente; la giacenza segue `stockUpdatedAt`.

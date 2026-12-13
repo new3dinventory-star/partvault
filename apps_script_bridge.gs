@@ -1,5 +1,5 @@
 // =========================================================================
-// PartVault v9.3.6 — Google Apps Script Bridge (Progetti/Marca/Modello/Progetto)
+// PartVault v9.3.7 — Google Apps Script Bridge (Progetti/Marca/Modello/Progetto)
 // =========================================================================
 // STRUTTURA SU GOOGLE DRIVE:
 //   [Cartella Root]/
@@ -115,29 +115,43 @@ function ensureFolderPinnedOnAuth_(folderId) {
   } catch (e) {}
 }
 
-// Verifica ricorsiva che un file Drive si trovi effettivamente dentro la cartella root di PartVault
-function isFileInsideRoot_(file, rootId) {
+// Verifica ricorsiva con cache per-richiesta che un file Drive si trovi dentro la cartella root di PartVault
+function isFolderInsideRoot_(folder, rootId, cacheMap, depth, visiting) {
+  if (!folder || !rootId || depth > 10) return false;
+  var fid = '';
+  try { fid = folder.getId(); } catch (eId) { return false; }
+  if (!fid) return false;
+  if (fid === rootId) {
+    if (cacheMap) cacheMap[fid] = true;
+    return true;
+  }
+  if (cacheMap && cacheMap.hasOwnProperty(fid)) return !!cacheMap[fid];
+  if (visiting[fid]) return false;
+  visiting[fid] = true;
+  var inside = false;
+  try {
+    var up = folder.getParents();
+    while (up.hasNext()) {
+      if (isFolderInsideRoot_(up.next(), rootId, cacheMap, depth + 1, visiting)) {
+        inside = true;
+        break;
+      }
+    }
+  } catch (eUp) {}
+  if (cacheMap) cacheMap[fid] = inside;
+  return inside;
+}
+
+function isFileInsideRoot_(file, rootId, folderCache) {
   if (!file || !rootId) return false;
-  var visited = {};
-  var queue = [];
+  var cacheMap = folderCache || {};
   try {
     var parents = file.getParents();
-    while (parents.hasNext()) queue.push({ folder: parents.next(), depth: 0 });
+    while (parents.hasNext()) {
+      if (isFolderInsideRoot_(parents.next(), rootId, cacheMap, 0, {})) return true;
+    }
   } catch (e) {
     return false;
-  }
-  while (queue.length > 0) {
-    var cur = queue.shift();
-    if (!cur || !cur.folder || cur.depth > 10) continue;
-    var fid = '';
-    try { fid = cur.folder.getId(); } catch (eId) { continue; }
-    if (!fid || visited[fid]) continue;
-    visited[fid] = true;
-    if (fid === rootId) return true;
-    try {
-      var up = cur.folder.getParents();
-      while (up.hasNext()) queue.push({ folder: up.next(), depth: cur.depth + 1 });
-    } catch (eUp) {}
   }
   return false;
 }
@@ -168,15 +182,21 @@ function clearPinFailState_(rlKey) {
 function getPubCacheKeys_(folderId) {
   var clean = String(folderId || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
   return {
-    main: 'pv_pub_v2_' + clean,
-    logo: 'pv_pub_logo_v2_' + clean
+    meta: 'pv_pub_v3_meta_' + clean,
+    chunkPrefix: 'pv_pub_v3_c_' + clean + '_',
+    logo: 'pv_pub_logo_v3_' + clean,
+    legacyMain: 'pv_pub_v2_' + clean,
+    legacyLogo: 'pv_pub_logo_v2_' + clean
   };
 }
 
 function invalidatePublicCatalogCache_(folderId) {
   try {
     var keys = getPubCacheKeys_(folderId);
-    CacheService.getScriptCache().removeAll([keys.main, keys.logo]);
+    var cache = CacheService.getScriptCache();
+    var toRemove = [keys.meta, keys.logo, keys.legacyMain, keys.legacyLogo];
+    for (var i = 0; i < 12; i++) toRemove.push(keys.chunkPrefix + i);
+    cache.removeAll(toRemove);
   } catch (e) {}
 }
 
@@ -187,16 +207,36 @@ function loadPublicCatalogCached_(folderId) {
 
   if (cache) {
     try {
-      var hit = cache.get(keys.main);
-      if (hit) {
-        var parsedHit = JSON.parse(hit);
-        if (parsedHit && parsedHit.payload && parsedHit.allowedPhotoIds) {
-          var cachedLogo = '';
-          if (parsedHit.hasSeparateLogo) {
-            cachedLogo = cache.get(keys.logo) || '';
+      var rawMeta = cache.get(keys.meta);
+      if (rawMeta) {
+        var meta = JSON.parse(rawMeta);
+        var nChunks = Number(meta && meta.chunks) || 0;
+        if (nChunks > 0 && nChunks <= 12) {
+          var chunkKeys = [];
+          for (var ci = 0; ci < nChunks; ci++) chunkKeys.push(keys.chunkPrefix + ci);
+          var got = cache.getAll(chunkKeys);
+          var joined = '';
+          var complete = true;
+          for (var cj = 0; cj < nChunks; cj++) {
+            var partStr = got[chunkKeys[cj]];
+            if (typeof partStr !== 'string') { complete = false; break; }
+            joined += partStr;
           }
-          if (cachedLogo) parsedHit.payload.customLogo = cachedLogo;
-          return { ok: true, cached: true, payload: parsedHit.payload, allowedPhotoIds: parsedHit.allowedPhotoIds };
+          if (complete && joined) {
+            var jsonStr = joined;
+            if (meta.gzip) {
+              var gzBytes = Utilities.base64Decode(joined);
+              jsonStr = Utilities.ungzip(Utilities.newBlob(gzBytes, 'application/x-gzip')).getDataAsString('UTF-8');
+            }
+            var parsedHit = JSON.parse(jsonStr);
+            if (parsedHit && parsedHit.payload && parsedHit.allowedPhotoIds) {
+              if (meta.hasSeparateLogo) {
+                var cachedLogo = cache.get(keys.logo) || '';
+                if (cachedLogo) parsedHit.payload.customLogo = cachedLogo;
+              }
+              return { ok: true, cached: true, payload: parsedHit.payload, allowedPhotoIds: parsedHit.allowedPhotoIds };
+            }
+          }
         }
       }
     } catch (cErr) {}
@@ -231,12 +271,33 @@ function loadPublicCatalogCached_(folderId) {
         cache.remove(keys.logo);
       }
       var mainStr = JSON.stringify({
-        hasSeparateLogo: hasSepLogo,
         payload: payloadForCache,
         allowedPhotoIds: built.allowedPhotoIds
       });
-      if (mainStr.length < 95000) {
-        cache.put(keys.main, mainStr, 300);
+      var isGzip = false;
+      var storeStr = mainStr;
+      try {
+        var gzBlob = Utilities.gzip(Utilities.newBlob(mainStr, 'application/json', 'pub.json'));
+        var gzB64 = Utilities.base64Encode(gzBlob.getBytes());
+        if (gzB64.length < mainStr.length) {
+          storeStr = gzB64;
+          isGzip = true;
+        }
+      } catch (gzErr) {}
+
+      var CHUNK_SIZE = 85000;
+      var totalChunks = Math.ceil(storeStr.length / CHUNK_SIZE);
+      if (totalChunks >= 1 && totalChunks <= 12) {
+        var putMap = {};
+        for (var k = 0; k < totalChunks; k++) {
+          putMap[keys.chunkPrefix + k] = storeStr.slice(k * CHUNK_SIZE, (k + 1) * CHUNK_SIZE);
+        }
+        putMap[keys.meta] = JSON.stringify({
+          chunks: totalChunks,
+          gzip: isGzip,
+          hasSeparateLogo: hasSepLogo
+        });
+        cache.putAll(putMap, 300);
       }
     } catch (wErr) {}
   }
@@ -369,7 +430,7 @@ function invokeGeminiVisionOnce_(apiKey, model, imageBase64) {
     }],
     generationConfig: {
       temperature: 0.1,
-      maxOutputTokens: 420,
+      maxOutputTokens: 1024,
       responseMimeType: 'application/json'
     }
   };
@@ -394,7 +455,7 @@ function invokeGeminiVisionOnce_(apiKey, model, imageBase64) {
   var parts = (data && data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts) || [];
   var outTxt = '';
   for (var i = 0; i < parts.length; i++) {
-    if (parts[i] && parts[i].text) outTxt += parts[i].text + '\n';
+    if (parts[i] && parts[i].text && !parts[i].thought) outTxt += parts[i].text + '\n';
   }
   if (!outTxt.trim()) return { ok: false, httpStatus: 500, error: 'Risposta vuota da Gemini Vision.' };
   var parsed = parseGeminiJsonServer_(outTxt);
@@ -473,7 +534,7 @@ function trashFolderIfEmpty(folder, rootId) {
   }
 }
 
-var BRIDGE_VERSION = '9.3.6';
+var BRIDGE_VERSION = '9.3.7';
 
 // v9.3.2: metadati PartVault salvati nella descrizione del file Drive
 function applyFileMeta_(file, meta) {
@@ -663,6 +724,7 @@ function doPost(e) {
       if (action === 'downloadPublicPhotosBatch') {
         var reqIds = Array.isArray(req.fileIds) ? req.fileIds.slice(0, 8) : [];
         var photosMap = {};
+        var pubFolderInsideCache = {};
         var totalRawBytes = 0;
         var MAX_BATCH_RAW = 3600000; // ~3.6 MB raw (~4.8 MB base64) per batch HTTP
         for (var pi = 0; pi < reqIds.length; pi++) {
@@ -670,7 +732,7 @@ function doPost(e) {
           if (!fid || !pubRes.allowedPhotoIds[fid]) continue;
           try {
             var pFile = DriveApp.getFileById(fid);
-            if (!isFileInsideRoot_(pFile, pubFolderClean)) continue;
+            if (!isFileInsideRoot_(pFile, pubFolderClean, pubFolderInsideCache)) continue;
             var pBlob = pFile.getBlob();
             var pBytes = pBlob.getBytes();
             if (totalRawBytes > 0 && (totalRawBytes + pBytes.length) > MAX_BATCH_RAW) break;
@@ -717,6 +779,7 @@ function doPost(e) {
     var rootId = root.getId();
     ensureFolderPinnedOnAuth_(rootId);
     var dirCache = {};
+    var folderInsideCache = {};
 
     if (action === 'ping') {
       return jsonOut({
@@ -971,7 +1034,7 @@ function doPost(e) {
       if (req.fileId) {
         try {
           var candDl = DriveApp.getFileById(req.fileId);
-          if (candDl && isFileInsideRoot_(candDl, rootId)) file = candDl;
+          if (candDl && isFileInsideRoot_(candDl, rootId, folderInsideCache)) file = candDl;
         } catch (err) { file = null; }
       }
       if (!file && req.name) {
@@ -1014,7 +1077,7 @@ function doPost(e) {
         if (it.fileId) {
           try {
             var byId = DriveApp.getFileById(it.fileId);
-            if (byId && !byId.isTrashed() && isFileInsideRoot_(byId, rootId)) {
+            if (byId && !byId.isTrashed() && isFileInsideRoot_(byId, rootId, folderInsideCache)) {
               var parents = byId.getParents();
               while (parents.hasNext()) dirsToCheckEmpty.push(parents.next());
               byId.setTrashed(true);

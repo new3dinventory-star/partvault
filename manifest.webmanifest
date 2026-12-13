@@ -143,5 +143,20 @@
         ]
       }
     }
-  ]
+  ],
+  "launch_handler": {
+    "client_mode": [
+      "focus-existing",
+      "auto"
+    ]
+  },
+  "protocol_handlers": [
+    {
+      "protocol": "web+partvault",
+      "url": "./?protocol=%s"
+    }
+  ],
+  "edge_side_panel": {
+    "preferred_width": 440
+  }
 }

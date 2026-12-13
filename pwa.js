@@ -1,4 +1,4 @@
-// PartVault Studio v9.3.6 — Shell App Nativa 10/10 (PWA)
+// PartVault Studio v9.3.8 — Shell App Nativa 10/10 (PWA)
 // Non modifica app.js: mantiene 100% compatibilità con l'estensione Chrome.
 // Novità v4.3.7-app:
 //  - Condivisione nativa Foto + Scheda su WhatsApp (navigator.share con File)
@@ -17,6 +17,7 @@
   const PENDING_INVITE = 'pv_pending_invite';
   const PENDING_SHARE = 'pv_pending_share';
   const PENDING_ACTION = 'pv_pending_action';
+  const PENDING_PROTOCOL = 'pv_pending_protocol';
   const PENDING_SHARE_FLAG = 'pv_incoming_share_flag';
   const SHARE_CACHE_NAME = 'pv-share-incoming-v1';
   const BIO_STORAGE_KEY = 'pv_biometric_v1';
@@ -66,6 +67,12 @@
       try { sessionStorage.setItem(PENDING_SHARE_FLAG, '1'); } catch { /* ignore */ }
       history.replaceState(null, '', location.pathname);
     } else if (qs.has('from-file-handler')) {
+      history.replaceState(null, '', location.pathname);
+    } else if (qs.has('protocol')) {
+      const rawProto = qs.get('protocol') || '';
+      if (rawProto) {
+        try { sessionStorage.setItem(PENDING_PROTOCOL, rawProto); } catch { /* ignore */ }
+      }
       history.replaceState(null, '', location.pathname);
     } else if (qs.has('view') || qs.has('action')) {
       const act = { view: qs.get('view') || '', action: qs.get('action') || '' };
@@ -369,8 +376,35 @@
     if (act.action === 'new-part') {
       const btn = $('btn-new-part');
       if (btn) btn.click();
-    } else if (act.view && ['catalog', 'queue', 'filaments', 'assets', 'settings'].includes(act.view)) {
+    } else if (act.view && ['dashboard', 'catalog', 'queue', 'filaments', 'assets', 'settings'].includes(act.view)) {
       goView(act.view);
+    }
+  }
+
+  async function applyPendingProtocol() {
+    let raw = '';
+    try { raw = sessionStorage.getItem(PENDING_PROTOCOL) || ''; } catch { raw = ''; }
+    if (!raw) return;
+    try { sessionStorage.removeItem(PENDING_PROTOCOL); } catch { /* ignore */ }
+    const cleaned = String(raw).trim().replace(/^web\+partvault:\/\//i, '').replace(/^\/+/, '');
+    if (!cleaned) return;
+    const segs = cleaned.split('/').map((s) => {
+      try { return decodeURIComponent(s); } catch { return s; }
+    });
+    const kind = (segs[0] || '').toLowerCase();
+    const target = segs.slice(1).join('/');
+    if (kind === 'part' && target && window.PVApp && typeof window.PVApp.openPart === 'function') {
+      const exists = (window.PVApp.parts() || []).some((p) => p.id === target);
+      if (exists) {
+        window.PVApp.openPart(target);
+      } else {
+        toast(`Ricambio "${target}" non trovato in archivio.`, 'info');
+      }
+    } else if (kind === 'view' && ['dashboard', 'catalog', 'queue', 'filaments', 'assets', 'settings'].includes(target.toLowerCase())) {
+      goView(target.toLowerCase());
+    } else if (kind === 'new') {
+      const btn = $('btn-new-part');
+      if (btn) btn.click();
     }
   }
 
@@ -1193,6 +1227,7 @@
       if (cm !== lastClientMode) {
         lastClientMode = cm;
         updateView();
+        updateAppBadge();
       }
     }).observe(document.body, { attributes: true, attributeFilter: ['class'] });
 
@@ -2523,6 +2558,10 @@
   // --- 3) APP BADGING API (bollino numerico sull'icona PWA) ---
   function updateAppBadge() {
     if (!('setAppBadge' in navigator)) return;
+    if (document.body.classList.contains('client-mode') || (window.PVApp && window.PVApp.state && window.PVApp.state.clientMode)) {
+      if (typeof navigator.clearAppBadge === 'function') navigator.clearAppBadge().catch(() => {});
+      return;
+    }
     if (!window.PVApp || typeof window.PVApp.getAttentionMetrics !== 'function') return;
     try {
       const m = window.PVApp.getAttentionMetrics();
@@ -2736,23 +2775,452 @@
     }
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.addEventListener('message', (ev) => {
-        if (ev.data && ev.data.type === 'PV_NAVIGATE_VIEW' && ev.data.view && window.PVApp) {
+        if (!ev.data) return;
+        if (ev.data.type === 'PV_NAVIGATE_VIEW' && ev.data.view && window.PVApp) {
           window.PVApp.switchView(ev.data.view);
+        } else if (ev.data.type === 'PV_BG_SYNC_REQUEST' && window.PVApp && typeof window.PVApp.syncNow === 'function') {
+          if (isUnlocked()) window.PVApp.syncNow({ silent: true, checkMetaFirst: false });
         }
       });
     }
   }
 
-  // --- 5) WINDOW CONTROLS OVERLAY (barra titolo desktop integrata) ---
+  // --- 5) WINDOW CONTROLS OVERLAY ATTIVA (barra titolo desktop integrata) ---
+  function syncWcoBar() {
+    const bar = $('pv-wco-bar');
+    if (!bar) return;
+    const comp = textOf('brand-name-display') || 'PartVault Studio';
+    const titleEl = $('pv-wco-title');
+    if (titleEl) titleEl.textContent = comp;
+    const dot = $('sync-dot');
+    const st = !dot ? '' : dot.classList.contains('syncing') ? 'syncing'
+      : dot.classList.contains('pending') ? 'pending' : dot.classList.contains('connected') ? 'connected' : '';
+    const wcoSync = $('pv-wco-sync');
+    if (wcoSync) {
+      wcoSync.dataset.state = st;
+      const lbl = textOf('sync-status-text') || 'Locale';
+      wcoSync.title = lbl;
+      const txtEl = wcoSync.querySelector('span');
+      if (txtEl) txtEl.textContent = st === 'syncing' ? 'Sync…' : st === 'pending' ? 'Da sincronizzare' : st === 'connected' ? 'Drive OK' : 'Locale';
+    }
+  }
+
   function setupWindowControlsOverlay() {
     const wco = navigator.windowControlsOverlay;
+    if (!wco) return;
+    if (!$('pv-wco-bar')) {
+      const bar = document.createElement('div');
+      bar.id = 'pv-wco-bar';
+      bar.setAttribute('aria-label', 'Barra finestra PartVault');
+      bar.innerHTML =
+        '<div class="pv-wco-brand">' +
+          '<img src="icons/icon48.png" alt="" width="16" height="16">' +
+          '<span id="pv-wco-title">PartVault Studio</span>' +
+        '</div>' +
+        '<button type="button" id="pv-wco-search" class="pv-wco-search" title="Ricerca rapida e comandi (Ctrl+K)">' +
+          '<span>Cerca ricambi, quote o comandi…</span><kbd>Ctrl+K</kbd>' +
+        '</button>' +
+        '<button type="button" id="pv-wco-sync" class="pv-wco-sync" title="Sincronizza con Google Drive">' +
+          '<i></i><span>Locale</span>' +
+        '</button>';
+      document.body.appendChild(bar);
+      $('pv-wco-search').addEventListener('click', () => {
+        if (!isUnlocked()) return;
+        if (window.PVApp && typeof window.PVApp.openCommandPalette === 'function') {
+          window.PVApp.openCommandPalette();
+        }
+      });
+      $('pv-wco-sync').addEventListener('click', () => {
+        if (!isUnlocked()) return;
+        const btn = $('btn-sync-now');
+        if (btn) btn.click();
+      });
+    }
     const apply = () => {
       const visible = !!(wco && wco.visible);
       document.body.classList.toggle('pv-wco', visible);
+      if (visible) syncWcoBar();
     };
     apply();
-    if (wco && typeof wco.addEventListener === 'function') {
+    if (typeof wco.addEventListener === 'function') {
       wco.addEventListener('geometrychange', apply);
+    }
+    const dot = $('sync-dot');
+    if (dot) new MutationObserver(syncWcoBar).observe(dot, { attributes: true, attributeFilter: ['class'] });
+    const stTxt = $('sync-status-text');
+    if (stTxt) new MutationObserver(syncWcoBar).observe(stTxt, { childList: true, characterData: true, subtree: true });
+  }
+
+  // --- 6) DOCUMENT PICTURE-IN-PICTURE (Scheda floating sempre in primo piano per CAD / Slicer) ---
+  let activePipWindow = null;
+
+  function escHtmlPip(s) {
+    return String(s || '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+
+  async function openPartInPip(partId) {
+    if (!('documentPictureInPicture' in window) || !window.PVApp) return;
+    const part = (window.PVApp.parts() || []).find((p) => p.id === partId);
+    if (!part) return;
+
+    try {
+      if (activePipWindow && !activePipWindow.closed) {
+        try { activePipWindow.close(); } catch { /* ignore */ }
+      }
+      const pipWin = await window.documentPictureInPicture.requestWindow({ width: 360, height: 520 });
+      activePipWindow = pipWin;
+      const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+      const doc = pipWin.document;
+      doc.title = `${part.id} · ${part.name || 'Scheda'}`;
+
+      const style = doc.createElement('style');
+      style.textContent =
+        `*{box-sizing:border-box;margin:0;padding:0;font-family:"Fira Sans",system-ui,sans-serif}` +
+        `body{background:${isDark ? '#0E1821' : '#F4F5F3'};color:${isDark ? '#E7ECEF' : '#13212D'};padding:14px;font-size:13px;line-height:1.45}` +
+        `.head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}` +
+        `.chips{display:flex;gap:6px;align-items:center;flex-wrap:wrap}` +
+        `.chip{background:${isDark ? '#1D2E3C' : '#13212D'};color:#E2A93B;font-weight:700;font-size:11px;padding:3px 7px;border-radius:6px;font-family:ui-monospace,monospace}` +
+        `.rev{background:${isDark ? 'rgba(226,169,59,0.16)' : 'rgba(143,95,12,0.14)'};color:${isDark ? '#E8B04A' : '#8F5F0C'};font-weight:700;font-size:11px;padding:3px 7px;border-radius:6px}` +
+        `.name{font-size:16px;font-weight:800;margin-bottom:2px}` +
+        `.sub{font-size:12px;color:${isDark ? '#8A99A6' : '#55636E'};margin-bottom:10px}` +
+        `.photo{width:100%;max-height:145px;object-fit:contain;border-radius:10px;background:${isDark ? '#142029' : '#E6E9E6'};margin-bottom:10px;display:block}` +
+        `.card{background:${isDark ? '#142029' : '#FFFFFF'};border:1px solid ${isDark ? 'rgba(196,214,230,0.12)' : 'rgba(19,33,45,0.12)'};border-radius:10px;padding:10px;margin-bottom:10px}` +
+        `.row{display:flex;justify-content:space-between;gap:8px;padding:4px 0;border-bottom:1px solid ${isDark ? 'rgba(196,214,230,0.07)' : 'rgba(19,33,45,0.07)'}}` +
+        `.row:last-child{border-bottom:none}` +
+        `.lbl{color:${isDark ? '#8A99A6' : '#55636E'};font-size:12px}` +
+        `.val{font-weight:600;text-align:right}` +
+        `.stock-bar{display:flex;align-items:center;justify-content:space-between;gap:8px}` +
+        `.stepper{display:flex;align-items:center;gap:8px}` +
+        `button{cursor:pointer;border:1px solid ${isDark ? 'rgba(196,214,230,0.18)' : 'rgba(19,33,45,0.18)'};background:${isDark ? '#1A2833' : '#F1F3F0'};color:inherit;border-radius:7px;padding:4px 10px;font-weight:700;font-size:12px}` +
+        `button:hover{border-color:#E2A93B}` +
+        `.notes{white-space:pre-wrap;font-size:12px;color:${isDark ? '#C5D1DA' : '#2D3C48'}}`;
+      doc.head.appendChild(style);
+
+      const renderPip = () => {
+        const cur = (window.PVApp.parts() || []).find((p) => p.id === partId) || part;
+        const fil = cur.filamentId ? window.PVApp.findFilamentById(cur.filamentId) : null;
+        const prn = cur.printerId ? window.PVApp.findPrinterById(cur.printerId) : null;
+        const mat = typeof window.PVApp.getPartMaterial === 'function' ? window.PVApp.getPartMaterial(cur) : (cur.material || '');
+        const imgEl = $('psm-main-photo');
+        const photoSrc = (imgEl && !imgEl.classList.contains('hidden') && imgEl.src) ? imgEl.src : '';
+        const stockNum = Number(cur.stock || 0);
+
+        const specRows = [
+          ['Misure', cur.dimensions || '—'],
+          ['Materiale', mat || '—'],
+          ['Filamento', fil ? [fil.code, fil.model, fil.colorName].filter(Boolean).join(' · ') : '—'],
+          ['Stampante', prn ? prn.name : '—'],
+          ['Tempo stampa', cur.printTime || '—'],
+          ['Peso', cur.weight ? `${cur.weight} g` : '—'],
+          ['Ubicazione', cur.stockLocation || '—']
+        ].filter(([, v]) => v && v !== '—');
+
+        doc.body.innerHTML =
+          `<div class="head"><div class="chips"><span class="chip">${escHtmlPip(cur.id)}</span><span class="rev">${escHtmlPip(cur.revision || 'Rev. A')}</span></div>` +
+          `${cur.dimensions ? '<button type="button" id="pip-copy-dim">Copia quote</button>' : ''}</div>` +
+          `<div class="name">${escHtmlPip(cur.name || cur.id)}</div>` +
+          `<div class="sub">${escHtmlPip(cur.model ? `${cur.brand} · ${cur.model}` : (cur.brand || ''))}</div>` +
+          `${photoSrc ? `<img class="photo" src="${escHtmlPip(photoSrc)}" alt="">` : ''}` +
+          `<div class="card stock-bar"><span class="lbl">Giacenza a scaffale</span><div class="stepper"><button type="button" id="pip-dec">−</button><strong id="pip-stock">${stockNum}</strong><button type="button" id="pip-inc">+</button></div></div>` +
+          `<div class="card">${specRows.map(([k, v]) => `<div class="row"><span class="lbl">${escHtmlPip(k)}</span><span class="val">${escHtmlPip(v)}</span></div>`).join('') || '<div class="lbl">Nessuna specifica tecnica</div>'}</div>` +
+          `${cur.notes ? `<div class="card"><div class="lbl" style="margin-bottom:4px">Note tecniche officina</div><div class="notes">${escHtmlPip(cur.notes)}</div></div>` : ''}`;
+
+        const btnCopy = doc.getElementById('pip-copy-dim');
+        if (btnCopy) {
+          btnCopy.addEventListener('click', () => {
+            navigator.clipboard.writeText(cur.dimensions || '').then(() => {
+              btnCopy.textContent = 'Copiate ✓';
+              setTimeout(() => { if (!pipWin.closed) btnCopy.textContent = 'Copia quote'; }, 1200);
+            }).catch(() => {});
+          });
+        }
+        const btnDec = doc.getElementById('pip-dec');
+        const btnInc = doc.getElementById('pip-inc');
+        if (btnDec) btnDec.addEventListener('click', async () => { await window.PVApp.adjustStock(cur.id, -1); renderPip(); });
+        if (btnInc) btnInc.addEventListener('click', async () => { await window.PVApp.adjustStock(cur.id, 1); renderPip(); });
+      };
+
+      renderPip();
+      const unsub = typeof window.PVApp.onChange === 'function' ? window.PVApp.onChange(() => { if (!pipWin.closed) renderPip(); }) : null;
+      pipWin.addEventListener('pagehide', () => {
+        if (unsub) unsub();
+        if (activePipWindow === pipWin) activePipWindow = null;
+      });
+    } catch (err) {
+      toast('Impossibile aprire la finestra floating (PiP): ' + (err && err.message ? err.message : err), 'error');
+    }
+  }
+
+  function setupDocumentPip() {
+    const btn = $('btn-psm-pip');
+    if (!btn) return;
+    if (!('documentPictureInPicture' in window)) {
+      btn.classList.add('hidden');
+      return;
+    }
+    btn.classList.remove('hidden');
+    btn.addEventListener('click', () => {
+      const pid = (window.PVApp && typeof window.PVApp.getCurrentSummaryPartId === 'function')
+        ? window.PVApp.getCurrentSummaryPartId()
+        : textOf('psm-id');
+      if (pid) openPartInPip(pid);
+    });
+  }
+
+  // --- 7) DETTATURA VOCALE OFFICINA (Web Speech API) ---
+  function setupVoiceDictation() {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) return;
+    let activeRec = null;
+    let activeBtn = null;
+
+    const stopActive = () => {
+      if (activeRec) {
+        try { activeRec.stop(); } catch { /* ignore */ }
+        activeRec = null;
+      }
+      if (activeBtn) {
+        activeBtn.classList.remove('is-recording');
+        activeBtn.setAttribute('aria-pressed', 'false');
+        activeBtn = null;
+      }
+    };
+
+    const attachMic = (fieldId, label) => {
+      const field = $(fieldId);
+      if (!field || field.dataset.pvMicAttached) return;
+      field.dataset.pvMicAttached = '1';
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'pv-mic-btn';
+      btn.title = `Detta vocalmente (${label})`;
+      btn.setAttribute('aria-label', `Detta vocalmente ${label}`);
+      btn.setAttribute('aria-pressed', 'false');
+      btn.innerHTML = '<svg class="ico ico-sm" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/><line x1="12" y1="17" x2="12" y2="22"/><line x1="8" y1="22" x2="16" y2="22"/></svg>';
+
+      if (field.tagName === 'TEXTAREA') {
+        const wrap = document.createElement('div');
+        wrap.className = 'pv-mic-wrap';
+        field.parentNode.insertBefore(wrap, field);
+        wrap.appendChild(field);
+        wrap.appendChild(btn);
+      } else {
+        field.insertAdjacentElement('afterend', btn);
+      }
+
+      btn.addEventListener('click', () => {
+        if (activeBtn === btn) {
+          stopActive();
+          return;
+        }
+        stopActive();
+        try {
+          const rec = new SR();
+          rec.lang = 'it-IT';
+          rec.continuous = false;
+          rec.interimResults = false;
+          activeRec = rec;
+          activeBtn = btn;
+          btn.classList.add('is-recording');
+          btn.setAttribute('aria-pressed', 'true');
+          buzz(8);
+
+          rec.onresult = (ev) => {
+            let chunk = '';
+            for (let i = ev.resultIndex; i < ev.results.length; i++) {
+              if (ev.results[i].isFinal && ev.results[i][0]) {
+                chunk += ev.results[i][0].transcript;
+              }
+            }
+            const clean = chunk.trim();
+            if (clean) {
+              const prev = field.value.trim();
+              field.value = prev ? (prev + (/[.!?]$/.test(prev) ? ' ' : '. ') + clean) : clean;
+              field.dispatchEvent(new Event('input', { bubbles: true }));
+              toast('Nota dettata inserita.', 'success');
+            }
+          };
+          rec.onerror = (ev) => {
+            if (ev && ev.error && ev.error !== 'no-speech' && ev.error !== 'aborted') {
+              toast('Dettatura vocale non disponibile: ' + ev.error, 'error');
+            }
+            stopActive();
+          };
+          rec.onend = () => {
+            if (activeRec === rec) stopActive();
+          };
+          rec.start();
+        } catch {
+          stopActive();
+          toast('Microfono non accessibile su questo browser.', 'error');
+        }
+      });
+    };
+
+    attachMic('f-notes', 'Note tecniche');
+    attachMic('f-client-notes', 'Descrizione cliente');
+    attachMic('f-rev-note-input', 'Nota revisione');
+
+    const edModal = $('editor-modal');
+    if (edModal) {
+      new MutationObserver(() => {
+        if (edModal.classList.contains('hidden')) stopActive();
+      }).observe(edModal, { attributes: true, attributeFilter: ['class'] });
+    }
+  }
+
+  // --- 8) CARTELLA DI LAVORO LOCALE PC (File System Access API + PartDB handles) ---
+  const LOCAL_DIR_KEY = 'pv_local_workshop_dir';
+  let localDirHandle = null;
+
+  function syncLocalFolderUI() {
+    const box = $('local-folder-box');
+    if (!box) return;
+    const supported = typeof window.showDirectoryPicker === 'function';
+    box.classList.toggle('hidden', !supported);
+    if (!supported) return;
+
+    const badge = $('local-folder-status-badge');
+    const txt = $('local-folder-status-text');
+    const pickBtn = $('btn-local-folder-pick');
+    const clearBtn = $('btn-local-folder-clear');
+
+    if (localDirHandle) {
+      if (badge) { badge.textContent = localDirHandle.name || 'Collegata'; badge.classList.add('is-ok'); }
+      if (txt) txt.textContent = `Cartella attiva: "${localDirHandle.name}". I backup .zip e il tasto "Salva 3D in cartella" scrivono direttamente qui.`;
+      if (pickBtn) pickBtn.textContent = 'Cambia cartella';
+      if (clearBtn) clearBtn.classList.remove('hidden');
+    } else {
+      if (badge) { badge.textContent = 'Non collegata'; badge.classList.remove('is-ok'); }
+      if (txt) txt.textContent = 'Collega una cartella del PC (es. progetti Bambu Studio o backup) per salvare file 3D e backup .zip con un clic senza passare da Download.';
+      if (pickBtn) pickBtn.textContent = 'Scegli cartella';
+      if (clearBtn) clearBtn.classList.add('hidden');
+    }
+    syncPsmSaveLocalButton();
+  }
+
+  function syncPsmSaveLocalButton() {
+    const btn = $('btn-psm-save-local');
+    if (!btn) return;
+    if (!localDirHandle || !window.PVApp) {
+      btn.classList.add('hidden');
+      return;
+    }
+    const pid = typeof window.PVApp.getCurrentSummaryPartId === 'function' ? window.PVApp.getCurrentSummaryPartId() : textOf('psm-id');
+    const part = (window.PVApp.parts() || []).find((p) => p.id === pid);
+    const ref = part && typeof window.PVApp.getFirst3DFileRef === 'function' ? window.PVApp.getFirst3DFileRef(part) : null;
+    btn.classList.toggle('hidden', !ref);
+  }
+
+  async function ensureLocalDirPermission() {
+    if (!localDirHandle) return false;
+    try {
+      const q = await localDirHandle.queryPermission({ mode: 'readwrite' });
+      if (q === 'granted') return true;
+      const r = await localDirHandle.requestPermission({ mode: 'readwrite' });
+      return r === 'granted';
+    } catch {
+      return false;
+    }
+  }
+
+  async function saveBlobToLocalFolder(filename, blob, { silent = false } = {}) {
+    if (!localDirHandle || !blob) return false;
+    const okPerm = await ensureLocalDirPermission();
+    if (!okPerm) {
+      if (!silent) toast('Permesso scrittura sulla cartella locale negato.', 'error');
+      return false;
+    }
+    try {
+      const safeName = String(filename || 'file.bin').replace(/[<>:"/\\|?*]/g, '_');
+      const fh = await localDirHandle.getFileHandle(safeName, { create: true });
+      const writable = await fh.createWritable();
+      await writable.write(blob);
+      await writable.close();
+      if (!silent) toast(`Salvato in "${localDirHandle.name}/${safeName}".`, 'success');
+      return true;
+    } catch (err) {
+      if (!silent) toast('Errore salvataggio locale: ' + (err && err.message ? err.message : err), 'error');
+      return false;
+    }
+  }
+
+  window.PVLocalFolder = {
+    hasFolder: () => !!localDirHandle,
+    getName: () => (localDirHandle && localDirHandle.name) || '',
+    saveBlob: saveBlobToLocalFolder
+  };
+
+  async function setupLocalWorkshopFolder() {
+    if (typeof window.showDirectoryPicker !== 'function') {
+      syncLocalFolderUI();
+      return;
+    }
+    try {
+      if (typeof PartDB !== 'undefined' && typeof PartDB.getCache === 'function') {
+        const rec = await PartDB.getCache(LOCAL_DIR_KEY);
+        if (rec && rec.value && typeof rec.value.getFileHandle === 'function') {
+          localDirHandle = rec.value;
+        }
+      }
+    } catch { /* ignore */ }
+    syncLocalFolderUI();
+
+    const pickBtn = $('btn-local-folder-pick');
+    if (pickBtn) {
+      pickBtn.addEventListener('click', async () => {
+        try {
+          const handle = await window.showDirectoryPicker({ mode: 'readwrite' });
+          if (!handle) return;
+          localDirHandle = handle;
+          if (typeof PartDB !== 'undefined' && typeof PartDB.setCache === 'function') {
+            await PartDB.setCache(LOCAL_DIR_KEY, handle);
+          }
+          syncLocalFolderUI();
+          toast(`Cartella locale "${handle.name}" collegata!`, 'success');
+        } catch (err) {
+          if (err && err.name !== 'AbortError') {
+            toast('Impossibile collegare la cartella locale.', 'error');
+          }
+        }
+      });
+    }
+
+    const clearBtn = $('btn-local-folder-clear');
+    if (clearBtn) {
+      clearBtn.addEventListener('click', async () => {
+        localDirHandle = null;
+        if (typeof PartDB !== 'undefined' && typeof PartDB.deleteCache === 'function') {
+          await PartDB.deleteCache(LOCAL_DIR_KEY);
+        }
+        syncLocalFolderUI();
+        toast('Cartella locale scollegata.', 'info');
+      });
+    }
+
+    const save3dBtn = $('btn-psm-save-local');
+    if (save3dBtn) {
+      save3dBtn.addEventListener('click', async () => {
+        if (!localDirHandle || !window.PVApp) return;
+        const pid = typeof window.PVApp.getCurrentSummaryPartId === 'function' ? window.PVApp.getCurrentSummaryPartId() : textOf('psm-id');
+        const part = (window.PVApp.parts() || []).find((p) => p.id === pid);
+        const ref = part && typeof window.PVApp.getFirst3DFileRef === 'function' ? window.PVApp.getFirst3DFileRef(part) : null;
+        if (!ref) { toast('Nessun file 3D allegato a questa scheda.', 'info'); return; }
+        const rec = typeof window.PVApp.getPartFileBlob === 'function' ? await window.PVApp.getPartFileBlob(ref.id) : null;
+        if (!rec || !rec.blob) {
+          toast('File 3D non ancora scaricato su questo dispositivo: aprilo prima nel Viewer 3D.', 'info');
+          return;
+        }
+        await saveBlobToLocalFolder(ref.name || `${part.id}.3mf`, rec.blob, { silent: false });
+      });
+    }
+
+    const psm = $('part-summary-modal');
+    if (psm) {
+      new MutationObserver(() => {
+        if (!psm.classList.contains('hidden')) syncPsmSaveLocalButton();
+      }).observe(psm, { attributes: true, attributeFilter: ['class'] });
     }
   }
 
@@ -2766,6 +3234,9 @@
     setupKeypad();
     setupMobileKeyboardUX();
     setupWindowControlsOverlay();
+    setupDocumentPip();
+    setupVoiceDictation();
+    setupLocalWorkshopFolder();
     setupFileHandlersQueue();
     setupBiometricUnlock();
     setupSystemNotifications();
@@ -2798,6 +3269,8 @@
       await consumeIncomingShareCache();
       await applyPendingShare();
       await applyPendingAction();
+      await applyPendingProtocol();
+      syncWcoBar();
       flushQueuedIncomingFiles();
       setTimeout(evaluateWorkshopNotifications, 1800);
     });

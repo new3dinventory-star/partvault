@@ -1,8 +1,8 @@
-// PartVault Studio PWA — service worker v9.3.6
+// PartVault Studio PWA — service worker v9.3.8
 // Per pubblicare un aggiornamento incrementa VERSION.
 // L'installazione scarica i file scavalcando la cache HTTP del browser (GitHub Pages
 // la tiene 10 minuti): senza { cache: 'reload' } la nuova versione partiva con file vecchi.
-const VERSION = 'pv-studio-9.3.6-app1';
+const VERSION = 'pv-studio-9.3.8-app1';
 const SHARE_CACHE = 'pv-share-incoming-v1';
 const ASSETS = [
   './',
@@ -24,6 +24,7 @@ const ASSETS = [
   './color_matcher.js',
   './spool_recognizer.js',
   './client_card_share.js',
+  './fuzzy_search.js',
   './sync_merge.js',
   './drive_sync.js',
   './spoolmandb.js',
@@ -146,6 +147,18 @@ async function handleIncomingSharePost(request) {
   }
   return Response.redirect('./?incoming-share=1', 303);
 }
+
+self.addEventListener('sync', (event) => {
+  if (!event || event.tag !== 'pv-drive-sync') return;
+  event.waitUntil((async () => {
+    const allClients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    for (const client of allClients) {
+      try {
+        client.postMessage({ type: 'PV_BG_SYNC_REQUEST' });
+      } catch (e) {}
+    }
+  })());
+});
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();

@@ -1450,8 +1450,40 @@
     return part.photos.find((ph) => ph.isCover) || part.photos[0];
   }
 
-  function openModal(id) { $(id).classList.remove('hidden'); }
-  function closeModal(id) { $(id).classList.add('hidden'); }
+  function withViewTransition(fn) {
+    const canVT = typeof document.startViewTransition === 'function'
+      && document.body.dataset.pvAppReady === '1'
+      && !document.hidden
+      && !(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    if (!canVT) {
+      fn();
+      return;
+    }
+    try {
+      document.startViewTransition(() => { fn(); });
+    } catch {
+      fn();
+    }
+  }
+
+  function openModal(id) {
+    const el = $(id);
+    if (!el) return;
+    if (id === 'part-summary-modal' && el.classList.contains('hidden')) {
+      withViewTransition(() => el.classList.remove('hidden'));
+    } else {
+      el.classList.remove('hidden');
+    }
+  }
+  function closeModal(id) {
+    const el = $(id);
+    if (!el) return;
+    if (id === 'part-summary-modal' && !el.classList.contains('hidden')) {
+      withViewTransition(() => el.classList.add('hidden'));
+    } else {
+      el.classList.add('hidden');
+    }
+  }
 
   function setEditorDirty(flag) {
     state.editorDirty = !!flag;
@@ -1464,6 +1496,13 @@
     updateSyncStatusUI();
     scheduleAutoSyncPush(900);
     broadcastDataChanged('sync-pending');
+    try {
+      if ('serviceWorker' in navigator && 'SyncManager' in window) {
+        navigator.serviceWorker.ready.then((reg) => {
+          if (reg && reg.sync) reg.sync.register('pv-drive-sync').catch(() => {});
+        }).catch(() => {});
+      }
+    } catch { /* ignore */ }
   }
 
   // ---------- Readable Taxonomy Engine ----------
@@ -1735,17 +1774,22 @@
   // ---------- View Navigation ----------
   function switchView(viewName) {
     if (state.clientMode && viewName !== 'catalog') return;
+    const prevView = state.activeView;
     state.activeView = viewName;
 
-    document.querySelectorAll('#main-nav-tabs .nav-item').forEach((btn) => {
-      btn.classList.toggle('active', btn.dataset.view === viewName);
-    });
-    requestAnimationFrame(() => syncSlidingTabInk($('main-nav-tabs'), '.nav-item.active'));
+    const applyViewDom = () => {
+      document.querySelectorAll('#main-nav-tabs .nav-item').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.view === viewName);
+      });
+      requestAnimationFrame(() => syncSlidingTabInk($('main-nav-tabs'), '.nav-item.active'));
 
-    ['dashboard', 'catalog', 'queue', 'filaments', 'assets', 'settings'].forEach((v) => {
-      const sec = $('view-' + v);
-      if (sec) sec.classList.toggle('hidden', v !== viewName);
-    });
+      ['dashboard', 'catalog', 'queue', 'filaments', 'assets', 'settings'].forEach((v) => {
+        const sec = $('view-' + v);
+        if (sec) sec.classList.toggle('hidden', v !== viewName);
+      });
+    };
+    if (prevView && prevView !== viewName) withViewTransition(applyViewDom);
+    else applyViewDom();
 
     const labels = { dashboard: 'Dashboard', catalog: 'Ricambi', queue: 'Ordini', filaments: 'Filamenti', assets: 'Archivio', settings: 'Impostazioni' };
     $('topbar-view-label').textContent = labels[viewName] || 'Studio';
@@ -3841,7 +3885,11 @@
   }
 
   function getFilteredParts() {
-    const q = state.search.trim().toLowerCase();
+    const qRaw = state.search.trim();
+    const q = qRaw.toLowerCase();
+    const pvSearch = window.PVSearch || null;
+    const scoreMap = q ? new Map() : null;
+
     let list = state.parts.filter((p) => {
       if (state.clientMode && state.settings.hideWipInClientMode !== false && p.status === 'Da sistemare') {
         return false;
@@ -3858,18 +3906,40 @@
       if (state.brandFilter && (p.brand || '').trim().toLowerCase() !== state.brandFilter.toLowerCase()) return false;
       if (state.modelFilter && (p.model || '').trim().toLowerCase() !== state.modelFilter.toLowerCase()) return false;
       if (q) {
-        const hay = [
-          p.id, p.revision, p.name, p.brand, p.model, getPartMaterial(p), p.dimensions, p.clientNotes,
-          state.clientMode ? '' : p.printTime,
-          state.clientMode ? '' : p.stockLocation,
-          state.clientMode ? '' : p.notes
-        ].filter(Boolean).join(' ').toLowerCase();
-        if (!hay.includes(q)) return false;
+        if (pvSearch && typeof pvSearch.scoreFields === 'function') {
+          const sc = pvSearch.scoreFields(qRaw, [
+            { text: p.id, weight: 4.5 },
+            { text: p.name, weight: 3.5 },
+            { text: p.brand, weight: 2.2 },
+            { text: p.model, weight: 2.2 },
+            { text: getPartMaterial(p), weight: 1.8 },
+            { text: p.dimensions, weight: 1.8 },
+            { text: p.revision, weight: 1.2 },
+            { text: p.clientNotes, weight: 1.1 },
+            { text: state.clientMode ? '' : p.stockLocation, weight: 1.6 },
+            { text: state.clientMode ? '' : p.printTime, weight: 1.0 },
+            { text: state.clientMode ? '' : p.notes, weight: 1.0 }
+          ], p.dimensions || '');
+          if (sc <= 0) return false;
+          scoreMap.set(p.id, sc);
+        } else {
+          const hay = [
+            p.id, p.revision, p.name, p.brand, p.model, getPartMaterial(p), p.dimensions, p.clientNotes,
+            state.clientMode ? '' : p.printTime,
+            state.clientMode ? '' : p.stockLocation,
+            state.clientMode ? '' : p.notes
+          ].filter(Boolean).join(' ').toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
       }
       return true;
     });
 
     list.sort((a, b) => {
+      if (scoreMap) {
+        const dScore = (scoreMap.get(b.id) || 0) - (scoreMap.get(a.id) || 0);
+        if (Math.abs(dScore) > 0.5) return dScore;
+      }
       switch (state.sortBy) {
         case 'name-asc': return (a.name || '').localeCompare(b.name || '', 'it');
         case 'id-asc': return (a.id || '').localeCompare(b.id || '', 'it');
@@ -4535,8 +4605,10 @@
           part ? part.brand : '', part ? part.model : '',
           fil ? `${fil.code} ${fil.model} ${fil.colorName} ${fil.location}` : '',
           prn ? prn.name : ''
-        ].filter(Boolean).join(' ').toLowerCase();
-        if (!hay.includes(q)) return false;
+        ].filter(Boolean).join(' ');
+        if (window.PVSearch && typeof window.PVSearch.matchText === 'function') {
+          if (!window.PVSearch.matchText(state.search, hay)) return false;
+        } else if (!hay.toLowerCase().includes(q)) return false;
       }
       return true;
     });
@@ -5741,7 +5813,10 @@
   }
 
   function getFilteredFilaments() {
-    const q = state.search.trim().toLowerCase();
+    const qRaw = state.search.trim();
+    const q = qRaw.toLowerCase();
+    const pvSearch = window.PVSearch || null;
+    const scoreMap = q ? new Map() : null;
     const active = getActiveFilaments();
     const list = active.filter((f) => {
       const st = normalizeFilamentAvailability(f.availability);
@@ -5755,15 +5830,35 @@
       }
       if (state.filLocationFilter && (f.location || '').trim() !== state.filLocationFilter) return false;
       if (q) {
-        const hay = [f.code, f.barcode, f.model, f.type, f.colorName, st, f.location, f.purchaseUrl, f.notes]
-          .filter(Boolean).join(' ').toLowerCase();
-        if (!hay.includes(q)) return false;
+        if (pvSearch && typeof pvSearch.scoreFields === 'function') {
+          const sc = pvSearch.scoreFields(qRaw, [
+            { text: f.code, weight: 4.5 },
+            { text: f.barcode, weight: 4.0 },
+            { text: f.model, weight: 2.8 },
+            { text: f.type, weight: 2.5 },
+            { text: f.colorName, weight: 2.5 },
+            { text: st, weight: 1.5 },
+            { text: f.location, weight: 1.8 },
+            { text: f.notes, weight: 1.0 },
+            { text: f.purchaseUrl, weight: 0.6 }
+          ]);
+          if (sc <= 0) return false;
+          scoreMap.set(f.id, sc);
+        } else {
+          const hay = [f.code, f.barcode, f.model, f.type, f.colorName, st, f.location, f.purchaseUrl, f.notes]
+            .filter(Boolean).join(' ').toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
       }
       return true;
     });
 
     const availRank = { 'Esaurito': 0, 'In esaurimento': 1, 'In ordine': 2, 'Disponibile': 3 };
     list.sort((a, b) => {
+      if (scoreMap) {
+        const dScore = (scoreMap.get(b.id) || 0) - (scoreMap.get(a.id) || 0);
+        if (Math.abs(dScore) > 0.5) return dScore;
+      }
       switch (state.filSortBy) {
         case 'grade-desc': {
           const ga = normalizeReliabilityGrade(a.reliabilityGrade);
@@ -9721,6 +9816,67 @@
     }, secs * 1000);
   }
 
+  function applySyncedTeamMeta(src) {
+    if (!src || typeof src !== 'object') return false;
+    let changed = false;
+    if (src.sheetsSpreadsheetId && !state.settings.sheetsSpreadsheetId) {
+      state.settings.sheetsSpreadsheetId = src.sheetsSpreadsheetId;
+      changed = true;
+    }
+    if (src.studioBrand && typeof src.studioBrand === 'object') {
+      const bTs = Date.parse(src.studioBrand.customLogoUpdatedAt || 0) || 0;
+      const lTs = Date.parse(state.settings.customLogoUpdatedAt || 0) || 0;
+      if (bTs > lTs || (!state.settings.customLogo && src.studioBrand.customLogo)) {
+        state.settings.customLogo = src.studioBrand.customLogo || '';
+        state.settings.customLogoUpdatedAt = src.studioBrand.customLogoUpdatedAt || '';
+        applyThemeAndBrand();
+        changed = true;
+      }
+    }
+    let teamSettingsUpdated = false;
+    if (src.studioSettings && typeof src.studioSettings === 'object') {
+      const rTs = Date.parse(src.studioSettings.updatedAt || 0) || 0;
+      const lTs = Date.parse(state.settings.studioSettingsUpdatedAt || 0) || 0;
+      if (rTs > lTs || (lTs === 0 && rTs > 0)) {
+        const ss = src.studioSettings;
+        if (ss.companyName) state.settings.companyName = String(ss.companyName);
+        if (ss.idFormat) state.settings.idFormat = String(ss.idFormat);
+        if (ss.qrLabelFormat) state.settings.qrLabelFormat = String(ss.qrLabelFormat);
+        if (ss.defaultFilamentRate !== undefined && !isNaN(Number(ss.defaultFilamentRate))) state.settings.defaultFilamentRate = Number(ss.defaultFilamentRate);
+        if (ss.defaultPrinterWear !== undefined && !isNaN(Number(ss.defaultPrinterWear))) state.settings.defaultPrinterWear = Number(ss.defaultPrinterWear);
+        if (ss.defaultPrinterWatts !== undefined && !isNaN(Number(ss.defaultPrinterWatts))) state.settings.defaultPrinterWatts = Number(ss.defaultPrinterWatts);
+        if (ss.defaultEnergyRate !== undefined && !isNaN(Number(ss.defaultEnergyRate))) state.settings.defaultEnergyRate = Number(ss.defaultEnergyRate);
+        if (typeof ss.compressPhotos === 'boolean') state.settings.compressPhotos = ss.compressPhotos;
+        if (typeof ss.hideWipInClientMode === 'boolean') state.settings.hideWipInClientMode = ss.hideWipInClientMode;
+        if (ss.geminiModel) state.settings.geminiModel = (typeof DriveSync.normalizeGeminiModel === 'function' ? DriveSync.normalizeGeminiModel(ss.geminiModel) : String(ss.geminiModel));
+        if (ss.whatsappNumber !== undefined) state.settings.whatsappNumber = String(ss.whatsappNumber || '');
+        if (ss.catalogSubtitle !== undefined) state.settings.catalogSubtitle = String(ss.catalogSubtitle || '');
+        if (ss.publicCatalogToken !== undefined) state.settings.publicCatalogToken = String(ss.publicCatalogToken || '');
+        state.settings.studioSettingsUpdatedAt = ss.updatedAt || new Date().toISOString();
+        teamSettingsUpdated = true;
+      }
+    }
+    if (src.studioSecurity && typeof src.studioSecurity === 'object' && src.studioSecurity.pinHash) {
+      const rSecTs = Date.parse(src.studioSecurity.updatedAt || 0) || 0;
+      const lSecTs = Date.parse(state.settings.pinUpdatedAt || 0) || 0;
+      if (rSecTs > lSecTs || (lSecTs === 0 && src.studioSecurity.pinHash !== state.settings.pinHash)) {
+        state.settings.pinHash = String(src.studioSecurity.pinHash);
+        if (typeof src.studioSecurity.lockOnStartup === 'boolean') state.settings.lockOnStartup = src.studioSecurity.lockOnStartup;
+        if (src.studioSecurity.autoLockMinutes !== undefined && !isNaN(Number(src.studioSecurity.autoLockMinutes))) {
+          state.settings.autoLockMinutes = Number(src.studioSecurity.autoLockMinutes);
+        }
+        state.settings.pinUpdatedAt = src.studioSecurity.updatedAt || new Date().toISOString();
+        teamSettingsUpdated = true;
+      }
+    }
+    if (teamSettingsUpdated) {
+      applyThemeAndBrand();
+      populateSettingsForm();
+      changed = true;
+    }
+    return changed;
+  }
+
   async function runBackgroundMediaQueue(engine, tasks, oauthContext, silent) {
     const total = (tasks.pendingUploads ? tasks.pendingUploads.length : 0) +
                   (tasks.pendingDownloads ? tasks.pendingDownloads.length : 0);
@@ -9757,6 +9913,9 @@
           state.printQueue = mRes.resyncData.printQueue;
           await Platform.setStorage('printQueue_v1', state.printQueue);
         }
+        if (applySyncedTeamMeta(mRes.resyncData)) {
+          await Platform.setStorage('settings', state.settings);
+        }
       }
 
       if (mRes.remoteModifiedTime) {
@@ -9784,7 +9943,20 @@
     }
   }
 
-  async function runDriveSyncFlow({ forcedEngine = null, silent = false, checkMetaFirst = false } = {}) {
+  async function runDriveSyncFlow(opts = {}) {
+    if (typeof navigator !== 'undefined' && navigator.locks && typeof navigator.locks.request === 'function') {
+      return navigator.locks.request('partvault_drive_sync_v1', { ifAvailable: true }, async (lock) => {
+        if (!lock) {
+          if (!opts.silent) showToast("Sincronizzazione già in corso in un'altra finestra di PartVault.", 'info');
+          return;
+        }
+        return runDriveSyncFlowUnlocked(opts);
+      });
+    }
+    return runDriveSyncFlowUnlocked(opts);
+  }
+
+  async function runDriveSyncFlowUnlocked({ forcedEngine = null, silent = false, checkMetaFirst = false } = {}) {
     const engine = forcedEngine || state.settings.syncEngine || 'bridge';
 
     if (!navigator.onLine) {
@@ -9872,58 +10044,7 @@
         state.printQueue = res.printQueue;
         await Platform.setStorage('printQueue_v1', state.printQueue);
       }
-      if (res.sheetsSpreadsheetId && !state.settings.sheetsSpreadsheetId) {
-        state.settings.sheetsSpreadsheetId = res.sheetsSpreadsheetId;
-      }
-      if (res.studioBrand && typeof res.studioBrand === 'object') {
-        const bTs = Date.parse(res.studioBrand.customLogoUpdatedAt || 0) || 0;
-        const lTs = Date.parse(state.settings.customLogoUpdatedAt || 0) || 0;
-        if (bTs > lTs || (!state.settings.customLogo && res.studioBrand.customLogo)) {
-          state.settings.customLogo = res.studioBrand.customLogo || '';
-          state.settings.customLogoUpdatedAt = res.studioBrand.customLogoUpdatedAt || '';
-          applyThemeAndBrand();
-        }
-      }
-      let teamSettingsUpdated = false;
-      if (res.studioSettings && typeof res.studioSettings === 'object') {
-        const rTs = Date.parse(res.studioSettings.updatedAt || 0) || 0;
-        const lTs = Date.parse(state.settings.studioSettingsUpdatedAt || 0) || 0;
-        if (rTs > lTs || (lTs === 0 && rTs > 0)) {
-          const ss = res.studioSettings;
-          if (ss.companyName) state.settings.companyName = String(ss.companyName);
-          if (ss.idFormat) state.settings.idFormat = String(ss.idFormat);
-          if (ss.qrLabelFormat) state.settings.qrLabelFormat = String(ss.qrLabelFormat);
-          if (ss.defaultFilamentRate !== undefined && !isNaN(Number(ss.defaultFilamentRate))) state.settings.defaultFilamentRate = Number(ss.defaultFilamentRate);
-          if (ss.defaultPrinterWear !== undefined && !isNaN(Number(ss.defaultPrinterWear))) state.settings.defaultPrinterWear = Number(ss.defaultPrinterWear);
-          if (ss.defaultPrinterWatts !== undefined && !isNaN(Number(ss.defaultPrinterWatts))) state.settings.defaultPrinterWatts = Number(ss.defaultPrinterWatts);
-          if (ss.defaultEnergyRate !== undefined && !isNaN(Number(ss.defaultEnergyRate))) state.settings.defaultEnergyRate = Number(ss.defaultEnergyRate);
-          if (typeof ss.compressPhotos === 'boolean') state.settings.compressPhotos = ss.compressPhotos;
-          if (typeof ss.hideWipInClientMode === 'boolean') state.settings.hideWipInClientMode = ss.hideWipInClientMode;
-          if (ss.geminiModel) state.settings.geminiModel = (typeof DriveSync.normalizeGeminiModel === 'function' ? DriveSync.normalizeGeminiModel(ss.geminiModel) : String(ss.geminiModel));
-          if (ss.whatsappNumber !== undefined) state.settings.whatsappNumber = String(ss.whatsappNumber || '');
-          if (ss.catalogSubtitle !== undefined) state.settings.catalogSubtitle = String(ss.catalogSubtitle || '');
-          if (ss.publicCatalogToken !== undefined) state.settings.publicCatalogToken = String(ss.publicCatalogToken || '');
-          state.settings.studioSettingsUpdatedAt = ss.updatedAt || new Date().toISOString();
-          teamSettingsUpdated = true;
-        }
-      }
-      if (res.studioSecurity && typeof res.studioSecurity === 'object' && res.studioSecurity.pinHash) {
-        const rSecTs = Date.parse(res.studioSecurity.updatedAt || 0) || 0;
-        const lSecTs = Date.parse(state.settings.pinUpdatedAt || 0) || 0;
-        if (rSecTs > lSecTs || (lSecTs === 0 && res.studioSecurity.pinHash !== state.settings.pinHash)) {
-          state.settings.pinHash = String(res.studioSecurity.pinHash);
-          if (typeof res.studioSecurity.lockOnStartup === 'boolean') state.settings.lockOnStartup = res.studioSecurity.lockOnStartup;
-          if (res.studioSecurity.autoLockMinutes !== undefined && !isNaN(Number(res.studioSecurity.autoLockMinutes))) {
-            state.settings.autoLockMinutes = Number(res.studioSecurity.autoLockMinutes);
-          }
-          state.settings.pinUpdatedAt = res.studioSecurity.updatedAt || new Date().toISOString();
-          teamSettingsUpdated = true;
-        }
-      }
-      if (teamSettingsUpdated) {
-        applyThemeAndBrand();
-        populateSettingsForm();
-      }
+      applySyncedTeamMeta(res);
       state.settings.lastSyncAt = res.syncedAt;
       if (res.remoteModifiedTime) state.settings.lastRemoteModifiedTime = res.remoteModifiedTime;
       state.settings.hasPendingSync = false;
@@ -10021,7 +10142,7 @@
       };
       const manifest = {
         app: 'PartVault',
-        version: '9.3.6',
+        version: '9.3.8',
         format: 'zip-v1',
         exportedAt: new Date().toISOString(),
         studioPrefs,
@@ -10035,12 +10156,21 @@
       zipEntries.unshift({ name: 'backup.json', data: JSON.stringify(manifest) });
 
       const zipBlob = await Parser3MF.buildZipBlob(zipEntries);
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(zipBlob);
-      a.download = `PartVault_Backup_${new Date().toISOString().slice(0, 10)}.zip`;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(a.href), 3000);
-      showToast(`Backup .zip esportato (${formatBytes(zipBlob.size)}).`, 'success');
+      const fname = `PartVault_Backup_${new Date().toISOString().slice(0, 10)}.zip`;
+      let savedLocal = false;
+      if (window.PVLocalFolder && typeof window.PVLocalFolder.hasFolder === 'function' && window.PVLocalFolder.hasFolder()) {
+        savedLocal = await window.PVLocalFolder.saveBlob(fname, zipBlob, { silent: true });
+      }
+      if (savedLocal) {
+        showToast(`Backup .zip salvato nella cartella locale (${formatBytes(zipBlob.size)}).`, 'success');
+      } else {
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(zipBlob);
+        a.download = fname;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+        showToast(`Backup .zip esportato (${formatBytes(zipBlob.size)}).`, 'success');
+      }
     } catch (err) {
       showToast('Errore export backup: ' + (err && err.message ? err.message : String(err)), 'error');
     }
@@ -10152,10 +10282,25 @@
         ? new Map((await PartDB.getAllParts(true)).map((p) => [p.id, p]))
         : new Map();
       const partsBatch = [];
+      const importRelabels = [];
+      const SyncMerge = window.PVSyncMerge || null;
+      const nowMs = Date.now();
       for (const p of data.parts) {
         if (mode === 'merge') {
           const existing = existingPartsMap.get(p.id);
-          if (existing && (Date.parse(existing.updatedAt || 0) > Date.parse(p.updatedAt || 0))) continue;
+          if (existing) {
+            if (!existing.deleted && !p.deleted && SyncMerge && typeof SyncMerge.mergePartRecords === 'function') {
+              const merged = SyncMerge.mergePartRecords(existing, p, { nowMs });
+              if (merged.changedVsLocal) {
+                partsBatch.push(merged.part);
+                if (Array.isArray(merged.relabels) && merged.relabels.length) {
+                  importRelabels.push(...merged.relabels);
+                }
+              }
+              continue;
+            }
+            if (Date.parse(existing.updatedAt || 0) > Date.parse(p.updatedAt || 0)) continue;
+          }
         }
         partsBatch.push(p);
       }
@@ -10170,6 +10315,7 @@
       }
       await markPendingSync();
       await reloadData();
+      if (importRelabels.length > 0) setTimeout(() => { showRelabelNotices().catch(() => {}); }, 350);
       showToast(`Importazione completata (${imported} schede).`, 'success');
     } catch (err) {
       showToast('Errore importazione: ' + err.message, 'error');
@@ -10254,7 +10400,7 @@
   function buildCommandPaletteItems(queryRaw) {
     const q = String(queryRaw || '').trim().toLowerCase();
     const items = [];
-    const match = (text) => !q || String(text || '').toLowerCase().includes(q);
+    const match = (text) => !q || (window.PVSearch ? window.PVSearch.matchText(queryRaw, text) : String(text || '').toLowerCase().includes(q));
 
     // 1. Azioni rapide
     const actions = [];
@@ -11625,8 +11771,8 @@
       const hasPinned = !!DriveSync.parseFolderId(state.settings && state.settings.driveFolderUrl);
       showToast(
         hasPinned
-          ? 'Script v9.3.6 copiato con ALLOWED_FOLDER_ID precompilato! Incollalo su script.google.com.'
-          : 'Script v9.3.6 copiato! Imposta SECRET_KEY e ALLOWED_FOLDER_ID su script.google.com.',
+          ? 'Script v9.3.7 copiato con ALLOWED_FOLDER_ID precompilato! Incollalo su script.google.com.'
+          : 'Script v9.3.7 copiato! Imposta SECRET_KEY e ALLOWED_FOLDER_ID su script.google.com.',
         'success'
       );
     });
@@ -11832,8 +11978,8 @@
                 if (stEl) stEl.textContent = `✓ Modalità Team attiva via Apps Script Bridge (chiave protetta lato server) · Modello: ${model}.`;
                 showToast('Gemini Vision Team attivo sul Bridge Apps Script per tutti i dispositivi!', 'success');
               } else {
-                if (stEl) stEl.textContent = 'Bridge connesso, ma GEMINI_API_KEY non è ancora impostata nello script Apps Script (v9.3.6).';
-                showToast('Imposta GEMINI_API_KEY nelle Proprietà script del Bridge (v9.3.6) e pubblica una nuova versione.', 'info');
+                if (stEl) stEl.textContent = 'Bridge connesso, ma GEMINI_API_KEY non è ancora impostata nello script Apps Script (v9.3.7).';
+                showToast('Imposta GEMINI_API_KEY nelle Proprietà script del Bridge (v9.3.7) e pubblica una nuova versione.', 'info');
               }
             } catch (err) {
               showToast('Errore test Bridge Team: ' + (err && err.message ? err.message : String(err)), 'error');
@@ -11857,7 +12003,7 @@
             headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
             body: JSON.stringify({
               contents: [{ parts: [{ text: 'Rispondi solo OK' }] }],
-              generationConfig: { maxOutputTokens: 8, temperature: 0 }
+              generationConfig: { maxOutputTokens: 64, temperature: 0 }
             })
           });
           if (!res.ok) {
@@ -12441,6 +12587,14 @@
     displayProjectStatus,
     switchView,
     openPart: (id) => { if (state.activeView !== 'catalog') switchView('catalog'); return openPartSummaryModal(id); },
+    getCurrentSummaryPartId: () => state.currentSummaryPartId || '',
+    getPartMaterial,
+    syncNow: (opts = {}) => runDriveSyncFlow(opts),
+    openCommandPalette: () => openCommandPalette(),
+    getPartFileBlob: async (fileId) => {
+      const rec = await PartDB.getFile(fileId);
+      return (rec && rec.blob) ? rec : null;
+    },
     openClientPart: (id) => openClientModal(id),
     printClientSheet: async (id) => { const p = state.parts.find((x) => x.id === id); if (!p) return; state.currentClientPart = p; await printClientPdf(); },
     open3D: (id) => { const p = state.parts.find((x) => x.id === id); const ref = p && getFirst3DFileRef(p); if (ref) return open3DViewerForFileId(ref.id, ref.name, id); },

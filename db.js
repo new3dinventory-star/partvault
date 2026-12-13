@@ -273,6 +273,15 @@ const PartDB = (() => {
     }
   }
 
+  async function deleteCache(key) {
+    try {
+      await tx('handles', 'readwrite', (store) => store.delete(key));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   async function deleteFilesBatch(fileIds) {
     if (!Array.isArray(fileIds) || fileIds.length === 0) return;
     const db = await open();
@@ -412,6 +421,7 @@ const PartDB = (() => {
     deleteFilesBatch,
     getCache,
     setCache,
+    deleteCache,
     blobToDataURL,
     blobToBase64,
     base64ToBlob,
