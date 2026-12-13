@@ -1,4 +1,18 @@
-# PartVault Studio v9.3.8 — Esperienza App Ultra-Nativa (Standalone PWA)
+# PartVault Studio v9.3.9 — Mobile Native Polish (Standalone PWA)
+
+## Novità v9.3.9 (Mobile Android & iOS Native Upgrade — nessuna modifica richiesta al Bridge `v9.3.7`)
+- **Lightbox fotografico nativo (`pwa.js`, `app.css`, `index.html`):** pinch-to-zoom a 2 dita (`1×` → `4×`), pan quando ingrandito, doppio tap per zoom rapido (`2.4×`), swipe orizzontale tra tutte le foto della scheda con contatore e puntini, e swipe verso il basso per chiudere con dissolvenza elastica.
+- **Gesti di chiusura nativi (`pwa.js`):** abilitato il drag-to-dismiss verso il basso sulla **Scheda Articolo** su smartphone e aggiunto **edge-swipe dal bordo sinistro** per tornare indietro da schede, modali e fogli.
+- **Cura iOS & Immersione (`pwa.js`, `index.html`):**
+  - Feedback aptico nativo **iOS Taptic Engine** (`<input type="checkbox" switch>`) per iPhone dove `navigator.vibrate` non è disponibile.
+  - 7 splash screen nativi `apple-touch-startup-image` in `icons/splash/` (iPhone e iPad) per eliminare il lampo bianco all'avvio da Home su iOS.
+  - `<meta name="theme-color">` dinamico (`#000000` automatico su Lightbox, Scanner QR, Riconosci Bobina, Color Matcher e Viewer 3D) + blocco orientamento verticale automatico sulle schermate fotocamera mobile.
+  - Blocco del menu contestuale del browser sugli elementi UI (tab bar, card, bottoni), mantenendolo libero su campi di testo e note.
+- **Tastiera & Rete (`index.html`, `pwa.js`, `app.css`):** `interactive-widget=resizes-content` + integrazione `navigator.virtualKeyboard` e pillola discreta **Offline / Di nuovo online** con sincronizzazione automatica al ritorno della connessione.
+
+---
+
+## Storico v9.3.8 — Esperienza App Ultra-Nativa
 
 ## Novità v9.3.8 (Desktop & Mobile Native Upgrade — nessuna modifica richiesta al Bridge `v9.3.7`)
 - **Finestra singola & deep-link di sistema (`manifest.webmanifest`):** aggiunti `launch_handler: focus-existing`, `edge_side_panel` e protocollo `web+partvault://` (`web+partvault://part/<CODICE>`, `web+partvault://view/<vista>`, `web+partvault://new`).

@@ -1,4 +1,4 @@
-// PartVault Studio v9.3.8 — Shell App Nativa 10/10 (PWA)
+// PartVault Studio v9.3.9 — Shell App Nativa 10/10 (PWA + Mobile Polish)
 // Non modifica app.js: mantiene 100% compatibilità con l'estensione Chrome.
 // Novità v4.3.7-app:
 //  - Condivisione nativa Foto + Scheda su WhatsApp (navigator.share con File)
@@ -665,6 +665,7 @@
   async function openScanner() {
     const mySession = ++scanSessionId;
     $('pwa-scan').classList.remove('hidden');
+    lockPortraitOrientation(true);
     if ('wakeLock' in navigator && !wakeLockSentinel) { navigator.wakeLock.request('screen').then((s) => { wakeLockSentinel = s; s.addEventListener('release', () => { wakeLockSentinel = null; }); }).catch(() => {}); }
     $('pwa-scan-code').value = '';
     scanTorchOn = false;
@@ -816,6 +817,7 @@
     const v = $('pwa-scan-video');
     if (v) v.srcObject = null;
     $('pwa-scan').classList.add('hidden');
+    lockPortraitOrientation(false);
     if (!wakeLockWanted && wakeLockSentinel) { try { wakeLockSentinel.release(); } catch {} wakeLockSentinel = null; }
     updateModalState();
   }
@@ -891,7 +893,34 @@
   let lastClientMode = false;
   const scrollByView = {};
 
-  const buzz = (p = 8) => { try { if (navigator.vibrate) navigator.vibrate(p); } catch { /* ignore */ } };
+  let iosHapticLabel = null;
+  function triggerIosTaptic() {
+    if (!isIOSDevice()) return;
+    try {
+      if (!iosHapticLabel && document.body) {
+        const lbl = document.createElement('label');
+        lbl.className = 'pv-ios-haptic';
+        lbl.setAttribute('aria-hidden', 'true');
+        const inp = document.createElement('input');
+        inp.type = 'checkbox';
+        inp.setAttribute('switch', '');
+        inp.tabIndex = -1;
+        lbl.appendChild(inp);
+        document.body.appendChild(lbl);
+        iosHapticLabel = lbl;
+      }
+      if (iosHapticLabel) iosHapticLabel.click();
+    } catch { /* ignore */ }
+  }
+  const buzz = (p = 8) => {
+    try {
+      if (navigator.vibrate) {
+        navigator.vibrate(p);
+      } else {
+        triggerIosTaptic();
+      }
+    } catch { /* ignore */ }
+  };
   const anyModalOpen = () => !!document.querySelector(
     '.modal-backdrop:not(.hidden), .drawer-backdrop:not(.hidden), .lightbox:not(.hidden), .cmd-backdrop:not(.hidden), #pwa-scan:not(.hidden), #pv-color-matcher:not(.hidden), #pv-spool-rec:not(.hidden), .pv-sheet-backdrop.pv-open'
   );
@@ -1711,7 +1740,7 @@
       if (!head || e.target.closest('button, input, select, textarea, a')) return;
       const modal = head.closest('.modal');
       const backdrop = modal && modal.closest('.modal-backdrop');
-      if (backdrop && backdrop.id === 'part-summary-modal') return;
+      // v9.3.9: drag-to-dismiss attivo anche su Scheda Articolo su smartphone (mqPhone)
       const close = modal && modal.querySelector('.modal-header [data-close-modal], .modal-header #btn-close-v3d');
       if (!close) return;
       drag = { modal, backdrop, close, y0: e.touches[0].clientY, dy: 0 };
@@ -1967,6 +1996,12 @@
       window.visualViewport.addEventListener('resize', updateKbdState, { passive: true });
       window.visualViewport.addEventListener('scroll', updateKbdState, { passive: true });
     }
+    try {
+      if (navigator.virtualKeyboard) {
+        navigator.virtualKeyboard.overlaysContent = false;
+        navigator.virtualKeyboard.addEventListener('geometrychange', updateKbdState);
+      }
+    } catch { /* ignore */ }
 
     let scrollTimer = null;
     document.addEventListener('focusin', (e) => {
@@ -3224,6 +3259,435 @@
     }
   }
 
+  // --- 9) MOBILE NATIVE POLISH (v9.3.9) ---
+  let orientationLockedByPwa = false;
+  function lockPortraitOrientation(wantLock) {
+    if (!mqPhone.matches) return;
+    try {
+      if (!screen.orientation) return;
+      if (wantLock && typeof screen.orientation.lock === 'function') {
+        screen.orientation.lock('portrait').then(() => { orientationLockedByPwa = true; }).catch(() => {});
+      } else if (!wantLock && orientationLockedByPwa && typeof screen.orientation.unlock === 'function') {
+        orientationLockedByPwa = false;
+        screen.orientation.unlock();
+      }
+    } catch { /* ignore */ }
+  }
+
+  // 9a. Dynamic <meta name="theme-color"> for immersive full-screen dark/camera/3D overlays
+  function syncDynamicThemeColor() {
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (!metaTheme) return;
+    const immersiveOpen = !!(
+      ($('lightbox') && !$('lightbox').classList.contains('hidden')) ||
+      ($('pwa-scan') && !$('pwa-scan').classList.contains('hidden')) ||
+      ($('pv-spool-rec') && !$('pv-spool-rec').classList.contains('hidden')) ||
+      ($('pv-color-matcher') && !$('pv-color-matcher').classList.contains('hidden')) ||
+      ($('viewer3d-modal') && !$('viewer3d-modal').classList.contains('hidden'))
+    );
+    if (immersiveOpen) {
+      metaTheme.setAttribute('content', '#000000');
+    } else {
+      const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+      metaTheme.setAttribute('content', isDark ? '#0A131B' : '#13212D');
+    }
+    const camOpen = !!(
+      ($('pwa-scan') && !$('pwa-scan').classList.contains('hidden')) ||
+      ($('pv-spool-rec') && !$('pv-spool-rec').classList.contains('hidden')) ||
+      ($('pv-color-matcher') && !$('pv-color-matcher').classList.contains('hidden'))
+    );
+    if (camOpen && !orientationLockedByPwa) lockPortraitOrientation(true);
+    else if (!camOpen && orientationLockedByPwa) lockPortraitOrientation(false);
+  }
+
+  function setupDynamicThemeColorObserver() {
+    const obs = new MutationObserver(() => syncDynamicThemeColor());
+    obs.observe(document.body, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      attributeFilter: ['class']
+    });
+    obs.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+    syncDynamicThemeColor();
+  }
+
+  // 9b. Block browser contextmenu on UI chrome (keep native menu on inputs/textareas/notes)
+  function setupNativeContextMenuGuard() {
+    document.addEventListener('contextmenu', (e) => {
+      const t = e.target;
+      if (!t || !t.closest) return;
+      if (t.closest('input, textarea, [contenteditable="true"], .psm-notes-box, .client-notes, .pv-selectable')) return;
+      if (t.closest('#pv-nav, #pv-appbar, .sidebar, .command-bar, button, .btn, .part-card, .queue-card, .fil-card, .pv-dash-tile, .lightbox, .modal-header, .pv-sheet, .pv-fab')) {
+        e.preventDefault();
+      }
+    });
+  }
+
+  // 9c. Left-edge swipe back gesture on mobile (iOS/Android native feel)
+  function setupEdgeSwipeBack() {
+    let edge = null;
+    document.addEventListener('touchstart', (e) => {
+      if (!mqPhone.matches || e.touches.length !== 1) return;
+      if (!anyModalOpen()) return;
+      const t0 = e.touches[0];
+      if (t0.clientX > 26) return;
+      // Do not hijack 3D viewport, camera overlays, lightbox (has its own swipe), or inputs
+      if (e.target.closest('#viewer3d-stage, #viewer3d-canvas, #lightbox, #pwa-scan, #pv-spool-rec, #pv-color-matcher, input, textarea, select')) return;
+      edge = { x0: t0.clientX, y0: t0.clientY, dx: 0, active: false };
+    }, { passive: true });
+
+    document.addEventListener('touchmove', (e) => {
+      if (!edge || e.touches.length !== 1) { edge = null; return; }
+      const dx = e.touches[0].clientX - edge.x0;
+      const dy = Math.abs(e.touches[0].clientY - edge.y0);
+      if (!edge.active) {
+        if (dy > 24 && dy > dx) { edge = null; return; }
+        if (dx > 16 && dx > dy * 1.3) edge.active = true;
+      }
+      if (edge.active) edge.dx = Math.max(0, dx);
+    }, { passive: true });
+
+    const finishEdge = () => {
+      if (!edge) return;
+      const triggered = edge.active && edge.dx > 76;
+      edge = null;
+      if (triggered && anyModalOpen()) {
+        buzz(8);
+        closeTopmostOverlay();
+      }
+    };
+    document.addEventListener('touchend', finishEdge, { passive: true });
+    document.addEventListener('touchcancel', () => { edge = null; }, { passive: true });
+  }
+
+  // 9d. Native Gesture Lightbox (pinch-to-zoom, pan, double-tap, gallery swipe, vertical swipe-down)
+  function setupNativeLightbox() {
+    const lb = $('lightbox');
+    const stage = $('lightbox-stage');
+    const img = $('lightbox-img');
+    const prevBtn = $('btn-lightbox-prev');
+    const nextBtn = $('btn-lightbox-next');
+    const counterEl = $('lightbox-counter');
+    const dotsEl = $('lightbox-dots');
+    if (!lb || !img || !stage) return;
+
+    let gallery = [];
+    let gIndex = 0;
+    let scale = 1;
+    let tx = 0;
+    let ty = 0;
+    let lastTapAt = 0;
+    let lockTimer = null;
+
+    const setGestureLock = () => {
+      lb.dataset.pvGestureLock = '1';
+      if (lockTimer) clearTimeout(lockTimer);
+      lockTimer = setTimeout(() => { lb.dataset.pvGestureLock = ''; }, 320);
+    };
+
+    const applyTransform = (animate = false) => {
+      img.style.transition = animate ? 'transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease' : 'none';
+      img.style.transform = `translate3d(${tx}px, ${ty}px, 0) scale(${scale})`;
+      lb.classList.toggle('is-zoomed', scale > 1.02);
+    };
+
+    const clampPan = () => {
+      if (scale <= 1) { tx = 0; ty = 0; return; }
+      const rect = img.getBoundingClientRect();
+      const baseW = rect.width / scale;
+      const baseH = rect.height / scale;
+      const maxX = Math.max(0, ((baseW * scale) - window.innerWidth) / 2 + 24);
+      const maxY = Math.max(0, ((baseH * scale) - window.innerHeight) / 2 + 24);
+      tx = Math.max(-maxX, Math.min(maxX, tx));
+      ty = Math.max(-maxY, Math.min(maxY, ty));
+    };
+
+    const resetTransform = (animate = false) => {
+      scale = 1; tx = 0; ty = 0;
+      lb.style.backgroundColor = '';
+      applyTransform(animate);
+    };
+
+    const renderGalleryChrome = () => {
+      const multi = gallery.length > 1;
+      if (prevBtn) prevBtn.classList.toggle('hidden', !multi);
+      if (nextBtn) nextBtn.classList.toggle('hidden', !multi);
+      if (counterEl) {
+        counterEl.classList.toggle('hidden', !multi);
+        if (multi) counterEl.textContent = `${gIndex + 1} / ${gallery.length}`;
+      }
+      if (dotsEl) {
+        dotsEl.classList.toggle('hidden', !multi);
+        dotsEl.innerHTML = '';
+        if (multi) {
+          gallery.forEach((_, idx) => {
+            const d = document.createElement('span');
+            d.className = 'lightbox-dot' + (idx === gIndex ? ' active' : '');
+            dotsEl.appendChild(d);
+          });
+        }
+      }
+    };
+
+    const showIndex = (nextIdx) => {
+      if (gallery.length < 2) return;
+      gIndex = (nextIdx + gallery.length) % gallery.length;
+      img.src = gallery[gIndex];
+      resetTransform(false);
+      renderGalleryChrome();
+      buzz(5);
+    };
+
+    const collectGalleryFromContext = () => {
+      const curSrc = img.getAttribute('src') || img.src || '';
+      const sources = [];
+      const pushSrc = (s) => {
+        if (!s || sources.includes(s)) return;
+        sources.push(s);
+      };
+      const psmOpen = $('part-summary-modal') && !$('part-summary-modal').classList.contains('hidden');
+      const clientOpen = $('client-modal') && !$('client-modal').classList.contains('hidden');
+      const editorOpen = $('editor-modal') && !$('editor-modal').classList.contains('hidden');
+
+      if (psmOpen) {
+        document.querySelectorAll('#psm-thumbs img').forEach((el) => pushSrc(el.src));
+      } else if (clientOpen) {
+        document.querySelectorAll('#client-thumbs img').forEach((el) => pushSrc(el.src));
+      } else if (editorOpen) {
+        document.querySelectorAll('#editor-photos-grid img').forEach((el) => pushSrc(el.src));
+      }
+      if (curSrc && !sources.includes(curSrc)) sources.unshift(curSrc);
+      gallery = sources;
+      gIndex = Math.max(0, gallery.indexOf(curSrc));
+      renderGalleryChrome();
+    };
+
+    if (prevBtn) prevBtn.addEventListener('click', (e) => { e.stopPropagation(); showIndex(gIndex - 1); });
+    if (nextBtn) nextBtn.addEventListener('click', (e) => { e.stopPropagation(); showIndex(gIndex + 1); });
+
+    // Keyboard navigation when lightbox is open
+    window.addEventListener('keydown', (e) => {
+      if (lb.classList.contains('hidden') || gallery.length < 2) return;
+      if (e.key === 'ArrowLeft') { e.preventDefault(); showIndex(gIndex - 1); }
+      else if (e.key === 'ArrowRight') { e.preventDefault(); showIndex(gIndex + 1); }
+    });
+
+    // Double-click zoom on desktop
+    img.addEventListener('dblclick', (e) => {
+      e.stopPropagation();
+      setGestureLock();
+      if (scale > 1.05) {
+        resetTransform(true);
+      } else {
+        scale = 2.4; tx = 0; ty = 0;
+        applyTransform(true);
+      }
+    });
+
+    // Touch gestures: 2-finger pinch zoom, 1-finger pan (zoomed), horizontal swipe (gallery), vertical swipe-down (close)
+    let mode = null; // 'pinch' | 'pan' | 'swipe-x' | 'swipe-y' | 'tap'
+    let pStartDist = 0, pStartScale = 1, pStartTx = 0, pStartTy = 0, pMidX = 0, pMidY = 0;
+    let sX0 = 0, sY0 = 0, sTx0 = 0, sTy0 = 0, curDx = 0, curDy = 0;
+
+    const touchDist = (t1, t2) => Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
+
+    stage.addEventListener('touchstart', (e) => {
+      if (lb.classList.contains('hidden')) return;
+      if (e.touches.length === 2) {
+        e.preventDefault();
+        mode = 'pinch';
+        pStartDist = Math.max(10, touchDist(e.touches[0], e.touches[1]));
+        pStartScale = scale;
+        pStartTx = tx;
+        pStartTy = ty;
+        pMidX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+        pMidY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+      } else if (e.touches.length === 1) {
+        sX0 = e.touches[0].clientX;
+        sY0 = e.touches[0].clientY;
+        sTx0 = tx;
+        sTy0 = ty;
+        curDx = 0;
+        curDy = 0;
+        mode = scale > 1.05 ? 'pan' : 'tap';
+      }
+    }, { passive: false });
+
+    stage.addEventListener('touchmove', (e) => {
+      if (lb.classList.contains('hidden') || !mode) return;
+      if (mode === 'pinch' && e.touches.length === 2) {
+        e.preventDefault();
+        const dist = touchDist(e.touches[0], e.touches[1]);
+        scale = Math.max(1, Math.min(4, pStartScale * (dist / pStartDist)));
+        const midX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+        const midY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+        tx = pStartTx + (midX - pMidX);
+        ty = pStartTy + (midY - pMidY);
+        clampPan();
+        applyTransform(false);
+        return;
+      }
+      if (e.touches.length !== 1) return;
+      const dx = e.touches[0].clientX - sX0;
+      const dy = e.touches[0].clientY - sY0;
+      curDx = dx;
+      curDy = dy;
+
+      if (mode === 'pan') {
+        e.preventDefault();
+        tx = sTx0 + dx;
+        ty = sTy0 + dy;
+        clampPan();
+        applyTransform(false);
+        return;
+      }
+
+      if (mode === 'tap') {
+        if (Math.abs(dx) > 12 || Math.abs(dy) > 12) {
+          if (Math.abs(dx) > Math.abs(dy) * 1.15 && gallery.length > 1) {
+            mode = 'swipe-x';
+          } else if (dy > 10 && Math.abs(dy) >= Math.abs(dx)) {
+            mode = 'swipe-y';
+          }
+        }
+      }
+
+      if (mode === 'swipe-x') {
+        e.preventDefault();
+        tx = dx;
+        ty = 0;
+        applyTransform(false);
+      } else if (mode === 'swipe-y') {
+        e.preventDefault();
+        const down = Math.max(0, dy);
+        tx = dx * 0.25;
+        ty = down;
+        const alpha = Math.max(0.18, 0.94 * (1 - down / 340));
+        lb.style.backgroundColor = `rgba(12, 14, 18, ${alpha.toFixed(3)})`;
+        applyTransform(false);
+      }
+    }, { passive: false });
+
+    const finishTouch = () => {
+      if (!mode) return;
+      const prevMode = mode;
+      mode = null;
+
+      if (prevMode === 'pinch') {
+        setGestureLock();
+        if (scale < 1.08) resetTransform(true);
+        else { clampPan(); applyTransform(true); }
+        return;
+      }
+      if (prevMode === 'pan') {
+        setGestureLock();
+        clampPan();
+        applyTransform(true);
+        return;
+      }
+      if (prevMode === 'swipe-x') {
+        setGestureLock();
+        if (curDx < -64) showIndex(gIndex + 1);
+        else if (curDx > 64) showIndex(gIndex - 1);
+        else resetTransform(true);
+        return;
+      }
+      if (prevMode === 'swipe-y') {
+        setGestureLock();
+        if (curDy > 110) {
+          buzz(8);
+          img.style.transition = 'transform 0.18s ease, opacity 0.18s ease';
+          img.style.transform = `translate3d(${tx}px, ${window.innerHeight * 0.55}px, 0) scale(0.86)`;
+          img.style.opacity = '0';
+          lb.style.backgroundColor = 'rgba(12, 14, 18, 0)';
+          setTimeout(() => {
+            const closeBtn = $('btn-lightbox-close');
+            if (closeBtn) closeBtn.click();
+            img.style.opacity = '';
+            resetTransform(false);
+          }, 160);
+        } else {
+          resetTransform(true);
+        }
+        return;
+      }
+      if (prevMode === 'tap') {
+        const now = Date.now();
+        if (now - lastTapAt < 300) {
+          lastTapAt = 0;
+          setGestureLock();
+          buzz(6);
+          if (scale > 1.05) resetTransform(true);
+          else { scale = 2.4; tx = 0; ty = 0; applyTransform(true); }
+        } else {
+          lastTapAt = now;
+        }
+      }
+    };
+
+    stage.addEventListener('touchend', finishTouch, { passive: true });
+    stage.addEventListener('touchcancel', () => { mode = null; resetTransform(true); }, { passive: true });
+
+    // Sync gallery whenever lightbox opens or closes
+    new MutationObserver(() => {
+      if (!lb.classList.contains('hidden')) {
+        resetTransform(false);
+        collectGalleryFromContext();
+      } else {
+        gallery = [];
+        resetTransform(false);
+      }
+    }).observe(lb, { attributes: true, attributeFilter: ['class'] });
+  }
+
+  // 9e. Offline / Online subtle network pill + auto-sync on reconnect
+  function setupNetworkStatusBanner() {
+    if ($('pv-net-pill')) return;
+    const pill = document.createElement('div');
+    pill.id = 'pv-net-pill';
+    pill.className = 'pv-net-pill hidden';
+    pill.setAttribute('role', 'status');
+    pill.setAttribute('aria-live', 'polite');
+    document.body.appendChild(pill);
+
+    let hideTimer = null;
+    let wasOffline = !navigator.onLine;
+
+    const showOffline = () => {
+      wasOffline = true;
+      if (hideTimer) { clearTimeout(hideTimer); hideTimer = null; }
+      pill.classList.remove('hidden', 'is-online');
+      pill.classList.add('is-offline');
+      pill.innerHTML = '<i></i><span>Offline · modifiche salvate sul dispositivo</span>';
+    };
+
+    const showBackOnline = () => {
+      if (!wasOffline) return;
+      wasOffline = false;
+      pill.classList.remove('hidden', 'is-offline');
+      pill.classList.add('is-online');
+      const canSync = isUnlocked() && window.PVApp && typeof window.PVApp.syncNow === 'function'
+        && typeof DriveSync !== 'undefined' && window.PVApp.state && DriveSync.isConfigured(window.PVApp.state.settings);
+      pill.innerHTML = canSync
+        ? '<i></i><span>Di nuovo online · sincronizzazione…</span>'
+        : '<i></i><span>Di nuovo online</span>';
+      if (canSync) {
+        setTimeout(() => {
+          try { window.PVApp.syncNow({ silent: true, checkMetaFirst: false }); } catch { /* ignore */ }
+        }, 700);
+      }
+      if (hideTimer) clearTimeout(hideTimer);
+      hideTimer = setTimeout(() => {
+        pill.classList.add('hidden');
+      }, 3200);
+    };
+
+    window.addEventListener('offline', showOffline);
+    window.addEventListener('online', showBackOnline);
+    if (!navigator.onLine) showOffline();
+  }
+
   function init() {
     document.documentElement.classList.add('is-pwa-root');
     document.body.classList.add('is-pwa');
@@ -3237,6 +3701,11 @@
     setupDocumentPip();
     setupVoiceDictation();
     setupLocalWorkshopFolder();
+    setupNativeLightbox();
+    setupEdgeSwipeBack();
+    setupNativeContextMenuGuard();
+    setupDynamicThemeColorObserver();
+    setupNetworkStatusBanner();
     setupFileHandlersQueue();
     setupBiometricUnlock();
     setupSystemNotifications();

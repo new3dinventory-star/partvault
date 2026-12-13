@@ -2,7 +2,7 @@
 <html lang="it" data-theme="dark">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content">
   <title>PartVault Studio — officina 3D</title>
   <meta name="theme-color" content="#13212D">
   <meta name="description" content="PartVault Studio: catalogo ricambi, bobine e coda di stampa dell'officina 3D, sincronizzati con Google Drive.">
@@ -10,14 +10,21 @@
   <link rel="icon" type="image/svg+xml" href="icons/favicon.svg">
   <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="apple-touch-startup-image" href="icons/splash/iphone-se.png" media="(device-width: 375px) and (device-height: 667px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)">
+  <link rel="apple-touch-startup-image" href="icons/splash/iphone-14.png" media="(device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)">
+  <link rel="apple-touch-startup-image" href="icons/splash/iphone-15-pro.png" media="(device-width: 393px) and (device-height: 852px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)">
+  <link rel="apple-touch-startup-image" href="icons/splash/iphone-16-pro.png" media="(device-width: 402px) and (device-height: 874px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)">
+  <link rel="apple-touch-startup-image" href="icons/splash/iphone-pro-max.png" media="(device-width: 430px) and (device-height: 932px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)">
+  <link rel="apple-touch-startup-image" href="icons/splash/iphone-16-max.png" media="(device-width: 440px) and (device-height: 956px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)">
+  <link rel="apple-touch-startup-image" href="icons/splash/ipad-portrait.png" media="(device-width: 820px) and (device-height: 1180px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="PartVault">
   <meta name="format-detection" content="telephone=no">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://cdn.jsdelivr.net https://accounts.google.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' blob:; worker-src 'self' blob: https://cdn.jsdelivr.net; frame-src 'self' https://accounts.google.com; connect-src 'self' blob: data: https://script.google.com https://script.googleusercontent.com https://www.googleapis.com https://accounts.google.com https://generativelanguage.googleapis.com https://donkie.github.io https://cdn.jsdelivr.net https://tessdata.projectnaptha.com https://world.openproductsfacts.org https://api.upcitemdb.com; object-src 'none'; base-uri 'self'; form-action 'self'">
-  <link rel="stylesheet" href="app.css?v=9.3.8">
-  <link rel="stylesheet" href="print.css?v=9.3.8" media="print">
+  <link rel="stylesheet" href="app.css?v=9.3.9">
+  <link rel="stylesheet" href="print.css?v=9.3.9" media="print">
 </head>
 <body class="is-pwa">
 
@@ -53,7 +60,7 @@
         <div class="sidebar-brand-text" style="min-width:0; flex:1;">
           <div class="brand-name" id="brand-name-display">PartVault Studio</div>
           <div class="brand-meta">
-            <span class="ver-pill">v9.3.8</span>
+            <span class="ver-pill">v9.3.9</span>
             <span id="sidebar-operator-label" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">Operatore</span>
           </div>
         </div>
@@ -2546,10 +2553,18 @@
     </div>
   </div>
 
-  <!-- Lightbox -->
+  <!-- Lightbox (v9.3.9: pinch-zoom, doppio tap, swipe galleria & swipe-down) -->
   <div id="lightbox" class="lightbox hidden" role="dialog" aria-modal="true" aria-label="Anteprima immagine">
-    <button type="button" id="btn-lightbox-close" class="lightbox-close-btn">Chiudi (Esc)</button>
-    <img id="lightbox-img" alt="Anteprima foto">
+    <div class="lightbox-topbar">
+      <span id="lightbox-counter" class="lightbox-counter hidden">1 / 1</span>
+      <button type="button" id="btn-lightbox-close" class="lightbox-close-btn">Chiudi</button>
+    </div>
+    <button type="button" id="btn-lightbox-prev" class="lightbox-nav-btn lightbox-prev hidden" aria-label="Foto precedente">‹</button>
+    <div id="lightbox-stage" class="lightbox-stage">
+      <img id="lightbox-img" alt="Anteprima foto" draggable="false">
+    </div>
+    <button type="button" id="btn-lightbox-next" class="lightbox-nav-btn lightbox-next hidden" aria-label="Foto successiva">›</button>
+    <div id="lightbox-dots" class="lightbox-dots hidden" aria-hidden="true"></div>
   </div>
 
   <!-- Print Sheet A4 -->
@@ -2559,25 +2574,25 @@
   <div id="toast-container" class="toast-container"></div>
 
   <!-- External MV3 Scripts -->
-  <script src="platform.js?v=9.3.8"></script>
-  <script src="db.js?v=9.3.8"></script>
-  <script src="combobox.js?v=9.3.8"></script>
-  <script src="parser3mf.js?v=9.3.8"></script>
-  <script src="viewer3d.js?v=9.3.8"></script>
-  <script src="qrcode.js?v=9.3.8"></script>
-  <script src="fuzzy_search.js?v=9.3.8"></script>
-  <script src="sync_merge.js?v=9.3.8"></script>
-  <script src="drive_sync.js?v=9.3.8"></script>
-  <script src="spoolmandb.js?v=9.3.8"></script>
-  <script src="team_config.js?v=9.3.8"></script>
-  <script src="app.js?v=9.3.8"></script>
-  <script src="qr_decoder.js?v=9.3.8"></script>
-  <script src="color_matcher.js?v=9.3.8"></script>
-  <script src="spool_recognizer.js?v=9.3.8"></script>
-  <script src="client_card_share.js?v=9.3.8"></script>
-  <script src="pwa.js?v=9.3.8"></script>
-  <script src="layout_v8.js?v=9.3.8"></script>
-  <script src="dashboard.js?v=9.3.8"></script>
-  <script src="showroom.js?v=9.3.8"></script>
+  <script src="platform.js?v=9.3.9"></script>
+  <script src="db.js?v=9.3.9"></script>
+  <script src="combobox.js?v=9.3.9"></script>
+  <script src="parser3mf.js?v=9.3.9"></script>
+  <script src="viewer3d.js?v=9.3.9"></script>
+  <script src="qrcode.js?v=9.3.9"></script>
+  <script src="fuzzy_search.js?v=9.3.9"></script>
+  <script src="sync_merge.js?v=9.3.9"></script>
+  <script src="drive_sync.js?v=9.3.9"></script>
+  <script src="spoolmandb.js?v=9.3.9"></script>
+  <script src="team_config.js?v=9.3.9"></script>
+  <script src="app.js?v=9.3.9"></script>
+  <script src="qr_decoder.js?v=9.3.9"></script>
+  <script src="color_matcher.js?v=9.3.9"></script>
+  <script src="spool_recognizer.js?v=9.3.9"></script>
+  <script src="client_card_share.js?v=9.3.9"></script>
+  <script src="pwa.js?v=9.3.9"></script>
+  <script src="layout_v8.js?v=9.3.9"></script>
+  <script src="dashboard.js?v=9.3.9"></script>
+  <script src="showroom.js?v=9.3.9"></script>
 </body>
 </html>

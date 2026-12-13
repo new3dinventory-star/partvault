@@ -10142,7 +10142,7 @@
       };
       const manifest = {
         app: 'PartVault',
-        version: '9.3.8',
+        version: '9.3.9',
         format: 'zip-v1',
         exportedAt: new Date().toISOString(),
         studioPrefs,
@@ -11744,7 +11744,11 @@
         showToast('catalogo_config.js scaricato! Caricalo accanto a catalogo.html sul tuo hosting.', 'success');
       });
     }
-    $('lightbox').addEventListener('click', closeLightbox);
+    $('lightbox').addEventListener('click', (e) => {
+      const lb = $('lightbox');
+      if (lb && lb.dataset.pvGestureLock === '1') return;
+      if (e.target === lb || e.target === $('lightbox-stage')) closeLightbox();
+    });
     $('btn-lightbox-close').addEventListener('click', (e) => { e.stopPropagation(); closeLightbox(); });
 
     // Settings: Google Drive Link Sync
