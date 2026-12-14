@@ -1,5 +1,7 @@
 mod bambu;
 mod mqtt;
+#[cfg(desktop)]
+mod updater;
 
 use bambu::{BambuManager, BambuPrinterConfig, BambuPrinterSnapshot};
 use base64::Engine;
@@ -185,9 +187,12 @@ pub fn run() {
 
     #[cfg(desktop)]
     {
-        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            show_main_window(app);
-        }));
+        builder = builder
+            .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+                show_main_window(app);
+            }))
+            .plugin(tauri_plugin_updater::Builder::new().build())
+            .manage(updater::UpdaterState::default());
     }
 
     let prefs_for_close = Arc::clone(&prefs);
@@ -203,7 +208,13 @@ pub fn run() {
             open_3mf_in_bambu_connect,
             open_3mf_in_system_app,
             open_external_url,
-            set_close_to_tray
+            set_close_to_tray,
+            #[cfg(desktop)]
+            updater::updater_status,
+            #[cfg(desktop)]
+            updater::updater_check,
+            #[cfg(desktop)]
+            updater::updater_install
         ])
         .setup(|app| {
             let open_item = MenuItem::with_id(app, "open", "Apri PartVault Studio", true, None::<&str>)?;

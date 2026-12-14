@@ -1,4 +1,45 @@
-# PartVault Studio v9.3.15 — Redesign Completo Scheda Ordini & Coda di Stampa
+# PartVault Studio v9.3.16 — Auto-Updater nativo dell'App Desktop
+
+## Novità v9.3.16 (zero modifiche al Bridge `v9.3.13`)
+- **Aggiornamento in 1 clic dell'App Desktop (Windows e macOS):** 20 secondi dopo l'avvio e poi ogni 6 ore PartVault controlla le Release di GitHub. Se c'è una versione nuova compare in basso l'avviso **"Aggiornamento disponibile — PartVault X.Y.Z"** con *Novità*, *Più tardi* e **Installa ora**: download con barra di avanzamento, verifica della firma, installazione e riavvio automatico. Si aggiornano insieme interfaccia e motore Rust (Bambu Lab LAN). I dati locali, il PIN e la configurazione Drive restano intatti.
+- **Impostazioni → Generale → App Desktop & aggiornamenti:** versione installata, stato, pulsante *Controlla aggiornamenti* e opzione per disattivare il controllo automatico.
+- **Sicurezza:** ogni pacchetto è firmato con la tua chiave privata (Secrets di GitHub). L'app installa solo pacchetti la cui firma corrisponde alla chiave pubblica incorporata, quindi nessun altro può distribuire aggiornamenti ai PC dell'officina.
+- **Release a prova di errore:** `npm run bump -- X.Y.Z` aggiorna la versione in tutti i file. Il workflow si ferma se il tag non coincide con la versione e pubblica la Release (cioè l'aggiornamento) solo quando Windows e macOS sono entrambi pronti.
+- Se l'avviso compare quando la finestra è nascosta nel tray, arriva anche una notifica di sistema (una volta per versione).
+- Nella PWA (browser/telefono) non cambia nulla: lì gli aggiornamenti restano gestiti dal Service Worker.
+
+## Auto-Updater: configurazione una tantum (10 minuti)
+> Requisito: il repository GitHub deve essere **pubblico** (lo è già se pubblichi la PWA su GitHub Pages con un account gratuito). Le app scaricano `latest.json` e gli installer dalle Release senza credenziali.
+
+1. **Genera la chiave di firma** sul tuo PC, nella cartella del progetto (serve Node.js). Scegli una password e conservala:
+   - Windows (PowerShell): `npx tauri signer generate -w "$env:USERPROFILE\.tauri\partvault-updater.key"`
+   - macOS: `npx tauri signer generate -w "$HOME/.tauri/partvault-updater.key"`
+
+   Vengono creati due file: `partvault-updater.key` (**privata**, non va mai nel repository) e `partvault-updater.key.pub` (pubblica).
+2. Su GitHub apri **Settings → Secrets and variables → Actions → New repository secret** e crea tre Secrets:
+   | Nome | Valore |
+   |---|---|
+   | `TAURI_SIGNING_PRIVATE_KEY` | tutto il contenuto del file `partvault-updater.key` |
+   | `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | la password scelta al punto 1 |
+   | `TAURI_UPDATER_PUBKEY` | tutto il contenuto del file `partvault-updater.key.pub` |
+3. **Fai un backup della chiave privata e della password** (per esempio in un password manager). Se le perdi, le app già installate non potranno più aggiornarsi da sole e andrà reinstallata a mano una versione con una chiave nuova.
+4. **Prima installazione manuale:** la v9.3.16 è la prima versione con l'updater, quindi va installata a mano una volta su ogni PC (scaricandola dalla Release). Dalla versione successiva gli aggiornamenti arrivano da soli.
+
+Senza i Secrets il workflow funziona comunque: crea gli installer senza Auto-Updater e lo segnala con un avviso giallo nel tab Actions.
+
+### Pubblicare un aggiornamento
+```bash
+npm run bump -- 9.3.17                       # aggiorna la versione in tutti i file
+git commit -am "PartVault 9.3.17"
+git tag -a v9.3.17 -m "• Novità 1
+• Novità 2"                                  # il messaggio del tag diventa il testo "Novità" nell'app
+git push --follow-tags
+```
+Dopo 10-15 minuti la Release `v9.3.17` è pubblicata e ogni PartVault Desktop mostra l'avviso al controllo successivo (subito con *Controlla aggiornamenti*). Per bloccare un aggiornamento prima che parta, annulla il workflow nel tab Actions finché la Release è ancora in bozza.
+
+---
+
+## Storico v9.3.15 — Redesign Completo Scheda Ordini & Coda di Stampa
 
 ## Novità v9.3.15 (Base Desktop `v9.3.14-fix` invariata lato Rust — zero modifiche al Bridge `v9.3.13`)
 - **3 modalità di vista nella scheda Ordini (`#view-queue`):**
@@ -40,7 +81,8 @@
 ## Come ottenere l'installer `.exe` (Windows) o `.dmg` (macOS) in 3 minuti senza installare nulla
 1. Carica tutti i file di questo archivio (incluse le cartelle `src-tauri/`, `scripts/`, `.github/` e `package.json`) nel tuo repository GitHub di PartVault.
 2. Su GitHub vai su **Settings → Actions → General → Workflow permissions** e assicurati che sia spuntato **"Read and write permissions"**.
-3. Apri la scheda **Actions → Build PartVault Desktop (Tauri v2) → Run workflow** (oppure crea un tag `v9.3.14`): dopo ~5–8 minuti scarichi direttamente `PartVault-Desktop-Windows-x64` (`.exe`/`.msi`) o `PartVault-Desktop-macOS-AppleSilicon` (`.dmg`).
+3. Apri la scheda **Actions → Build PartVault Desktop (Tauri v2) → Run workflow** (oppure crea un tag, vedi *Pubblicare un aggiornamento* sopra): dopo ~5–8 minuti scarichi direttamente `PartVault-Desktop-Windows-x64` (`.exe`/`.msi`) o `PartVault-Desktop-macOS-AppleSilicon` (`.dmg`).
+4. Per gli aggiornamenti automatici completa una volta la sezione **Auto-Updater: configurazione una tantum** qui sopra.
 
 ---
 

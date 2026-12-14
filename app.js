@@ -11069,7 +11069,7 @@
       };
       const manifest = {
         app: 'PartVault',
-        version: '9.3.15',
+        version: '9.3.16',
         format: 'zip-v1',
         exportedAt: new Date().toISOString(),
         studioPrefs,

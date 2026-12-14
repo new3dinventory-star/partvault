@@ -5382,3 +5382,27 @@ html body.is-pwa .queue-card.q-card-v2.is-dragging {
     min-height: 40px !important;
   }
 }
+
+/* =========================================================================
+   Auto-Updater App Desktop (updater.js) — banner "Aggiornamento disponibile"
+   e scheda "App Desktop & aggiornamenti" in Impostazioni → Generale
+   ========================================================================= */
+#pv-desktop-update{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(16px + env(safe-area-inset-bottom));z-index:10050;display:flex;flex-direction:column;gap:8px;width:max-content;min-width:min(420px, calc(100vw - 24px));max-width:min(640px, calc(100vw - 24px));padding:8px 8px 8px 16px;background:var(--frame);color:var(--frame-text);border-radius:16px;box-shadow:0 14px 34px -8px rgba(0,0,0,.6);font-size:14px;animation:pv-rise .3s var(--ease)}
+#pv-desktop-update .pv-upd-row{display:flex;align-items:center;gap:8px}
+#pv-desktop-update .pv-upd-msg{flex:1;min-width:0}
+#pv-desktop-update .btn{border-radius:999px;min-height:36px;white-space:nowrap}
+#pv-desktop-update .btn:not(.btn-primary){background:transparent;border-color:transparent;color:var(--frame-muted)}
+#pv-desktop-update .btn:not(.btn-primary):hover{color:var(--frame-text)}
+#pv-desktop-update .pv-upd-notes{max-height:38vh;overflow:auto;white-space:pre-wrap;padding:8px 10px 8px 0;border-bottom:1px solid rgba(255,255,255,.12);color:var(--frame-muted);font-size:13px;line-height:1.45}
+#pv-desktop-update .pv-upd-track{height:6px;margin:0 8px 6px 0;border-radius:999px;background:rgba(255,255,255,.14);overflow:hidden}
+#pv-desktop-update .pv-upd-fill{height:100%;width:0;border-radius:inherit;background:var(--frame-accent, #3C8DFF);transition:width .2s linear}
+#pv-desktop-update .pv-upd-track.is-indeterminate .pv-upd-fill{width:35%;animation:pv-upd-slide 1.2s ease-in-out infinite}
+@keyframes pv-upd-slide{0%{transform:translateX(-100%)}100%{transform:translateX(300%)}}
+@media (prefers-reduced-motion: reduce){#pv-desktop-update,#pv-desktop-update .pv-upd-track.is-indeterminate .pv-upd-fill{animation:none}}
+.pv-upd-card{display:flex;flex-direction:column;gap:8px;font-size:14px}
+.pv-upd-line.pv-upd-muted{color:var(--text-muted);font-size:12.5px}
+.pv-upd-status.is-error{color:var(--danger, #E5484D)}
+.pv-upd-actions{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin-top:2px}
+.pv-upd-auto{display:inline-flex;align-items:center;gap:8px;color:var(--text-secondary);font-size:13px;cursor:pointer}
+.pv-upd-details summary{cursor:pointer;color:var(--text-secondary);font-size:13px}
+.pv-upd-notes-inline{white-space:pre-wrap;margin-top:6px;padding:10px 12px;border:1px solid var(--border);border-radius:10px;font-size:13px;line-height:1.45;max-height:260px;overflow:auto}
