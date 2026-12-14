@@ -1,4 +1,35 @@
-# PartVault Studio v9.3.9 — Mobile Native Polish (Standalone PWA)
+# PartVault Studio v9.3.11 — Global UI Polish & Riconosci Bobina 2.0 (Standalone PWA)
+
+## Novità v9.3.11 (Include aggiornamento Bridge Apps Script `v9.3.11`)
+- **Riconosci Bobina 2.0 (`spool_recognizer.js`, `spoolmandb.js`, `drive_sync.js`, `apps_script_bridge.gs`, `app.js`):**
+  1. **Matching AI consapevole del tuo magazzino:** invia a Gemini Vision l'elenco compatto delle bobine presenti in officina (`CODICE | Marca | Materiale | Colore | Posizione | Barcode`) e ottiene il match diretto (`matchedSpoolCode`, `matchConfidence`, `matchReason`) superando differenze linguistiche e abbreviazioni.
+  2. **Doppia immagine nella stessa scansione (Etichetta HD + Bobina intera):** cattura il frame anti-mosso, ritaglia e contrasta automaticamente l'area dell'etichetta e la invia insieme alla foto completa del filo e del rocchetto.
+  3. **Flusso "Shazam" a 1 tasto + Scheda Decisione:** un solo pulsante principale **Scansiona bobina** (con fallback automatico su OCR locale se sei offline), cassetto richiudibile per gli strumenti manuali (`OCR Offline`, `Congela`, `Bianco`) e scheda decisione in primo piano con **Pesa ora**, **Modifica scheda** o **Compila Nuova Bobina**.
+  4. **Apprendimento automatico + Fuzzy IT/EN + SKU Bambu Lab aggiornati:** tasto **Ricorda codice** per associare istantaneamente EAN/SKU a una bobina esistente (così le scansioni future diventano match 100% istantanei anche offline), sinonimi colori/materiali IT/EN, ricerca fuzzy `PVSearch` e tabella SKU Bambu Lab estesa (inclusi PETG HF, PETG Translucent, TPU for AMS, PPA-CF, PPS-CF).
+- **13 Fix Grafici & Layout globali (`app.css`, `index.html`, `pwa.js`):**
+  - Ripristinato titolo pagina `#topbar-view-label` su desktop, ordinamento e visibilità corretta del menu `⋯` nella Command Bar e `z-index` sopra la scheda laterale.
+  - Eliminato il taglio (`overflow: hidden`) dei popover `⋯ Altro` nella Scheda Articolo su desktop e mobile; footer bilanciato a 2 righe su desktop e barra singola pulita su smartphone.
+  - Ripristinata la freccia nativa `←` nella testata Scheda Articolo mobile.
+  - Allineate le intestazioni workspace (`.pv-workspace-header`) al tema scuro Strato `--ink` + filetto ottone, fissato l'ordine di `← Indietro` su resize desktop/mobile, rimossa la maniglia bottom-sheet fantasma sul Preventivatore mobile e collassata la riga vuota del footer Editor su *Nuovo ricambio*.
+  - Auto-espansione della modalità rapida quando su smartphone si seleziona la tab *Stampa & Costi*.
+  - Rimosso lo stacco bicolore su `#pv-appbar` mobile in Tema Chiaro, uniformato il vetro della Command Bar mobile, corretti gli offset *Window Controls Overlay* desktop (sidebar, workspace e sfondo `var(--ink)` in Dark Mode), corretti i contrasti `.pill-mini`, rimosse le variabili CSS inesistenti (`--bg-2`, `--text-primary`) e spostata la pillola `#pv-net-pill` sotto la barra mobile.
+
+---
+
+## Storico v9.3.10 — Native UX/UI Redesign & Fix Definitivo Anti-Autofill
+
+## Novità v9.3.10 (nessuna modifica richiesta al Bridge `v9.3.7`)
+- **Fix definitivo anti-autocompilazione ricerca (`index.html`, `app.js`, `pwa.js`):** `#search-input` parte in `readonly` finché l'utente non tocca/clicca la barra (o usa lo scanner QR), bloccando qualsiasi iniezione silenziosa dello Script URL da parte del gestore password di Chrome/Edge/Safari. Aggiunti attributi `autocomplete="new-password"` e anti-password-manager su PIN, Chiave Bridge, URL e API Key Gemini.
+- **Regola del 2+1 su Scheda Articolo e Command Bar:**
+  - Nella **Scheda Articolo** restano visibili in primo piano le 3 azioni vitali (`WhatsApp`, `+ Coda`, `Modifica`), mentre tutte le azioni secondarie (`QR`, `Scheda cliente`, `Link Vetrina`, `Salva 3D in cartella`, `Sgancia`, `Duplica` ed `Elimina` isolato in rosso) sono ordinate nel menu nativo **`⋯ Altro`**.
+  - Nella **Command Bar** i controlli rari (*Densità vista*, *Scorciatoie `?`*, etichetta vista) confluiscono nel menu compatto **`⋯`**, lasciando più respiro alla barra di ricerca.
+- **Creazione Rapida in 2 tempi:** premendo `+ Nuovo ricambio` l'Editor si apre automaticamente in **Vista Rapida** (solo campi essenziali + drop `.3mf`/foto) con il pulsante *"Mostra tutti i campi"* sempre a portata di clic; in modifica di un ricambio esistente apre la vista completa.
+- **Editor e Preventivatore a pagina piena (`.pv-workspace-modal`):** sostituiti i vecchi dialoghi compressi con viste workspace a schermo pieno dotate di barra fissa `← Indietro` e footer azioni ancorato in basso.
+- **Impostazioni snellite & Design System uniformato:** aggiunta la striscia guidata a 3 passi in *Cloud Drive*, cassetti richiudibili *"Avanzate"* per guida Bridge, struttura cartelle, recupero revisioni, manutenzione cache e ripristino, più normalizzazione di altezze bottoni, raggi e popover in `app.css`.
+
+---
+
+## Storico v9.3.9 — Mobile Native Polish
 
 ## Novità v9.3.9 (Mobile Android & iOS Native Upgrade — nessuna modifica richiesta al Bridge `v9.3.7`)
 - **Lightbox fotografico nativo (`pwa.js`, `app.css`, `index.html`):** pinch-to-zoom a 2 dita (`1×` → `4×`), pan quando ingrandito, doppio tap per zoom rapido (`2.4×`), swipe orizzontale tra tutte le foto della scheda con contatore e puntini, e swipe verso il basso per chiudere con dissolvenza elastica.

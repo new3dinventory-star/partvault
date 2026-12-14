@@ -1887,7 +1887,7 @@
     if (form) form.classList.toggle('editor-quick-mode', isQuick);
     const btn = $('btn-editor-mode-toggle');
     if (btn) {
-      btn.textContent = isQuick ? 'Campi avanzati' : 'Vista rapida';
+      btn.textContent = isQuick ? 'Mostra tutti i campi' : 'Vista rapida';
       btn.classList.toggle('btn-primary', isQuick);
     }
     const hint = $('editor-quick-hint');
@@ -2119,11 +2119,48 @@
     setTimeout(() => { if (!document.body.classList.contains('pv-touch')) $('lock-pin-input').focus(); }, 40);
   }
 
+  function isSuspiciousAutofillSearch(val) {
+    const v = String(val || '').trim();
+    if (!v) return false;
+    if (/^https?:\/\/script\.google\.com\/macros\//i.test(v)) return true;
+    const bUrl = String((state.settings && state.settings.bridgeUrl) || '').trim();
+    if (bUrl && v === bUrl) return true;
+    const dUrl = String((state.settings && state.settings.driveFolderUrl) || '').trim();
+    if (dUrl && v === dUrl) return true;
+    return false;
+  }
+
+  function scrubGlobalSearchAutofill() {
+    const inp = $('search-input');
+    if (!inp) return;
+    if (!_userTypedGlobalSearch && inp.dataset.pvAllowSearchProgrammatic !== '1') {
+      if (inp.value || isSuspiciousAutofillSearch(state.search)) {
+        inp.value = '';
+        state.search = '';
+        if ($('btn-search-clear')) $('btn-search-clear').classList.add('hidden');
+        updateResetFiltersVisibility();
+        if (state.activeView === 'catalog') renderCatalog();
+        else if (state.activeView === 'queue') renderQueueView();
+        else if (state.activeView === 'filaments') renderFilamentsView();
+        else if (state.activeView === 'assets') renderAssetsView();
+      }
+    }
+  }
+
+  function unlockGlobalSearchForUser() {
+    const inp = $('search-input');
+    if (!inp) return;
+    _userTypedGlobalSearch = true;
+    if (inp.readOnly) inp.readOnly = false;
+  }
+
   function hideLockScreen() {
     $('lock-screen').classList.add('hidden');
     setExtensionSessionUnlocked(true);
     $('lock-pin-input').value = '';
     $('lock-error').textContent = '';
+    setTimeout(scrubGlobalSearchAutofill, 90);
+    setTimeout(scrubGlobalSearchAutofill, 450);
   }
 
   let _pinUnlockBusy = false;
@@ -2303,7 +2340,7 @@
 
     const isCompact = state.settings.density === 'compact';
     document.body.classList.toggle('density-compact', isCompact);
-    $('btn-density-toggle').textContent = isCompact ? 'Comoda' : 'Compatta';
+    $('btn-density-toggle').textContent = isCompact ? 'Densità vista: Comoda' : 'Densità vista: Compatta';
     $('btn-density-toggle').title = isCompact ? 'Passa a densità Comoda' : 'Passa a densità Compatta (più elementi su schermo)';
 
     const isCollapsed = !!state.settings.sidebarCollapsed && !state.clientMode;
@@ -7185,6 +7222,22 @@
       state.filCodeManuallyEdited = false;
       updateFilamentAutoCode(false);
       showToast('Dati bobina precompilati dal Riconoscimento Intelligente.', 'success');
+    },
+    bindBarcodeToSpool: async (filId, rawCode) => {
+      const clean = String(rawCode || '').trim();
+      if (!filId || !clean) return false;
+      const idx = state.filaments.findIndex((f) => f && f.id === filId && !f.deleted);
+      if (idx < 0) return false;
+      state.filaments[idx] = {
+        ...state.filaments[idx],
+        barcode: clean,
+        updatedAt: new Date().toISOString()
+      };
+      await saveFilaments();
+      await markPendingSync();
+      if (state.activeView === 'filaments') renderFilamentsView();
+      pvNotify();
+      return true;
     }
   };
 
@@ -8565,7 +8618,10 @@
     recomputeEditorFilenames();
     $('btn-calc-cost').classList.remove('btn-calc-stale');
     updateEditorBedFitBadge();
-    applyEditorQuickMode(!!state.settings.editorQuickMode, false);
+    // v9.3.10: Creazione rapida automatica in 2 tempi per i nuovi ricambi (modifica = vista completa, salvo preferenza esplicita)
+    const isBrandNewPart = !partId && !duplicateFromId;
+    const autoQuick = state.settings.editorQuickMode === true || (isBrandNewPart && state.settings.editorQuickMode !== false);
+    applyEditorQuickMode(autoQuick, false);
     openModal('editor-modal');
     const drawerBody = $('part-form');
     if (drawerBody) drawerBody.scrollTop = 0;
@@ -10142,7 +10198,7 @@
       };
       const manifest = {
         app: 'PartVault',
-        version: '9.3.9',
+        version: '9.3.11',
         format: 'zip-v1',
         exportedAt: new Date().toISOString(),
         studioPrefs,
@@ -10658,7 +10714,8 @@
       else if (state.activeView === 'queue') renderQueueView();
       else if (state.activeView === 'filaments') renderFilamentsView();
       else if (state.activeView === 'assets') renderAssetsView();
-      $('search-input').focus();
+      unlockGlobalSearchForUser();
+      unlockGlobalSearchForUser(); $('search-input').focus();
     });
 
     $('btn-empty-reset-filters').addEventListener('click', resetActiveFilters);
@@ -10684,7 +10741,18 @@
     }, 100);
 
     $('search-input').addEventListener('input', (e) => {
-      state.search = e.target.value;
+      const inp = e.target;
+      const val = inp.value;
+      const allowProg = inp.dataset.pvAllowSearchProgrammatic === '1';
+      if (!allowProg && ((!_userTypedGlobalSearch && document.activeElement !== inp) || (!_userTypedGlobalSearch && isSuspiciousAutofillSearch(val)))) {
+        inp.value = '';
+        state.search = '';
+        if ($('btn-search-clear')) $('btn-search-clear').classList.add('hidden');
+        updateResetFiltersVisibility();
+        return;
+      }
+      if (!allowProg) _userTypedGlobalSearch = true;
+      state.search = val;
       $('btn-search-clear').classList.toggle('hidden', !state.search.trim());
       updateResetFiltersVisibility();
       dispatchSearchRender();
@@ -12306,22 +12374,55 @@
     initComboboxes();
     bindEvents();
     resetAllStartupFilters();
-    // Guardia anti-autocompilazione tardiva del browser su #search-input (es. password manager dopo il PIN)
+    // v9.3.10: Guardia definitiva anti-autocompilazione del browser su #search-input (readonly fino a gesto utente)
     if ($('search-input')) {
-      $('search-input').addEventListener('keydown', () => { _userTypedGlobalSearch = true; }, { passive: true });
-      $('search-input').addEventListener('pointerdown', () => { _userTypedGlobalSearch = true; }, { passive: true });
-      const clearLateAutofill = () => {
-        const inp = $('search-input');
-        if (!_userTypedGlobalSearch && inp && inp.value && !state.search) {
-          inp.value = '';
-          if ($('btn-search-clear')) $('btn-search-clear').classList.add('hidden');
-          updateResetFiltersVisibility();
+      const sInp = $('search-input');
+      sInp.readOnly = true;
+      sInp.addEventListener('pointerdown', unlockGlobalSearchForUser, { passive: true });
+      sInp.addEventListener('touchstart', unlockGlobalSearchForUser, { passive: true });
+      sInp.addEventListener('keydown', unlockGlobalSearchForUser, { passive: true });
+      sInp.addEventListener('blur', () => {
+        if (!sInp.value.trim()) {
+          _userTypedGlobalSearch = false;
+          sInp.readOnly = true;
         }
-      };
-      setTimeout(clearLateAutofill, 180);
-      setTimeout(clearLateAutofill, 750);
-      window.addEventListener('pageshow', clearLateAutofill);
+      });
+      setTimeout(scrubGlobalSearchAutofill, 180);
+      setTimeout(scrubGlobalSearchAutofill, 750);
+      setTimeout(scrubGlobalSearchAutofill, 1600);
+      window.addEventListener('pageshow', scrubGlobalSearchAutofill);
     }
+
+    // v9.3.10: Popover nativi 2+1 (Command Bar ⋯ & Scheda Articolo ⋯ Altro)
+    const closeAllPopovers = () => {
+      document.querySelectorAll('.pv-popover-menu:not(.hidden)').forEach((m) => m.classList.add('hidden'));
+      document.querySelectorAll('.pv-more-trigger[aria-expanded="true"]').forEach((b) => b.setAttribute('aria-expanded', 'false'));
+    };
+    const wirePopover = (btnId, menuId) => {
+      const btn = $(btnId);
+      const menu = $(menuId);
+      if (!btn || !menu) return;
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const willOpen = menu.classList.contains('hidden');
+        closeAllPopovers();
+        if (willOpen) {
+          menu.classList.remove('hidden');
+          btn.setAttribute('aria-expanded', 'true');
+        }
+      });
+      menu.addEventListener('click', (e) => {
+        if (e.target.closest('button')) closeAllPopovers();
+      });
+    };
+    wirePopover('btn-topbar-more', 'topbar-more-menu');
+    wirePopover('btn-psm-more', 'psm-more-menu');
+    document.addEventListener('click', (e) => {
+      if (!e.target.closest('.pv-popover-anchor')) closeAllPopovers();
+    });
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') closeAllPopovers();
+    });
     bindAutoSyncLifecycle();
     setupAutoLockMonitor();
     setupAutoSyncScheduler();

@@ -1,4 +1,4 @@
-// PartVault Studio v9.3.9 — Shell App Nativa 10/10 (PWA + Mobile Polish)
+// PartVault Studio v9.3.11 — Shell App Nativa 10/10 (PWA + UI Polish + Spool AI 2.0)
 // Non modifica app.js: mantiene 100% compatibilità con l'estensione Chrome.
 // Novità v4.3.7-app:
 //  - Condivisione nativa Foto + Scheda su WhatsApp (navigator.share con File)
@@ -844,8 +844,11 @@
     goView(targetView);
     await waitUntil(() => !$('view-' + targetView).classList.contains('hidden'), 2000, 35);
     const input = $('search-input');
+    input.readOnly = false;
+    input.dataset.pvAllowSearchProgrammatic = '1';
     input.value = code;
     input.dispatchEvent(new Event('input', { bubbles: true }));
+    setTimeout(() => { delete input.dataset.pvAllowSearchProgrammatic; }, 300);
     await new Promise((r) => setTimeout(r, 140));
     input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
   }
@@ -1794,7 +1797,7 @@
       btn.setAttribute('aria-label', 'Chiudi scheda');
       const place = () => {
         if (mqPhone.matches) { if (btn.parentElement !== header) header.insertBefore(btn, header.firstChild); }
-        else if (btn.parentElement !== home) home.appendChild(btn);
+        else if (btn.parentElement !== home) home.insertBefore(btn, home.firstChild);
       };
       place();
       if (mqPhone.addEventListener) mqPhone.addEventListener('change', place);
@@ -1815,6 +1818,11 @@
       sheet.dataset.pvEtab = name;
       tabs.querySelectorAll('.pv-etab').forEach((b) => b.classList.toggle('active', b.dataset.etab === name));
       const form = $('part-form');
+      if (name === 'costs' && form && form.classList.contains('editor-quick-mode')) {
+        const expBtn = $('btn-editor-expand-adv');
+        if (expBtn) expBtn.click();
+        else form.classList.remove('editor-quick-mode');
+      }
       if (form) form.scrollTop = 0;
     };
     setETab('info');
@@ -3122,12 +3130,12 @@
     const clearBtn = $('btn-local-folder-clear');
 
     if (localDirHandle) {
-      if (badge) { badge.textContent = localDirHandle.name || 'Collegata'; badge.classList.add('is-ok'); }
+      if (badge) { badge.textContent = localDirHandle.name || 'Collegata'; badge.classList.add('pill-ok'); }
       if (txt) txt.textContent = `Cartella attiva: "${localDirHandle.name}". I backup .zip e il tasto "Salva 3D in cartella" scrivono direttamente qui.`;
       if (pickBtn) pickBtn.textContent = 'Cambia cartella';
       if (clearBtn) clearBtn.classList.remove('hidden');
     } else {
-      if (badge) { badge.textContent = 'Non collegata'; badge.classList.remove('is-ok'); }
+      if (badge) { badge.textContent = 'Non collegata'; badge.classList.remove('pill-ok'); }
       if (txt) txt.textContent = 'Collega una cartella del PC (es. progetti Bambu Studio o backup) per salvare file 3D e backup .zip con un clic senza passare da Download.';
       if (pickBtn) pickBtn.textContent = 'Scegli cartella';
       if (clearBtn) clearBtn.classList.add('hidden');

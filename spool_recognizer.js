@@ -168,6 +168,149 @@ window.PVSpoolRecognizer = (() => {
     return Math.max(0, Math.min(100, Math.round(100 * Math.exp(-Math.pow(de / 18.0, 1.35)))));
   }
 
+  // --- v9.3.11 Riconosci Bobina 2.0: Sinonimi IT/EN, Fuzzy Matching, Inventario AI & Crop Etichetta HD ---
+  const COLOR_SYNONYM_GROUPS = [
+    ['nero', 'black', 'charcoal', 'jet', 'obsidian', 'onyx', 'carbon', 'graphite', 'antracite', 'ebony', 'midnight', 'dark'],
+    ['bianco', 'white', 'jade', 'ivory', 'avorio', 'snow', 'pearl', 'chalk', 'cream', 'crema', 'bone', 'cold white'],
+    ['grigio', 'grey', 'gray', 'silver', 'argento', 'slate', 'ash', 'titanium', 'titanio', 'steel', 'acciaio', 'metallic', 'space grey'],
+    ['rosso', 'red', 'crimson', 'scarlet', 'ruby', 'bordeaux', 'burgundy', 'maroon', 'fire', 'carmine', 'wine'],
+    ['blu', 'blue', 'navy', 'cobalt', 'royal', 'indigo', 'marine', 'marino', 'sapphire', 'denim'],
+    ['azzurro', 'cyan', 'ciano', 'sky', 'celeste', 'turquoise', 'turchese', 'teal', 'aqua', 'ice', 'petrol'],
+    ['verde', 'green', 'lime', 'olive', 'oliva', 'forest', 'bosco', 'mint', 'menta', 'emerald', 'pine', 'sage', 'army', 'bambu green'],
+    ['giallo', 'yellow', 'gold', 'oro', 'sunflower', 'lemon', 'amber', 'ambra', 'mustard'],
+    ['arancione', 'orange', 'tangerine', 'pumpkin', 'coral', 'corallo', 'peach', 'pesca', 'copper', 'rame'],
+    ['viola', 'purple', 'violet', 'lavender', 'lavanda', 'lilac', 'plum', 'magenta', 'fuchsia', 'fucsia'],
+    ['rosa', 'pink', 'rose', 'salmon', 'salmone', 'sakura'],
+    ['marrone', 'brown', 'bronze', 'bronzo', 'wood', 'legno', 'chocolate', 'coffee', 'cocoa', 'tan', 'beige', 'sand', 'sabbia', 'khaki', 'terracotta', 'desert'],
+    ['trasparente', 'transparent', 'clear', 'natural', 'naturale', 'translucent', 'crystal', 'glass']
+  ];
+
+  function expandColorSynonyms(colorRaw) {
+    const clean = String(colorRaw || '').toLowerCase().trim();
+    if (!clean) return [];
+    const tokens = clean.split(/[\s\/_-]+/).filter((w) => w.length >= 2);
+    const out = new Set([clean, ...tokens]);
+    for (let g = 0; g < COLOR_SYNONYM_GROUPS.length; g++) {
+      const grp = COLOR_SYNONYM_GROUPS[g];
+      const hit = grp.some((term) => clean.includes(term) || tokens.includes(term));
+      if (hit) {
+        for (let i = 0; i < grp.length; i++) out.add(grp[i]);
+      }
+    }
+    return Array.from(out);
+  }
+
+  function colorTextMatches(colorQuery, hayText) {
+    const q = String(colorQuery || '').toLowerCase().trim();
+    const hay = String(hayText || '').toLowerCase();
+    if (!q || !hay) return 0;
+    if (hay.includes(q)) return 1.0;
+    const syns = expandColorSynonyms(q);
+    let hits = 0;
+    for (let i = 0; i < syns.length; i++) {
+      if (syns[i].length >= 3 && hay.includes(syns[i])) hits++;
+    }
+    return hits > 0 ? 0.88 : 0;
+  }
+
+  function normalizeMatToken(m) {
+    return String(m || '').toLowerCase().replace(/[-_\s]+/g, '').trim();
+  }
+
+  function materialTextMatches(matQuery, fType, hayText) {
+    const qRaw = String(matQuery || '').toLowerCase().trim();
+    const tRaw = String(fType || '').toLowerCase().trim();
+    const hay = String(hayText || '').toLowerCase();
+    if (!qRaw) return 0;
+    const qNorm = normalizeMatToken(qRaw);
+    const tNorm = normalizeMatToken(tRaw);
+    if (tNorm && (tNorm === qNorm)) return 1.0;
+    if (tNorm && (tNorm.includes(qNorm) || qNorm.includes(tNorm))) return 0.85;
+    if (hay && (hay.includes(qRaw) || normalizeMatToken(hay).includes(qNorm))) return 0.78;
+    // Match base polymer family (e.g. "PETG HF" vs "PETG")
+    const baseQ = qRaw.split(/[\s-]+/)[0];
+    const baseT = tRaw.split(/[\s-]+/)[0];
+    if (baseQ && baseT && baseQ.length >= 2 && baseQ === baseT) return 0.65;
+    return 0;
+  }
+
+  function buildInventoryCatalogForAi(maxItems = 95) {
+    if (!Array.isArray(st.localSpools) || st.localSpools.length === 0) return '';
+    const lines = [];
+    for (let i = 0; i < st.localSpools.length && lines.length < maxItems; i++) {
+      const f = st.localSpools[i].spool;
+      if (!f || f.deleted) continue;
+      const code = String(f.code || f.id || '').trim();
+      if (!code) continue;
+      const parts = [
+        code,
+        String(f.model || '').trim(),
+        String(f.type || '').trim(),
+        String(f.colorName || '').trim(),
+        String(f.location || '').trim(),
+        String(f.barcode || '').trim()
+      ];
+      lines.push(parts.join(' | '));
+    }
+    return lines.join('\n');
+  }
+
+  function findLocalSpoolByCode(codeRaw) {
+    const clean = String(codeRaw || '').trim().toLowerCase();
+    if (!clean) return null;
+    for (let i = 0; i < st.localSpools.length; i++) {
+      const f = st.localSpools[i].spool;
+      if (String(f.code || '').trim().toLowerCase() === clean) return f;
+      if (String(f.id || '').trim().toLowerCase() === clean) return f;
+    }
+    return null;
+  }
+
+  function buildLabelCropCanvas(sourceCanvas) {
+    if (!sourceCanvas || sourceCanvas.width < 120 || sourceCanvas.height < 120) return null;
+    try {
+      const sw = sourceCanvas.width;
+      const sh = sourceCanvas.height;
+      // Crop around the central label scan-frame (74% width x 54% height)
+      const cw = Math.max(120, Math.round(sw * 0.74));
+      const ch = Math.max(100, Math.round(sh * 0.54));
+      const cx = Math.max(0, Math.round((sw - cw) / 2));
+      const cy = Math.max(0, Math.round((sh - ch) / 2));
+      const scale = Math.min(1.5, 960 / Math.max(cw, ch));
+      const ow = Math.round(cw * scale);
+      const oh = Math.round(ch * scale);
+
+      const out = document.createElement('canvas');
+      out.width = ow;
+      out.height = oh;
+      const ctx = out.getContext('2d');
+      try { ctx.filter = 'contrast(1.16) saturate(1.06)'; } catch { /* ignore */ }
+      ctx.drawImage(sourceCanvas, cx, cy, cw, ch, 0, 0, ow, oh);
+      try { ctx.filter = 'none'; } catch { /* ignore */ }
+      return out;
+    } catch {
+      return null;
+    }
+  }
+
+  async function rememberCodeOnSpool(filId, codeStr) {
+    const clean = String(codeStr || '').trim();
+    if (!filId || !clean) return false;
+    if (window.PartVaultSpoolActions && typeof window.PartVaultSpoolActions.bindBarcodeToSpool === 'function') {
+      const ok = await window.PartVaultSpoolActions.bindBarcodeToSpool(filId, clean);
+      if (ok) {
+        buzz([12, 30, 12]);
+        await loadLocalSpools();
+        st.lastRenderKey = '';
+        renderAiResultCard();
+        renderResults();
+        return true;
+      }
+    }
+    return false;
+  }
+
+
   // ---------------------------------------------------------------------------
   // Costruzione UI (#pv-spool-rec)
   // ---------------------------------------------------------------------------
@@ -213,14 +356,25 @@ window.PVSpoolRecognizer = (() => {
         <div id="pv-sr-cam-err" class="pv-sr-cam-err hidden"></div>
       </div>
 
-      <div class="pv-sr-controls pv-sr-controls-5">
-        <button type="button" id="pv-sr-ai-btn" class="pv-sr-ctrl-btn pv-sr-ctrl-primary" title="Analizza etichetta e filo con Gemini Vision AI (Free Tier 0 €)">${IC.spark}<span>AI Vision</span></button>
-        <button type="button" id="pv-sr-ocr-btn" class="pv-sr-ctrl-btn" title="Legge il testo sull'etichetta 100% offline (Tesseract OCR)">${IC.ocr}<span>OCR</span></button>
-        <button type="button" id="pv-sr-freeze" class="pv-sr-ctrl-btn">${IC.freeze}<span>Congela</span></button>
-        <button type="button" id="pv-sr-wb" class="pv-sr-ctrl-btn">${IC.wb}<span>Bianco</span></button>
-        <button type="button" id="pv-sr-photo-btn" class="pv-sr-ctrl-btn">${IC.photo}<span>Foto</span></button>
+      <div class="pv-sr-hero-action">
+        <button type="button" id="pv-sr-ai-btn" class="pv-sr-shazam-btn" title="Riconosci subito bobina: doppia foto etichetta+filo, confronto col tuo magazzino (o OCR automatico offline)">
+          ${IC.spark}
+          <span class="pv-sr-shazam-txt">
+            <strong>Scansiona bobina</strong>
+            <small>Doppia analisi etichetta HD + confronto magazzino</small>
+          </span>
+        </button>
+        <button type="button" id="pv-sr-photo-btn" class="pv-sr-ctrl-btn pv-sr-quick-photo" title="Carica una foto dalla galleria">${IC.photo}<span>Foto</span></button>
         <input id="pv-sr-file" type="file" accept="image/*" class="hidden">
       </div>
+      <details class="pv-sr-tools-drawer" id="pv-sr-tools-drawer">
+        <summary>Strumenti manuali (OCR offline, Congela, Bilanciamento bianco)</summary>
+        <div class="pv-sr-controls pv-sr-controls-3">
+          <button type="button" id="pv-sr-ocr-btn" class="pv-sr-ctrl-btn" title="Legge il testo sull'etichetta 100% offline (Tesseract OCR)">${IC.ocr}<span>OCR Offline</span></button>
+          <button type="button" id="pv-sr-freeze" class="pv-sr-ctrl-btn">${IC.freeze}<span>Congela</span></button>
+          <button type="button" id="pv-sr-wb" class="pv-sr-ctrl-btn">${IC.wb}<span>Bianco</span></button>
+        </div>
+      </details>
 
       <div id="pv-sr-ai-setup" class="pv-sr-ai-setup hidden">
         <div class="pv-sr-ai-setup-head">
@@ -833,10 +987,23 @@ window.PVSpoolRecognizer = (() => {
     return JSON.parse(clean);
   }
 
-  async function callGeminiVisionOnce(apiKey, model, jpegBase64) {
-    const prompt = [
-      'Sei un esperto di filamenti per stampa 3D. Analizza questa foto di una bobina / etichetta di filamento 3D.',
-      'Estrai con la massima precisione ciò che leggi sull\'etichetta e osservi dal filo avvolto.',
+  async function callGeminiVisionOnce(apiKey, model, jpegBase64, labelCropBase64 = '', inventoryCatalog = '') {
+    const hasCrop = !!(labelCropBase64 && labelCropBase64.length > 100);
+    const invText = String(inventoryCatalog || '').trim().slice(0, 7500);
+    const promptLines = [
+      'Sei un esperto di filamenti per stampa 3D. Analizza ' + (hasCrop ? 'queste DUE foto della stessa bobina (1: ritaglio ravvicinato dell\'etichetta; 2: vista intera della bobina per colore reale del filo e tipo di rocchetto).' : 'questa foto di una bobina / etichetta di filamento 3D.'),
+      'Estrai con la massima precisione ciò che leggi sull\'etichetta (marca, serie, materiale, SKU a 5 cifre, EAN/barcode, peso, temperature) e osservi dal filo avvolto.'
+    ];
+    if (invText) {
+      promptLines.push(
+        '',
+        'INVENTARIO BOBINE OFFICINA (formato: CODICE | Marca | Materiale | Colore | Posizione | Barcode):',
+        invText,
+        'Confronta la bobina in foto con questo inventario considerando sinonimi IT/EN (es. Charcoal/Jet Black = Nero/Grigio Scuro, Jade White = Bianco, PETG-HF = PETG HF). Se corrisponde con buona sicurezza a una bobina in elenco, inserisci il suo CODICE esatto in "matchedSpoolCode", la confidenza 0-100 in "matchConfidence" e una breve spiegazione in italiano in "matchReason". Se non corrisponde lascia "matchedSpoolCode" vuoto "".'
+      );
+    }
+    promptLines.push(
+      '',
       'Restituisci ESCLUSIVAMENTE un oggetto JSON valido con queste chiavi esatte:',
       '{',
       '  "brand": "marca esatta es. Bambu Lab, Sunlu, eSUN, Polymaker, Prusament, Elegoo, Creality, Overture, Eryone, QIDI oppure stringa vuota",',
@@ -849,10 +1016,20 @@ window.PVSpoolRecognizer = (() => {
       '  "nozzleTemp": "es. 230-250°C oppure stringa vuota",',
       '  "bedTemp": "es. 70-80°C oppure stringa vuota",',
       '  "barcodeOrSku": "eventuale codice EAN/UPC o SKU a 5 cifre letto sull\'etichetta oppure stringa vuota",',
-      '  "confidence": 0-100',
+      '  "confidence": 0-100,',
+      '  "matchedSpoolCode": "CODICE esatto dall\'inventario officina se corrisponde, altrimenti stringa vuota",',
+      '  "matchConfidence": 0,',
+      '  "matchReason": "breve motivazione del match in italiano oppure stringa vuota"',
       '}',
       'Se un campo non è leggibile usa "" (o null per weightGrams). Non aggiungere altro testo fuori dal JSON.'
-    ].join('\n');
+    );
+    const prompt = promptLines.join('\n');
+
+    const reqParts = [{ text: prompt }];
+    if (hasCrop) {
+      reqParts.push({ inline_data: { mime_type: 'image/jpeg', data: labelCropBase64 } });
+    }
+    reqParts.push({ inline_data: { mime_type: 'image/jpeg', data: jpegBase64 } });
 
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
     const res = await fetch(url, {
@@ -863,10 +1040,7 @@ window.PVSpoolRecognizer = (() => {
       },
       body: JSON.stringify({
         contents: [{
-          parts: [
-            { text: prompt },
-            { inline_data: { mime_type: 'image/jpeg', data: jpegBase64 } }
-          ]
+          parts: reqParts
         }],
         generationConfig: {
           temperature: 0.1,
@@ -915,28 +1089,66 @@ window.PVSpoolRecognizer = (() => {
     ].filter(Boolean).join(' · ');
     const conf = Number.isFinite(Number(r.confidence)) ? Math.max(0, Math.min(100, Math.round(Number(r.confidence)))) : 90;
 
+    // Check inventory-aware AI match
+    const matchConf = Number.isFinite(Number(r.matchConfidence)) ? Math.max(0, Math.min(100, Math.round(Number(r.matchConfidence)))) : 0;
+    const matchedSpool = (r.matchedSpoolCode && matchConf >= 55) ? findLocalSpoolByCode(r.matchedSpoolCode) : null;
+    const detectedForBind = String(r.barcodeOrSku || (st.detectedKind === 'barcode' ? st.detectedCode : '') || '').trim();
+    const canBindCode = !!(matchedSpool && detectedForBind.length >= 5 && String(matchedSpool.barcode || '').trim().toLowerCase() !== detectedForBind.toLowerCase());
+
     box.classList.remove('hidden');
-    box.innerHTML = `
-      <div class="pv-sr-ai-head">
-        <span class="pv-sr-exact-dot" style="background:${hexShow}"></span>
-        <div class="pv-sr-exact-info">
-          <div class="pv-sr-ai-tag">GEMINI VISION AI${r._viaTeamBridge ? ' · TEAM' : ''} · ${conf}% · ${escapeHtml(r._modelUsed || '')}</div>
-          <strong>${escapeHtml(title)}</strong>
-          <small>${escapeHtml(specs || 'Dati estratti dalla foto')}</small>
+    if (matchedSpool) {
+      const remTxt = matchedSpool.remainingGrams !== '' && matchedSpool.remainingGrams !== undefined ? `${Math.round(Number(matchedSpool.remainingGrams))} g rimasti` : 'peso n.d.';
+      const locTxt = matchedSpool.location ? ` · ${matchedSpool.location}` : '';
+      box.innerHTML = `
+        <div class="pv-sr-ai-head">
+          <span class="pv-sr-exact-dot" style="background:${matchedSpool.colorHex || hexShow}"></span>
+          <div class="pv-sr-exact-info">
+            <div class="pv-sr-ai-tag is-match">TROVATA IN OFFICINA · ${matchConf}%${r._viaTeamBridge ? ' · TEAM AI' : ''}</div>
+            <strong>${escapeHtml(`${matchedSpool.model || ''} ${matchedSpool.type || ''}`.trim() || matchedSpool.code)} · ${escapeHtml(matchedSpool.colorName || '')}</strong>
+            <small><code>${escapeHtml(matchedSpool.code)}</code> · ${escapeHtml(remTxt)}${escapeHtml(locTxt)}</small>
+            ${r.matchReason ? `<small class="pv-sr-ai-reason">${escapeHtml(r.matchReason)}</small>` : ''}
+          </div>
+          <button type="button" id="pv-sr-ai-clear" class="btn btn-xs" title="Chiudi scheda AI">✕</button>
         </div>
-        <button type="button" id="pv-sr-ai-clear" class="btn btn-xs" title="Chiudi scheda AI">✕</button>
-      </div>
-      <div class="pv-sr-exact-acts">
-        <button type="button" id="pv-sr-ai-prefill" class="btn btn-xs btn-primary">Compila Nuova Bobina</button>
-        <button type="button" id="pv-sr-ai-match-local" class="btn btn-xs btn-copper">Cerca in Officina</button>
-      </div>`;
+        <div class="pv-sr-exact-acts">
+          <button type="button" id="pv-sr-ai-weigh-match" class="btn btn-xs btn-primary">Pesa ora</button>
+          <button type="button" id="pv-sr-ai-open-match" class="btn btn-xs btn-copper">Modifica scheda</button>
+          ${canBindCode ? `<button type="button" id="pv-sr-ai-bind-code" class="btn btn-xs" title="Salva il codice ${escapeHtml(detectedForBind)} su questa bobina per match istantaneo offline">Ricorda cod. ${escapeHtml(detectedForBind.slice(0, 14))}</button>` : ''}
+          <button type="button" id="pv-sr-ai-prefill" class="btn btn-xs btn-ghost">Crea come nuova</button>
+        </div>`;
+
+      $('pv-sr-ai-weigh-match').addEventListener('click', () => { close(); openWeighAction(matchedSpool.id); });
+      $('pv-sr-ai-open-match').addEventListener('click', () => { close(); openEditAction(matchedSpool.id); });
+      const bindBtn = $('pv-sr-ai-bind-code');
+      if (bindBtn) {
+        bindBtn.addEventListener('click', async () => {
+          bindBtn.disabled = true;
+          const ok = await rememberCodeOnSpool(matchedSpool.id, detectedForBind);
+          if (ok) toast(`Codice "${detectedForBind}" salvato su ${matchedSpool.code}: la prossima scansione sarà istantanea!`, 'success');
+          else bindBtn.disabled = false;
+        });
+      }
+    } else {
+      box.innerHTML = `
+        <div class="pv-sr-ai-head">
+          <span class="pv-sr-exact-dot" style="background:${hexShow}"></span>
+          <div class="pv-sr-exact-info">
+            <div class="pv-sr-ai-tag">GEMINI VISION AI${r._viaTeamBridge ? ' · TEAM' : ''} · ${conf}% · ${escapeHtml(r._modelUsed || '')}</div>
+            <strong>${escapeHtml(title)}</strong>
+            <small>${escapeHtml(specs || 'Dati estratti dalla foto')}</small>
+          </div>
+          <button type="button" id="pv-sr-ai-clear" class="btn btn-xs" title="Chiudi scheda AI">✕</button>
+        </div>
+        <div class="pv-sr-exact-acts">
+          <button type="button" id="pv-sr-ai-prefill" class="btn btn-xs btn-primary">Compila Nuova Bobina</button>
+          <button type="button" id="pv-sr-ai-match-local" class="btn btn-xs btn-copper">Cerca in Officina</button>
+        </div>`;
+      $('pv-sr-ai-match-local').addEventListener('click', () => { switchTab('local'); });
+    }
 
     $('pv-sr-ai-clear').addEventListener('click', () => {
       st.aiResult = null;
       renderAiResultCard();
-    });
-    $('pv-sr-ai-match-local').addEventListener('click', () => {
-      switchTab('local');
     });
     $('pv-sr-ai-prefill').addEventListener('click', () => {
       const noteBits = [];
@@ -967,6 +1179,11 @@ window.PVSpoolRecognizer = (() => {
     const hasBridge = typeof DriveSync !== 'undefined' && DriveSync.hasBridgeConfigured && DriveSync.hasBridgeConfigured(settings);
     const useTeamBridge = !cfg.apiKey && hasBridge;
 
+    // Shazam 1-tap: se offline, lancia subito OCR locale senza bloccare l'utente
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      toast('Sei offline: avvio automatico OCR locale…', 'info');
+      return runLocalLabelOcr();
+    }
     if (!cfg.apiKey && !hasBridge) {
       const box = $('pv-sr-ai-setup');
       if (box) {
@@ -975,48 +1192,51 @@ window.PVSpoolRecognizer = (() => {
       }
       return;
     }
-    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-      toast('Sei offline: usa il tasto "OCR" per il riconoscimento locale offline.', 'error');
-      return;
-    }
 
     st.aiBusy = true;
     const btn = $('pv-sr-ai-btn');
     if (btn) btn.classList.add('active');
     buzz(10);
-    setOcrProgressUI(true, 'Scatto anti-mosso (scelta frame nitido)…', 0.18);
+    setOcrProgressUI(true, 'Scatto anti-mosso + ritaglio etichetta HD…', 0.18);
 
     try {
       const sharpCanvas = await captureSharpestSourceCanvas(1280);
       if (!sharpCanvas) {
         setOcrProgressUI(false);
-        toast('Avvia la fotocamera o carica una Foto della bobina prima di usare AI Vision.');
+        toast('Avvia la fotocamera o carica una Foto della bobina prima di scansionare.');
         return;
       }
-      const dataUrl = sharpCanvas.toDataURL('image/jpeg', 0.86);
+      const dataUrl = sharpCanvas.toDataURL('image/jpeg', 0.84);
       const base64 = dataUrl.split(',')[1] || '';
       if (!base64) throw new Error('Impossibile acquisire lo scatto dalla fotocamera.');
+
+      const cropCanvas = buildLabelCropCanvas(sharpCanvas);
+      const labelCropBase64 = cropCanvas ? (cropCanvas.toDataURL('image/jpeg', 0.88).split(',')[1] || '') : '';
+      const inventoryCatalog = buildInventoryCatalogForAi(95);
 
       let parsed = null;
       let modelUsed = cfg.model;
 
       if (useTeamBridge) {
-        setOcrProgressUI(true, `Analisi Gemini Vision Team (${cfg.model})…`, 0.55);
-        const bridgeRes = await DriveSync.analyzeSpoolWithBridge(settings, base64, cfg.model);
+        setOcrProgressUI(true, `Analisi AI + confronto magazzino (${cfg.model})…`, 0.55);
+        const bridgeRes = await DriveSync.analyzeSpoolWithBridge(settings, base64, cfg.model, {
+          labelCropBase64,
+          inventoryCatalog
+        });
         parsed = bridgeRes && bridgeRes.result ? bridgeRes.result : null;
         modelUsed = (bridgeRes && bridgeRes.modelUsed) || cfg.model;
         if (!parsed) throw new Error('Risposta vuota dal Bridge Team Gemini.');
         parsed._viaTeamBridge = true;
       } else {
-        setOcrProgressUI(true, `Analisi Gemini Vision (${cfg.model})…`, 0.55);
+        setOcrProgressUI(true, `Analisi AI + confronto magazzino (${cfg.model})…`, 0.55);
         try {
-          parsed = await callGeminiVisionOnce(cfg.apiKey, cfg.model, base64);
+          parsed = await callGeminiVisionOnce(cfg.apiKey, cfg.model, base64, labelCropBase64, inventoryCatalog);
         } catch (err) {
           const fallbackModel = cfg.model === 'gemini-3.5-flash-lite' ? 'gemini-3.8-flash' : 'gemini-3.5-flash-lite';
           if (err && (err.httpStatus === 404 || err.httpStatus === 429)) {
             setOcrProgressUI(true, `Passaggio automatico a ${fallbackModel}…`, 0.72);
             modelUsed = fallbackModel;
-            parsed = await callGeminiVisionOnce(cfg.apiKey, fallbackModel, base64);
+            parsed = await callGeminiVisionOnce(cfg.apiKey, fallbackModel, base64, labelCropBase64, inventoryCatalog);
           } else {
             throw err;
           }
@@ -1048,6 +1268,9 @@ window.PVSpoolRecognizer = (() => {
         if (exact) switchTab('local');
       }
 
+      if (parsed.matchedSpoolCode && Number(parsed.matchConfidence || 0) >= 55 && findLocalSpoolByCode(parsed.matchedSpoolCode)) {
+        switchTab('local');
+      }
       buzz([12, 30, 18]);
       renderAiResultCard();
       st.lastRenderKey = '';
@@ -1882,22 +2105,35 @@ window.PVSpoolRecognizer = (() => {
       let txtMax = 0;
       if (sig.brand) {
         txtMax += 40;
-        if (entry.hay.includes(sig.brand.toLowerCase())) txtPts += 40;
+        const bLow = sig.brand.toLowerCase();
+        if (entry.hay.includes(bLow)) txtPts += 40;
+        else if (window.PVSearch && window.PVSearch.matchText(bLow, entry.hay)) txtPts += 34;
       }
       if (sig.material) {
         txtMax += 35;
-        const mLow = sig.material.toLowerCase();
-        const fType = String(f.type || '').toLowerCase();
-        if (fType === mLow) txtPts += 35;
-        else if (fType.includes(mLow) || mLow.includes(fType) || entry.hay.includes(mLow)) txtPts += 27;
+        const mRatio = materialTextMatches(sig.material, f.type, entry.hay);
+        txtPts += Math.round(35 * mRatio);
       }
       if (sig.colorName) {
         txtMax += 25;
-        if (entry.hay.includes(sig.colorName.toLowerCase())) txtPts += 25;
+        const cRatio = colorTextMatches(sig.colorName, `${f.colorName || ''} ${entry.hay}`);
+        txtPts += Math.round(25 * cRatio);
       }
       if (sig.words && sig.words.length > 0 && txtMax === 0) {
-        txtMax = sig.words.length * 16;
-        for (const w of sig.words) { if (entry.hay.includes(w)) txtPts += 16; }
+        if (window.PVSearch && typeof window.PVSearch.scoreFields === 'function') {
+          const fSc = window.PVSearch.scoreFields(sig.raw || sig.words.join(' '), [
+            { text: f.code, weight: 3.5 },
+            { text: f.model, weight: 3.0 },
+            { text: f.type, weight: 2.8 },
+            { text: f.colorName, weight: 2.8 },
+            { text: f.notes, weight: 1.0 }
+          ]);
+          txtMax = 100;
+          txtPts = Math.min(100, Math.round(fSc * 1.4));
+        } else {
+          txtMax = sig.words.length * 16;
+          for (const w of sig.words) { if (entry.hay.includes(w)) txtPts += 16; }
+        }
       }
       const txtPct = txtMax > 0 ? Math.round((txtPts / txtMax) * 100) : 0;
 
@@ -1906,6 +2142,13 @@ window.PVSpoolRecognizer = (() => {
       else if (txtMax > 0) score = txtPct;
       else if (st.useColor) score = colPct;
       else score = 50;
+
+      // Boost if AI Vision specifically matched this workshop spool
+      const aiMatchCode = st.aiResult && st.aiResult.matchedSpoolCode ? String(st.aiResult.matchedSpoolCode).trim().toLowerCase() : '';
+      if (aiMatchCode && String(f.code || '').trim().toLowerCase() === aiMatchCode) {
+        const aiC = Number(st.aiResult.matchConfidence || 85);
+        score = Math.max(score, Math.min(99, Math.round(aiC)));
+      }
 
       if (f.availability === 'Esaurito') score = Math.max(0, score - 12);
       scored.push({ entry, score, de });
@@ -1955,6 +2198,25 @@ window.PVSpoolRecognizer = (() => {
       bO.textContent = 'Apri';
       bO.addEventListener('click', () => { close(); openEditAction(f.id); });
 
+      const bindableCode = String(
+        (st.aiResult && st.aiResult.barcodeOrSku) ||
+        (st.detectedKind === 'barcode' ? st.detectedCode : '') ||
+        ''
+      ).trim();
+      if (bindableCode.length >= 5 && String(f.barcode || '').trim().toLowerCase() !== bindableCode.toLowerCase()) {
+        const bBind = document.createElement('button');
+        bBind.type = 'button';
+        bBind.className = 'btn btn-xs';
+        bBind.textContent = '+ Cod.';
+        bBind.title = `Ricorda il codice "${bindableCode}" su ${f.code} per match istantaneo futuro`;
+        bBind.addEventListener('click', async () => {
+          bBind.disabled = true;
+          const ok = await rememberCodeOnSpool(f.id, bindableCode);
+          if (ok) toast(`Codice "${bindableCode}" associato a ${f.code}!`, 'success');
+          else bBind.disabled = false;
+        });
+        acts.append(bBind);
+      }
       acts.append(bW, bO);
       card.append(split, info, acts);
       listEl.appendChild(card);
@@ -1996,15 +2258,15 @@ window.PVSpoolRecognizer = (() => {
       if (brandLow) {
         txtMax += 40;
         if (itBrand === brandLow || itBrand.includes(brandLow) || brandLow.includes(itBrand)) txtPts += 40;
+        else if (window.PVSearch && window.PVSearch.matchText(brandLow, itBrand)) txtPts += 34;
       }
       if (matLow) {
         txtMax += 35;
-        if (itMat === matLow) txtPts += 35;
-        else if (itMat.includes(matLow) || matLow.includes(itMat) || hay.includes(matLow)) txtPts += 28;
+        txtPts += Math.round(35 * materialTextMatches(matLow, itMat, hay));
       }
       if (colLow) {
         txtMax += 25;
-        if (hay.includes(colLow)) txtPts += 25;
+        txtPts += Math.round(25 * colorTextMatches(colLow, `${it.name || ''} ${hay}`));
       }
       if (sig.words && sig.words.length > 0 && txtMax === 0) {
         txtMax = Math.min(4, sig.words.length) * 18;

@@ -1,5 +1,5 @@
 // =========================================================================
-// PartVault v9.3.7 — Google Apps Script Bridge (Progetti/Marca/Modello/Progetto)
+// PartVault v9.3.11 — Google Apps Script Bridge (Progetti/Marca/Modello/Progetto + Riconosci Bobina 2.0)
 // =========================================================================
 // STRUTTURA SU GOOGLE DRIVE:
 //   [Cartella Root]/
@@ -399,10 +399,23 @@ function parseGeminiJsonServer_(text) {
   return JSON.parse(clean);
 }
 
-function invokeGeminiVisionOnce_(apiKey, model, imageBase64) {
-  var prompt = [
-    'Sei un esperto di filamenti per stampa 3D. Analizza questa foto di una bobina / etichetta di filamento 3D.',
-    'Estrai con la massima precisione cio che leggi sull\'etichetta e osservi dal filo avvolto.',
+function invokeGeminiVisionOnce_(apiKey, model, imageBase64, labelCropBase64, inventoryCatalog) {
+  var hasCrop = !!(labelCropBase64 && String(labelCropBase64).length > 100);
+  var invText = String(inventoryCatalog || '').trim().slice(0, 7500);
+  var promptLines = [
+    'Sei un esperto di filamenti per stampa 3D. Analizza ' + (hasCrop ? 'queste DUE foto della stessa bobina (1: ritaglio ravvicinato dell\'etichetta; 2: vista intera della bobina per colore reale del filo e tipo di rocchetto).' : 'questa foto di una bobina / etichetta di filamento 3D.'),
+    'Estrai con la massima precisione cio che leggi sull\'etichetta (marca, serie, materiale, SKU a 5 cifre, EAN/barcode, peso, temperature) e osservi dal filo avvolto.'
+  ];
+  if (invText) {
+    promptLines.push(
+      '',
+      'INVENTARIO BOBINE OFFICINA (formato: CODICE | Marca | Materiale | Colore | Posizione | Barcode):',
+      invText,
+      'Confronta la bobina in foto con questo inventario tenendo conto di sinonimi IT/EN (es. Charcoal/Jet Black = Nero/Grigio Scuro, Jade White = Bianco, PETG-HF = PETG HF). Se corrisponde con buona sicurezza a una bobina in elenco, inserisci il suo CODICE esatto in "matchedSpoolCode", la confidenza 0-100 in "matchConfidence" e una breve spiegazione in italiano in "matchReason". Se non corrisponde lascia "matchedSpoolCode" vuoto "".'
+    );
+  }
+  promptLines.push(
+    '',
     'Restituisci ESCLUSIVAMENTE un oggetto JSON valido con queste chiavi esatte:',
     '{',
     '  "brand": "marca esatta es. Bambu Lab, Sunlu, eSUN, Polymaker, Prusament, Elegoo, Creality, Overture, Eryone, QIDI oppure stringa vuota",',
@@ -415,18 +428,25 @@ function invokeGeminiVisionOnce_(apiKey, model, imageBase64) {
     '  "nozzleTemp": "es. 230-250°C oppure stringa vuota",',
     '  "bedTemp": "es. 70-80°C oppure stringa vuota",',
     '  "barcodeOrSku": "eventuale codice EAN/UPC o SKU a 5 cifre letto sull\'etichetta oppure stringa vuota",',
-    '  "confidence": 0-100',
+    '  "confidence": 0-100,',
+    '  "matchedSpoolCode": "CODICE esatto dall\'inventario officina se corrisponde, altrimenti stringa vuota",',
+    '  "matchConfidence": 0,',
+    '  "matchReason": "breve motivazione del match in italiano oppure stringa vuota"',
     '}',
     'Se un campo non e leggibile usa "" (o null per weightGrams). Non aggiungere altro testo fuori dal JSON.'
-  ].join('\n');
+  );
+  var prompt = promptLines.join('\n');
+
+  var reqParts = [{ text: prompt }];
+  if (hasCrop) {
+    reqParts.push({ inline_data: { mime_type: 'image/jpeg', data: String(labelCropBase64) } });
+  }
+  reqParts.push({ inline_data: { mime_type: 'image/jpeg', data: String(imageBase64) } });
 
   var url = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent';
   var payload = {
     contents: [{
-      parts: [
-        { text: prompt },
-        { inline_data: { mime_type: 'image/jpeg', data: imageBase64 } }
-      ]
+      parts: reqParts
     }],
     generationConfig: {
       temperature: 0.1,
@@ -534,7 +554,7 @@ function trashFolderIfEmpty(folder, rootId) {
   }
 }
 
-var BRIDGE_VERSION = '9.3.7';
+var BRIDGE_VERSION = '9.3.11';
 
 // v9.3.2: metadati PartVault salvati nella descrizione del file Drive
 function applyFileMeta_(file, meta) {
@@ -786,7 +806,7 @@ function doPost(e) {
         ok: true,
         folderName: root.getName(),
         version: BRIDGE_VERSION,
-        capabilities: ['listProjectFiles', 'fileMeta', 'uploadFilesBatch', 'folderPinning', 'pathConfinement'],
+        capabilities: ['listProjectFiles', 'fileMeta', 'uploadFilesBatch', 'folderPinning', 'pathConfinement', 'geminiVisionV2'],
         folderPinned: !!getPinnedFolderId_(),
         geminiEnabled: !!getGeminiApiKey_(),
         publicCatalogEnabled: !!getPublicCatalogToken_(),
@@ -812,11 +832,13 @@ function doPost(e) {
       if (rawReqModel === 'gemini-2.5-flash-lite' || rawReqModel === 'gemini-2.5-flash' || rawReqModel === 'gemini-2.0-flash') {
         rawReqModel = 'gemini-3.5-flash-lite';
       }
+      var cropB64 = String(req.labelCropBase64 || '').trim();
+      var invCatalog = String(req.inventoryCatalog || '').trim();
       var reqModel = /^[a-zA-Z0-9._-]{3,64}$/.test(rawReqModel) ? rawReqModel : 'gemini-3.5-flash-lite';
-      var out = invokeGeminiVisionOnce_(gKey, reqModel, imgB64);
+      var out = invokeGeminiVisionOnce_(gKey, reqModel, imgB64, cropB64, invCatalog);
       if (!out.ok && (out.httpStatus === 404 || out.httpStatus === 429)) {
         var fbModel = reqModel === 'gemini-3.5-flash-lite' ? 'gemini-3.8-flash' : 'gemini-3.5-flash-lite';
-        out = invokeGeminiVisionOnce_(gKey, fbModel, imgB64);
+        out = invokeGeminiVisionOnce_(gKey, fbModel, imgB64, cropB64, invCatalog);
       }
       if (!out.ok) {
         return jsonOut({ ok: false, httpStatus: out.httpStatus || 500, error: out.error || 'Errore Gemini Vision.' });

@@ -3181,9 +3181,9 @@ html[data-theme="dark"] body.is-pwa .drawer-footer {
 }
 
 /* v9.3.2 — Ricostruisci revisioni da Drive */
-.rebuild-box{display:flex;gap:14px;align-items:flex-start;justify-content:space-between;flex-wrap:wrap;margin-top:14px;padding:12px 14px;border:1px dashed var(--border-strong);border-radius:6px;background:var(--bg-2, transparent)}
+.rebuild-box{display:flex;gap:14px;align-items:flex-start;justify-content:space-between;flex-wrap:wrap;margin-top:14px;padding:12px 14px;border:1px dashed var(--border-strong);border-radius:9px;background:var(--surface-2)}
 .rebuild-text{display:flex;flex-direction:column;gap:4px;min-width:240px;flex:1 1 320px;max-width:68ch}
-.rebuild-text strong{font-size:13px;color:var(--text-primary)}
+.rebuild-text strong{font-size:13px;color:var(--text)}
 .rebuild-text span{font-size:12px;line-height:1.5;color:var(--text-secondary)}
 .rebuild-status:empty{display:none}
 .rebuild-status{font-family:var(--mono);font-size:11px !important;color:var(--text-muted) !important}
@@ -3192,7 +3192,7 @@ html[data-theme="dark"] body.is-pwa .drawer-footer {
 @media (max-width:640px){.rebuild-actions{width:100%}.rebuild-actions .btn{flex:1 1 auto}}
 .rev-row.rev-row-relabeled{border-color:var(--copper-border, var(--border-strong))}
 .rev-row.rev-row-relabeled .rev-pill{box-shadow:inset 0 0 0 1px var(--copper)}
-.rebuild-device-label{margin-top:6px;font-size:12px;font-weight:600;color:var(--text-primary)}
+.rebuild-device-label{margin-top:6px;font-size:12px;font-weight:600;color:var(--text)}
 .rebuild-device-label .opt{font-weight:400;color:var(--text-muted)}
 .rebuild-device-input{max-width:320px}
 
@@ -3247,12 +3247,12 @@ html[data-theme="dark"] body.is-pwa .drawer-footer {
   white-space: nowrap;
 }
 .pill-mini.pill-ok {
-  background: rgba(22, 163, 74, 0.15);
-  color: #15803d;
+  background: var(--success-soft, rgba(22, 163, 74, 0.15));
+  color: var(--success, #1D6A40);
 }
 .pill-mini.pill-warn {
-  background: rgba(217, 119, 6, 0.16);
-  color: #b45309;
+  background: var(--warning-soft, rgba(217, 119, 6, 0.16));
+  color: var(--warning, #A84C0E);
 }
 
 /* Modale File in ingresso (Share Target + File Handlers) */
@@ -3359,7 +3359,7 @@ html[data-theme="dark"] body.is-pwa .drawer-footer {
     left: 0;
     right: 0;
     height: env(titlebar-area-height, 36px);
-    background: #13212D;
+    background: var(--ink, #13212D);
     z-index: 950;
     -webkit-app-region: drag;
     app-region: drag;
@@ -3712,4 +3712,645 @@ html[data-theme="dark"] body.is-pwa .drawer-footer {
   body.pv-wco .pv-net-pill {
     top: calc(env(titlebar-area-height, 36px) + 8px);
   }
+}
+
+/* === v9.3.10 Native UX/UI Redesign & Design System Normalization === */
+:root {
+  --r-control: 9px;
+  --r-card: 13px;
+  --r-modal: 16px;
+  --btn-h-xs: 28px;
+  --btn-h-sm: 34px;
+  --btn-h-md: 40px;
+}
+
+/* Unified control heights & calm tactile focus rings */
+.btn.btn-xs { min-height: var(--btn-h-xs); border-radius: 7px; }
+.btn.btn-sm { min-height: var(--btn-h-sm); border-radius: var(--r-control); }
+.btn.btn-primary,
+.btn.btn-copper,
+.btn.btn-danger {
+  font-weight: 600;
+  letter-spacing: 0.005em;
+}
+.form-control,
+.select-pill {
+  border-radius: var(--r-control);
+}
+.modal {
+  border-radius: var(--r-modal);
+}
+
+/* Native Popover Menus (Rule of 2+1: Command Bar & Part Summary Modal) */
+.pv-popover-anchor {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+.pv-more-trigger {
+  min-width: 34px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+.pv-popover-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  min-width: 232px;
+  padding: 6px;
+  border-radius: 12px;
+  background: var(--surface, #FFFFFF);
+  border: 1px solid var(--border-strong, rgba(19, 33, 45, 0.16));
+  box-shadow: 0 18px 42px -12px rgba(10, 18, 28, 0.34), 0 4px 12px -4px rgba(10, 18, 28, 0.14);
+  z-index: 420;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  animation: pv-pop-in 140ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.pv-popover-up .pv-popover-menu {
+  top: auto;
+  bottom: calc(100% + 8px);
+}
+.pv-popover-menu-left {
+  left: 0;
+  right: auto;
+}
+@keyframes pv-pop-in {
+  from { opacity: 0; transform: translateY(4px) scale(0.97); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+.pv-popover-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px 4px;
+}
+.pv-popover-caption {
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-muted, #6C7A86);
+  padding: 5px 8px 3px;
+}
+.pv-popover-head .pv-popover-caption {
+  padding: 0;
+}
+.pv-popover-sep {
+  height: 1px;
+  background: var(--border, rgba(19, 33, 45, 0.1));
+  margin: 4px 4px;
+}
+.pv-popover-item {
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: none;
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text, #13212D);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+.pv-popover-item:hover {
+  background: var(--surface-2, rgba(19, 33, 45, 0.06));
+}
+.pv-popover-item.is-danger {
+  color: var(--danger, #C2362F);
+  font-weight: 600;
+}
+.pv-popover-item.is-danger:hover {
+  background: rgba(194, 54, 47, 0.11);
+}
+
+/* Part Summary Modal 2+1 Clean Footer */
+.psm-footer-clean {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: nowrap;
+}
+.psm-footer-clean .psm-footer-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: nowrap;
+}
+@media (max-width: 680px) {
+  .psm-footer-clean {
+    flex-direction: row !important;
+    align-items: center !important;
+    gap: 8px;
+  }
+  .psm-footer-clean .psm-footer-left {
+    flex: 0 0 auto;
+  }
+  .psm-footer-clean .psm-footer-right {
+    flex: 1 1 auto;
+    justify-content: flex-end;
+    gap: 6px;
+  }
+  .psm-footer-clean .psm-footer-right .btn {
+    padding-left: 11px;
+    padding-right: 11px;
+  }
+}
+
+/* Full-Bleed Native Workspace Views (Editor & Quote) */
+.pv-workspace-modal {
+  padding: 0 !important;
+  align-items: stretch !important;
+  justify-content: stretch !important;
+}
+.pv-workspace-sheet {
+  width: 100vw !important;
+  max-width: 100vw !important;
+  height: 100vh !important;
+  height: 100dvh !important;
+  max-height: 100dvh !important;
+  border-radius: 0 !important;
+  border: none !important;
+  box-shadow: none !important;
+  display: flex !important;
+  flex-direction: column !important;
+  background: var(--bg, #F4F5F3) !important;
+}
+.pv-workspace-header {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 20px !important;
+  background: var(--surface, #FFFFFF);
+  border-bottom: 1px solid var(--border, rgba(19, 33, 45, 0.12));
+  flex-shrink: 0;
+}
+.pv-workspace-header-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.pv-back-btn {
+  font-weight: 700;
+  padding-left: 10px;
+  padding-right: 12px;
+  white-space: nowrap;
+}
+#editor-modal .drawer-body {
+  max-width: 1240px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 20px 24px 32px !important;
+}
+#editor-modal .drawer-footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 20;
+  background: var(--surface, #FFFFFF);
+  border-top: 1px solid var(--border, rgba(19, 33, 45, 0.12));
+  padding: 12px 24px !important;
+}
+#quote-modal .modal-body {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  max-width: 980px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 20px 24px 32px !important;
+}
+#quote-modal .modal-footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 20;
+  background: var(--surface, #FFFFFF);
+  border-top: 1px solid var(--border, rgba(19, 33, 45, 0.12));
+  padding: 12px 24px !important;
+}
+@media (display-mode: window-controls-overlay) {
+  body.pv-wco .pv-workspace-sheet {
+    padding-top: env(titlebar-area-height, 36px) !important;
+  }
+}
+@media (max-width: 720px) {
+  .pv-workspace-header {
+    padding: calc(env(safe-area-inset-top, 0px) + 10px) 12px 10px !important;
+  }
+  #editor-modal .drawer-body,
+  #quote-modal .modal-body {
+    padding: 14px 12px 28px !important;
+  }
+  #editor-modal .drawer-footer,
+  #quote-modal .modal-footer {
+    padding: 10px 12px calc(env(safe-area-inset-bottom, 0px) + 10px) !important;
+  }
+}
+
+/* Settings: 3-Step Setup Strip & Collapsible Advanced Drawers */
+.pv-setup-steps {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: var(--surface-2, rgba(19, 33, 45, 0.04));
+  border: 1px solid var(--border, rgba(19, 33, 45, 0.1));
+}
+.pv-step-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text, #13212D);
+}
+.pv-step-pill b {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 19px;
+  height: 19px;
+  border-radius: 99px;
+  background: var(--brass, #E2A93B);
+  color: #13212D;
+  font-size: 11px;
+  font-weight: 800;
+}
+.pv-step-sep {
+  color: var(--text-muted, #6C7A86);
+  font-size: 12px;
+}
+.pv-adv-drawer {
+  margin-top: 14px;
+  border: 1px solid var(--border, rgba(19, 33, 45, 0.12));
+  border-radius: 11px;
+  background: var(--surface-2, rgba(19, 33, 45, 0.03));
+  overflow: hidden;
+}
+.pv-adv-drawer > summary {
+  cursor: pointer;
+  list-style: none;
+  padding: 10px 14px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text-secondary, #425260);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  user-select: none;
+}
+.pv-adv-drawer > summary::-webkit-details-marker {
+  display: none;
+}
+.pv-adv-drawer > summary::after {
+  content: '▾';
+  font-size: 12px;
+  color: var(--text-muted, #6C7A86);
+  transition: transform 0.16s ease;
+}
+.pv-adv-drawer[open] > summary::after {
+  transform: rotate(180deg);
+}
+.pv-adv-drawer-body {
+  padding: 12px 14px 14px;
+  border-top: 1px solid var(--border, rgba(19, 33, 45, 0.08));
+}
+
+/* Quick-create banner clarity */
+#editor-quick-hint {
+  margin-left: 0 !important;
+  border-radius: 11px !important;
+  padding: 12px 15px !important;
+}
+
+/* =========================================================================
+   v9.3.11 — Global Graphical Polish (13 Audit Fixes) + Riconosci Bobina 2.0
+   ========================================================================= */
+
+/* Fix #1: Desktop Command Bar layering, ordering & hiding redundant ⋯ on mobile/tablet */
+@media (min-width: 1181px) {
+  html body.is-pwa .command-bar {
+    z-index: 55;
+  }
+  html body.is-pwa .command-bar .pv-topbar-more-anchor {
+    order: 2;
+    flex: 0 0 auto;
+  }
+  html body.is-pwa .command-bar .pv-topbar-more-anchor .pv-more-trigger {
+    min-height: 38px;
+    height: 38px;
+    padding: 0 11px;
+  }
+}
+@media (max-width: 1180px) {
+  html body.is-pwa .command-bar .pv-topbar-more-anchor {
+    display: none !important;
+  }
+}
+
+/* Fix #2 & #3: Part Summary Modal — never clip upward popover, balanced desktop & mobile footer */
+html body.is-pwa #part-summary-modal .psm-modal {
+  overflow: visible !important;
+}
+html body.is-pwa #part-summary-modal .modal-footer,
+html body.is-pwa #part-summary-modal .psm-footer-clean {
+  overflow: visible !important;
+}
+
+@media (min-width: 1181px) {
+  html body.is-pwa:not(.client-mode) #part-summary-modal .modal-footer.psm-footer-clean {
+    display: grid !important;
+    grid-template-columns: 1fr 1fr;
+    grid-template-areas:
+      "primary primary"
+      "more wa";
+    gap: 8px;
+    padding: 14px 18px;
+    align-items: center;
+  }
+  html body.is-pwa:not(.client-mode) #part-summary-modal .psm-footer-clean .psm-footer-left {
+    grid-area: more;
+    display: flex !important;
+    justify-content: flex-start !important;
+  }
+  html body.is-pwa:not(.client-mode) #part-summary-modal .psm-footer-clean .psm-footer-left .btn {
+    background: var(--surface-2);
+    border: 1px solid var(--border-strong);
+    color: var(--text);
+    min-height: 36px;
+    padding: 0 12px;
+    font-size: 13px;
+  }
+  html body.is-pwa:not(.client-mode) #part-summary-modal .psm-footer-clean .psm-footer-left .btn:hover {
+    background: var(--surface-hover);
+    border-color: var(--brass);
+  }
+  html body.is-pwa:not(.client-mode) #part-summary-modal .psm-footer-clean .psm-footer-right {
+    display: contents !important;
+  }
+  html body.is-pwa:not(.client-mode) #part-summary-modal #btn-psm-edit {
+    grid-column: 1 / 2 !important;
+    grid-row: 1 !important;
+    order: 0 !important;
+    min-height: 42px;
+    font-size: 14px;
+    width: 100%;
+  }
+  html body.is-pwa:not(.client-mode) #part-summary-modal #btn-psm-queue {
+    grid-column: 2 / 3 !important;
+    grid-row: 1 !important;
+    order: 0 !important;
+    min-height: 42px;
+    font-size: 14px;
+    width: 100%;
+  }
+  html body.is-pwa:not(.client-mode) #part-summary-modal #btn-psm-whatsapp {
+    grid-area: wa !important;
+    order: 0 !important;
+    min-height: 36px;
+    width: 100%;
+    justify-content: center;
+  }
+}
+
+@media (max-width: 760px) {
+  html body.is-pwa #part-summary-modal .modal-footer.psm-footer-clean {
+    display: flex !important;
+    flex-direction: row !important;
+    flex-wrap: nowrap !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    gap: 8px !important;
+    overflow: visible !important;
+    padding: 10px 12px calc(10px + env(safe-area-inset-bottom)) !important;
+  }
+  html body.is-pwa #part-summary-modal .psm-footer-clean .psm-footer-left {
+    display: flex !important;
+    flex: 0 0 auto !important;
+  }
+  html body.is-pwa #part-summary-modal .psm-footer-clean .psm-footer-right {
+    display: flex !important;
+    flex: 1 1 auto !important;
+    justify-content: flex-end !important;
+    gap: 6px !important;
+    min-width: 0;
+  }
+  html body.is-pwa #part-summary-modal .psm-footer-clean .modal-footer .btn,
+  html body.is-pwa #part-summary-modal .psm-footer-clean .btn {
+    min-height: 44px !important;
+    padding: 0 11px !important;
+    font-size: 13.5px !important;
+    order: 0 !important;
+    flex: 0 0 auto !important;
+  }
+  html body.is-pwa #part-summary-modal .psm-footer-clean #btn-psm-edit {
+    flex: 1 1 auto !important;
+  }
+}
+
+/* Fix #5 & #6: Align full-bleed workspace headers with Strato dark ink & hide bottom-sheet handle */
+html body.is-pwa .pv-workspace-header {
+  background: var(--ink) !important;
+  color: var(--ink-text) !important;
+  border-bottom: 0 !important;
+  box-shadow: inset 0 -3px 0 var(--brass) !important;
+}
+html body.is-pwa .pv-workspace-header .modal-title,
+html body.is-pwa .pv-workspace-header .drawer-title-group h3 {
+  color: var(--ink-text) !important;
+}
+html body.is-pwa .pv-workspace-header .pv-back-btn {
+  background: rgba(228, 233, 236, 0.08) !important;
+  border-color: var(--ink-line) !important;
+  color: var(--ink-text) !important;
+}
+html body.is-pwa .pv-workspace-header .pv-back-btn:hover {
+  background: rgba(228, 233, 236, 0.16) !important;
+}
+html body.is-pwa .modal.pv-workspace-sheet::before {
+  display: none !important;
+}
+
+/* Fix #8: Collapse empty left action row in Editor mobile footer (New Part) */
+@media (max-width: 760px) {
+  html body.is-pwa #editor-modal .drawer-footer > div:first-child:not(:has(> :not(.hidden))) {
+    display: none !important;
+  }
+}
+
+/* Fix #9 & #10: Seamless dark Strato mobile #pv-appbar in Light Mode + clean glass Command Bar */
+@media (max-width: 1180px) {
+  html[data-theme="light"] body.is-pwa #pv-appbar {
+    background: var(--ink) !important;
+    color: var(--ink-text) !important;
+    border-bottom: 0 !important;
+    box-shadow: inset 0 -1px 0 var(--ink-line) !important;
+  }
+  html[data-theme="light"] body.is-pwa #pv-appbar .pv-bar-title,
+  html[data-theme="light"] body.is-pwa #pv-appbar .pv-icon-btn {
+    color: var(--ink-text) !important;
+  }
+  html[data-theme="light"] body.is-pwa .command-bar,
+  html[data-theme="dark"] body.is-pwa .command-bar {
+    background: var(--glass) !important;
+    backdrop-filter: blur(12px) !important;
+    -webkit-backdrop-filter: blur(12px) !important;
+  }
+}
+
+/* Fix #11: Desktop WCO sidebar & full-bleed workspace alignment */
+@media (display-mode: window-controls-overlay) {
+  html body.is-pwa.pv-wco .sidebar,
+  html body.is-pwa.pv-wco.sidebar-collapsed .sidebar {
+    top: env(titlebar-area-height, 36px) !important;
+    height: calc(100dvh - env(titlebar-area-height, 36px)) !important;
+  }
+  html body.is-pwa.pv-wco .pv-workspace-modal {
+    top: env(titlebar-area-height, 36px) !important;
+    height: calc(100dvh - env(titlebar-area-height, 36px)) !important;
+  }
+  html body.is-pwa.pv-wco .pv-workspace-sheet {
+    padding-top: 0 !important;
+    height: 100% !important;
+    max-height: 100% !important;
+  }
+}
+
+/* Fix #13: Mobile Offline/Online pill sits cleanly below #pv-appbar */
+@media (max-width: 1180px) {
+  html body.is-pwa .pv-net-pill {
+    top: calc(var(--pv-top, 56px) + 6px);
+  }
+}
+
+/* === Riconosci Bobina 2.0 (Shazam 1-Tap Hero + Collapsible Tools + Decision Card) === */
+.pv-sr-hero-action {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  padding: 9px 12px 7px;
+  background: var(--frame-2, #1A2B39);
+  border-bottom: 1px solid var(--frame-line, rgba(220, 232, 242, 0.1));
+  flex-shrink: 0;
+}
+.pv-sr-shazam-btn {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 11px;
+  min-height: 48px;
+  padding: 8px 14px;
+  border-radius: 12px;
+  border: 0;
+  background: var(--brass, #E2A93B);
+  color: #13212D;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  box-shadow: inset 0 -2px 0 rgba(19, 33, 45, 0.18), 0 8px 20px -10px rgba(226, 169, 59, 0.65);
+  transition: transform 0.12s ease, background 0.14s ease;
+}
+.pv-sr-shazam-btn:hover {
+  background: var(--brass-hover, #ECB952);
+}
+.pv-sr-shazam-btn:active {
+  transform: scale(0.98);
+}
+.pv-sr-shazam-btn.active {
+  opacity: 0.78;
+  pointer-events: none;
+}
+.pv-sr-shazam-btn svg {
+  width: 21px;
+  height: 21px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.1;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex-shrink: 0;
+}
+.pv-sr-shazam-txt {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.18;
+  min-width: 0;
+}
+.pv-sr-shazam-txt strong {
+  font-size: 14.5px;
+  font-weight: 800;
+}
+.pv-sr-shazam-txt small {
+  font-size: 11px;
+  font-weight: 600;
+  opacity: 0.8;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pv-sr-quick-photo {
+  flex: 0 0 auto;
+  min-width: 72px;
+  min-height: 48px !important;
+  border-radius: 12px !important;
+}
+.pv-sr-tools-drawer {
+  background: var(--frame-2, #1A2B39);
+  border-bottom: 1px solid var(--frame-line, rgba(220, 232, 242, 0.1));
+  flex-shrink: 0;
+}
+.pv-sr-tools-drawer > summary {
+  cursor: pointer;
+  list-style: none;
+  padding: 6px 12px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--frame-muted, #95A5B2);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  user-select: none;
+}
+.pv-sr-tools-drawer > summary::-webkit-details-marker {
+  display: none;
+}
+.pv-sr-tools-drawer > summary::after {
+  content: '▾';
+  font-size: 11px;
+  transition: transform 0.15s ease;
+}
+.pv-sr-tools-drawer[open] > summary::after {
+  transform: rotate(180deg);
+}
+.pv-sr-controls.pv-sr-controls-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding-top: 2px;
+  border-bottom: 0;
+}
+.pv-sr-ai-tag.is-match {
+  color: var(--success, #5BC68C) !important;
+  font-weight: 800;
+}
+.pv-sr-ai-reason {
+  display: block;
+  margin-top: 2px;
+  color: var(--text-muted, #8A99A6);
+  font-style: italic;
 }

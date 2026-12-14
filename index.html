@@ -23,8 +23,8 @@
   <meta name="apple-mobile-web-app-title" content="PartVault">
   <meta name="format-detection" content="telephone=no">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://cdn.jsdelivr.net https://accounts.google.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' blob:; worker-src 'self' blob: https://cdn.jsdelivr.net; frame-src 'self' https://accounts.google.com; connect-src 'self' blob: data: https://script.google.com https://script.googleusercontent.com https://www.googleapis.com https://accounts.google.com https://generativelanguage.googleapis.com https://donkie.github.io https://cdn.jsdelivr.net https://tessdata.projectnaptha.com https://world.openproductsfacts.org https://api.upcitemdb.com; object-src 'none'; base-uri 'self'; form-action 'self'">
-  <link rel="stylesheet" href="app.css?v=9.3.9">
-  <link rel="stylesheet" href="print.css?v=9.3.9" media="print">
+  <link rel="stylesheet" href="app.css?v=9.3.11">
+  <link rel="stylesheet" href="print.css?v=9.3.11" media="print">
 </head>
 <body class="is-pwa">
 
@@ -35,7 +35,7 @@
       <h2 id="lock-title">Accesso protetto</h2>
       <p id="lock-subtitle">Inserisci il PIN per accedere all'archivio PartVault.</p>
       <form id="lock-form" autocomplete="off">
-        <input id="lock-pin-input" class="pin-input" type="password" inputmode="numeric" maxlength="12" placeholder="••••••" required>
+        <input id="lock-pin-input" class="pin-input" type="password" inputmode="numeric" maxlength="12" autocomplete="one-time-code" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" placeholder="••••••" required>
         <div id="lock-error" class="lock-error"></div>
         <button type="submit" class="btn btn-primary" style="width:100%; padding:11px; font-size:14px;">Sblocca</button>
         <button type="button" id="lock-biometric-btn" class="btn lock-bio-btn hidden" style="width:100%; margin-top:8px;">
@@ -60,7 +60,7 @@
         <div class="sidebar-brand-text" style="min-width:0; flex:1;">
           <div class="brand-name" id="brand-name-display">PartVault Studio</div>
           <div class="brand-meta">
-            <span class="ver-pill">v9.3.9</span>
+            <span class="ver-pill">v9.3.11</span>
             <span id="sidebar-operator-label" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">Operatore</span>
           </div>
         </div>
@@ -188,17 +188,23 @@
 
         <div class="search-wrap">
           <svg class="ico search-ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
-          <input type="search" id="search-input" name="pv-global-search" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" enterkeyhint="search" placeholder="Cerca ricambi, codici, marca, modello, posizione o QR…">
+          <input type="search" id="search-input" name="pv-global-search-nofill" readonly autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" enterkeyhint="search" placeholder="Cerca ricambi, quote (es. 48x32), codici o QR…">
           <button type="button" id="btn-search-clear" class="search-clear-btn hidden" title="Pulisci ricerca (Esc)" aria-label="Pulisci ricerca">×</button>
           <button type="button" id="btn-open-cmd-palette" class="search-kbd-btn" title="Apri Command Palette rapida (Ctrl+K)">Ctrl+K</button>
         </div>
 
         <div class="command-bar-right">
+          <span class="operator-chip staff-only" id="topbar-view-label">Ricambi</span>
           <button type="button" id="btn-desktop-scan-hub" class="btn btn-xs pv-desktop-scan-btn staff-only" title="Apri Hub Scansione (QR, Bobina AI Vision, Color Matcher)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/><line x1="7" y1="12" x2="17" y2="12"/></svg><span>Scansiona</span></button>
           <button type="button" id="btn-reset-filters" class="btn btn-xs btn-ghost hidden">Azzera filtri</button>
-          <button type="button" id="btn-density-toggle" class="btn btn-xs" title="Alterna densità Comoda / Compatta">Compatta</button>
-          <button type="button" id="btn-open-shortcuts" class="btn btn-xs staff-only" title="Scorciatoie da tastiera (?)">?</button>
-          <span class="operator-chip staff-only" id="topbar-view-label">Ricambi</span>
+          <div class="pv-popover-anchor pv-topbar-more-anchor">
+            <button type="button" id="btn-topbar-more" class="btn btn-xs pv-more-trigger" title="Opzioni vista e scorciatoie" aria-haspopup="menu" aria-expanded="false" aria-label="Altre opzioni">⋯</button>
+            <div id="topbar-more-menu" class="pv-popover-menu hidden" role="menu">
+              <div class="pv-popover-caption">Opzioni vista</div>
+              <button type="button" id="btn-density-toggle" class="pv-popover-item" role="menuitem" title="Alterna densità Comoda / Compatta">Densità vista: Compatta</button>
+              <button type="button" id="btn-open-shortcuts" class="pv-popover-item staff-only" role="menuitem" title="Scorciatoie da tastiera (?)">Scorciatoie da tastiera (?)</button>
+            </div>
+          </div>
         </div>
       </header>
 
@@ -776,36 +782,29 @@
               </div>
             </div>
 
+            <div class="pv-setup-steps" aria-label="Configurazione rapida in 3 passi">
+              <span class="pv-step-pill"><b>1</b> Incolla cartella Drive</span>
+              <span class="pv-step-sep">→</span>
+              <span class="pv-step-pill"><b>2</b> Collega Bridge Apps Script</span>
+              <span class="pv-step-sep">→</span>
+              <span class="pv-step-pill"><b>3</b> Sincronizza</span>
+            </div>
+
             <div class="form-group" style="margin-bottom:12px;">
               <label for="s-drive-folder-url">Link della cartella Google Drive condivisa *</label>
               <div class="input-row">
-                <input id="s-drive-folder-url" class="form-control" type="url" placeholder="Incolla qui: https://drive.google.com/drive/folders/1AbCdEfGhIjKlMnOp...">
+                <input id="s-drive-folder-url" class="form-control" type="url" autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" placeholder="Incolla qui: https://drive.google.com/drive/folders/1AbCdEfGhIjKlMnOp...">
                 <button type="button" id="btn-open-drive-folder" class="btn btn-sm" title="Apri cartella su Google Drive">Apri su Drive &#8599;</button>
               </div>
               <div id="folder-url-validation" class="link-status-badge"></div>
             </div>
 
-            <div class="drive-tree-preview">
-              <div class="tree-box">
-                <div class="tree-box-title">/Progetti/[Marca]/[Modello]/[Progetto]/</div>
-                <span>Es. <code>/Progetti/Panatta/Monolith/PAN-MON-001_Boccola/</code> — foto, .3mf, .stl, .f3d e doc insieme</span>
-              </div>
-              <div class="tree-box">
-                <div class="tree-box-title">/Progetti/[Marca]/Universale/[Progetto]/</div>
-                <span>Ricambi senza modello specifico (<code>[UNI]</code>) raggruppati per progetto</span>
-              </div>
-              <div class="tree-box">
-                <div class="tree-box-title">/Asset/ (centrale)</div>
-                <span>Database sincronizzato <code>partvault_catalog.json</code> e <code>catalogo_partvault.csv</code></span>
-              </div>
-            </div>
-
             <div class="toolbar" style="margin-bottom:10px;">
               <div class="segmented" id="sync-engine-tabs">
-                <button type="button" class="seg-btn active" data-engine="bridge">Bridge Apps Script (Zero Google Cloud)</button>
+                <button type="button" class="seg-btn active" data-engine="bridge">Bridge Apps Script</button>
               </div>
               <div class="form-group" style="flex-direction:row; align-items:center; gap:8px;">
-                <label for="s-drive-sync-media" style="margin:0;">Includi foto, file e doc:</label>
+                <label for="s-drive-sync-media" style="margin:0;">Media da sincronizzare:</label>
                 <select id="s-drive-sync-media" class="select-pill">
                   <option value="all">Tutti (foto + 3D/CAD + doc)</option>
                   <option value="photos">Solo foto (esclusi file 3D)</option>
@@ -816,38 +815,58 @@
             </div>
 
             <div id="sync-panel-bridge">
-              <div class="info-banner success">
-                <strong>Zero Google Cloud console e Zero Drive desktop:</strong> 1) Clicca <em>Copia Script v9.3.7 (.gs)</em> &rarr; 2) Incollalo su <strong>script.google.com</strong> (imposta <code>SECRET_KEY</code>) &rarr; 3) <em>Deployment &rarr; app web</em> &rarr; 4) Incolla URL e chiave qui sotto.
-              </div>
               <div class="form-grid">
                 <div class="form-group">
                   <label for="s-bridge-url">URL Web App Google Apps Script</label>
-                  <input id="s-bridge-url" class="form-control" type="url" placeholder="https://script.google.com/macros/s/.../exec">
+                  <input id="s-bridge-url" class="form-control" type="url" name="pv-bridge-endpoint" autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" placeholder="https://script.google.com/macros/s/.../exec">
                 </div>
                 <div class="form-group">
                   <label for="s-bridge-secret">Chiave segreta (la stessa impostata nello script)</label>
-                  <input id="s-bridge-secret" class="form-control" type="password" placeholder="Es. ChiaveTeamStudio2026">
+                  <input id="s-bridge-secret" class="form-control" type="password" name="pv-bridge-secret" autocomplete="new-password" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" placeholder="Es. ChiaveTeamStudio2026">
                 </div>
               </div>
               <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:11px;">
-                <button type="button" id="btn-copy-apps-script" class="btn btn-sm">Copia Script v9.3.7 (.gs)</button>
+                <button type="button" id="btn-run-bridge-sync" class="btn btn-sm btn-primary">Sincronizza ora</button>
                 <button type="button" id="btn-save-sync-config" class="btn btn-sm">Salva configurazione</button>
                 <button type="button" id="btn-test-bridge" class="btn btn-sm">Testa connessione</button>
-                <button type="button" id="btn-run-bridge-sync" class="btn btn-sm btn-primary">Sincronizza ora</button>
+                <button type="button" id="btn-copy-apps-script" class="btn btn-sm">Copia Script v9.3.11 (.gs)</button>
               </div>
-              <div class="rebuild-box">
-                <div class="rebuild-text">
-                  <strong>Ricostruisci revisioni da Drive</strong>
-                  <span>Ricollega al catalogo i file 3D, le foto e i documenti presenti nella cartella di ogni progetto ma non più elencati, ognuno nella propria revisione. Non elimina nulla. Con uno script Bridge precedente alla v9.3.2 usa solo i file salvati su questo dispositivo.</span>
-                  <span id="bridge-version-status" class="rebuild-status"></span>
-                  <label for="s-device-label" class="rebuild-device-label">Nome di questo dispositivo <span class="opt">(compare nello storico revisioni e negli avvisi)</span></label>
-                  <input id="s-device-label" class="form-control rebuild-device-input" type="text" maxlength="40" placeholder="Es. PC Officina, iPad Banco">
+
+              <details class="pv-adv-drawer">
+                <summary>Avanzate: guida installazione, struttura cartelle Drive &amp; recupero revisioni</summary>
+                <div class="pv-adv-drawer-body">
+                  <div class="info-banner success" style="margin-bottom:10px;">
+                    <strong>Installazione Bridge (una volta sola):</strong> 1) Clicca <em>Copia Script v9.3.11 (.gs)</em> &rarr; 2) Incollalo su <strong>script.google.com</strong> (imposta <code>SECRET_KEY</code>) &rarr; 3) <em>Deployment &rarr; app web</em> &rarr; 4) Incolla URL e chiave qui sopra.
+                  </div>
+                  <div class="drive-tree-preview">
+                    <div class="tree-box">
+                      <div class="tree-box-title">/Progetti/[Marca]/[Modello]/[Progetto]/</div>
+                      <span>Es. <code>/Progetti/Panatta/Monolith/PAN-MON-001_Boccola/</code> — foto, .3mf, .stl, .f3d e doc insieme</span>
+                    </div>
+                    <div class="tree-box">
+                      <div class="tree-box-title">/Progetti/[Marca]/Universale/[Progetto]/</div>
+                      <span>Ricambi senza modello specifico (<code>[UNI]</code>) raggruppati per progetto</span>
+                    </div>
+                    <div class="tree-box">
+                      <div class="tree-box-title">/Asset/ (centrale)</div>
+                      <span>Database sincronizzato <code>partvault_catalog.json</code> e <code>catalogo_partvault.csv</code></span>
+                    </div>
+                  </div>
+                  <div class="rebuild-box">
+                    <div class="rebuild-text">
+                      <strong>Ricostruisci revisioni da Drive</strong>
+                      <span>Ricollega al catalogo i file 3D, le foto e i documenti presenti nella cartella di ogni progetto ma non più elencati, ognuno nella propria revisione. Non elimina nulla.</span>
+                      <span id="bridge-version-status" class="rebuild-status"></span>
+                      <label for="s-device-label" class="rebuild-device-label">Nome di questo dispositivo <span class="opt">(compare nello storico revisioni e negli avvisi)</span></label>
+                      <input id="s-device-label" class="form-control rebuild-device-input" type="text" maxlength="40" placeholder="Es. PC Officina, iPad Banco">
+                    </div>
+                    <div class="rebuild-actions">
+                      <button type="button" id="btn-rebuild-revisions" class="btn btn-sm">Ricostruisci revisioni</button>
+                      <button type="button" id="btn-show-relabels" class="btn btn-sm">Etichette da ristampare</button>
+                    </div>
+                  </div>
                 </div>
-                <div class="rebuild-actions">
-                  <button type="button" id="btn-rebuild-revisions" class="btn btn-sm">Ricostruisci revisioni</button>
-                  <button type="button" id="btn-show-relabels" class="btn btn-sm">Etichette da ristampare</button>
-                </div>
-              </div>
+              </details>
             </div>
 
             
@@ -969,7 +988,7 @@
               <div class="form-group full" style="margin-top:8px; padding-top:12px; border-top:1px solid var(--border);">
                 <label for="s-gemini-api-key">Gemini vision AI — team bridge o chiave locale <span class="opt">(con bridge Apps Script v9.3.7 è automatico per tutto il team)</span></label>
                 <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
-                  <input id="s-gemini-api-key" class="form-control" type="password" autocomplete="off" placeholder="Lascia vuoto se usi GEMINI_API_KEY nel Bridge Team, oppure inserisci chiave locale AIzaSy..." style="flex:1 1 260px;">
+                  <input id="s-gemini-api-key" class="form-control" type="password" name="pv-gemini-key" autocomplete="new-password" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" placeholder="Lascia vuoto se usi GEMINI_API_KEY nel Bridge Team, oppure inserisci chiave locale AIzaSy..." style="flex:1 1 260px;">
                   <select id="s-gemini-model" class="form-control" style="flex:0 1 240px;" aria-label="Modello Gemini Vision">
                     <option value="gemini-3.5-flash-lite">Gemini 3.5 Flash-Lite (Free · veloce)</option>
                     <option value="gemini-3.8-flash">Gemini 3.8 Flash (Free · alta precisione)</option>
@@ -1032,11 +1051,11 @@
               </div>
               <div class="form-group">
                 <label for="s-new-pin">Nuovo PIN (min. 6 caratteri)</label>
-                <input id="s-new-pin" class="form-control" type="password" placeholder="Vuoto = invariato">
+                <input id="s-new-pin" class="form-control" type="password" name="pv-new-pin" autocomplete="new-password" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" placeholder="Vuoto = invariato">
               </div>
               <div class="form-group">
                 <label for="s-new-pin-confirm">Conferma nuovo PIN</label>
-                <input id="s-new-pin-confirm" class="form-control" type="password" placeholder="Ripeti PIN">
+                <input id="s-new-pin-confirm" class="form-control" type="password" name="pv-new-pin-confirm" autocomplete="new-password" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" placeholder="Ripeti PIN">
               </div>
             </div>
             <div style="margin-top:11px;">
@@ -1078,13 +1097,18 @@
               </div>
             </div>
             <hr style="border:none; border-top:1px solid var(--border); margin:14px 0;">
-            <div style="display:flex; gap:7px; flex-wrap:wrap;">
-              <button type="button" id="btn-force-pwa-refresh" class="btn btn-sm" title="Scarica subito l'ultima versione dell'interfaccia senza perdere i tuoi dati">Aggiorna interfaccia (cache)</button>
-              <button type="button" id="btn-export-json" class="btn btn-sm">Esporta backup (.zip)</button>
+            <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+              <button type="button" id="btn-export-json" class="btn btn-sm btn-primary">Esporta backup (.zip)</button>
               <button type="button" id="btn-import-merge" class="btn btn-sm">Importa e unisci</button>
-              <button type="button" id="btn-import-replace" class="btn btn-sm btn-danger">Sostituisci tutto</button>
               <input id="import-file-input" type="file" accept=".zip,.json,application/zip,application/json" class="hidden">
             </div>
+            <details class="pv-adv-drawer" style="margin-top:10px;">
+              <summary>Manutenzione cache interfaccia &amp; ripristino distruttivo</summary>
+              <div class="pv-adv-drawer-body" style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+                <button type="button" id="btn-force-pwa-refresh" class="btn btn-sm" title="Scarica subito l'ultima versione dell'interfaccia senza perdere i tuoi dati">Aggiorna interfaccia (cache)</button>
+                <button type="button" id="btn-import-replace" class="btn btn-sm btn-danger">Sostituisci tutto da backup</button>
+              </div>
+            </details>
             <div id="settings-storage-quota" class="storage-quota-note hidden" aria-live="polite"></div>
             <div style="display:flex; gap:7px; flex-wrap:wrap; margin-top:8px;">
               <button type="button" id="btn-reset-panatta-only" class="btn btn-xs">Reset marche (solo Panatta [PAN])</button>
@@ -1163,26 +1187,25 @@
   <!-- =========================================================
        SLIDE-OVER EDITOR DRAWER (v3.0 FULL ENGINEERING SUITE)
   ========================================================== -->
-  <div id="editor-modal" class="drawer-backdrop hidden" role="dialog" aria-modal="true">
-    <div class="drawer-sheet" id="editor-drawer-sheet">
+  <div id="editor-modal" class="drawer-backdrop pv-workspace-modal hidden" role="dialog" aria-modal="true">
+    <div class="drawer-sheet pv-workspace-sheet" id="editor-drawer-sheet">
       <div id="editor-global-drop" class="editor-global-drop-overlay hidden">
         <svg class="ico" style="width:38px; height:38px; color:var(--primary);" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
         <strong>Rilascia qui per allegare automaticamente</strong>
         <span>Immagini, file .3mf/.stl/.f3d/.step e PDF vengono smistati nei tab corretti e salvati nella cartella Progetto su Drive</span>
       </div>
-      <div class="drawer-header">
+      <div class="drawer-header pv-workspace-header">
         <div class="drawer-title-group">
+          <button type="button" id="btn-editor-close-top" class="btn btn-sm pv-back-btn" title="Torna indietro (Esc)">← Indietro</button>
           <h3 id="editor-title">Nuovo ricambio</h3>
           <span id="editor-header-code" class="id-chip">PAN-UNI-001</span>
           <span id="editor-header-rev" class="rev-pill">Rev. A</span>
           <span id="editor-dirty-badge" class="micro-tag sync-local hidden">Non salvato</span>
         </div>
-        <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+        <div class="pv-workspace-header-right">
           <span id="editor-header-econ" class="editor-live-econ-pill hidden"></span>
           <button type="button" id="btn-editor-mode-toggle" class="btn btn-xs" title="Alterna tra Inserimento rapido e Campi avanzati">Vista rapida</button>
           <button type="button" id="btn-editor-print-qr" class="btn btn-xs btn-copper hidden" title="Stampa etichetta magazzino con QR Code">Etichetta QR</button>
-          <span style="font-size:12px; color:var(--text-muted); font-family:var(--mono);">Ctrl+S · Ctrl+V</span>
-          <button type="button" id="btn-editor-close-top" class="btn btn-sm">Chiudi</button>
         </div>
       </div>
 
@@ -1702,14 +1725,16 @@
   <!-- =========================================================
        CLIENT QUOTE BUILDER MODAL (QUANTITY, DISCOUNT %, NOTES — NO IVA!)
   ========================================================== -->
-  <div id="quote-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
-    <div class="modal">
-      <div class="modal-header">
-        <h3 class="modal-title">
-          <span>Preventivatore Cliente</span>
-          <span id="qm-count-chip" class="id-chip">0 articoli</span>
-        </h3>
-        <button type="button" class="btn btn-sm" data-close-modal="quote-modal">Chiudi</button>
+  <div id="quote-modal" class="modal-backdrop pv-workspace-modal hidden" role="dialog" aria-modal="true">
+    <div class="modal pv-workspace-sheet pv-quote-workspace">
+      <div class="modal-header pv-workspace-header">
+        <div class="drawer-title-group">
+          <button type="button" class="btn btn-sm pv-back-btn" data-close-modal="quote-modal">← Indietro</button>
+          <h3 class="modal-title">
+            <span>Preventivo Cliente</span>
+            <span id="qm-count-chip" class="id-chip">0 articoli</span>
+          </h3>
+        </div>
       </div>
       <div class="modal-body">
         <div class="form-grid-3" style="margin-bottom:14px;">
@@ -1823,11 +1848,7 @@
           <span id="psm-id" class="id-chip"></span>
           <span id="psm-rev" class="rev-pill"></span>
         </h3>
-        <div class="psm-header-actions">
-          <button type="button" id="btn-psm-save-local" class="btn btn-sm hidden" title="Salva il file 3D principale direttamente nella cartella locale configurata (es. Bambu Studio)">Salva 3D in cartella</button>
-          <button type="button" id="btn-psm-pip" class="btn btn-sm hidden" title="Apri scheda compatta sempre in primo piano sopra Fusion 360 o Bambu Studio">Sgancia</button>
-          <button type="button" class="btn btn-sm" data-close-modal="part-summary-modal">Chiudi</button>
-        </div>
+        <button type="button" class="btn btn-sm" data-close-modal="part-summary-modal">Chiudi</button>
       </div>
       <div class="modal-body">
         <div class="client-hero psm-hero">
@@ -1884,15 +1905,26 @@
           </div>
         </div>
       </div>
-      <div class="modal-footer psm-footer">
+      <div class="modal-footer psm-footer psm-footer-clean">
         <div class="psm-footer-left">
-          <button type="button" id="btn-psm-delete" class="btn btn-sm btn-danger">Elimina</button>
-          <button type="button" id="btn-psm-duplicate" class="btn btn-sm">Duplica</button>
+          <div class="pv-popover-anchor pv-popover-up">
+            <button type="button" id="btn-psm-more" class="btn btn-sm pv-more-trigger" aria-haspopup="menu" aria-expanded="false">⋯ Altro</button>
+            <div id="psm-more-menu" class="pv-popover-menu pv-popover-menu-left hidden" role="menu">
+              <div class="pv-popover-caption">Stampa &amp; Condivisione</div>
+              <button type="button" id="btn-psm-qr" class="pv-popover-item" role="menuitem">Stampa etichetta QR</button>
+              <button type="button" id="btn-psm-client" class="pv-popover-item" role="menuitem">Scheda cliente &amp; PDF</button>
+              <button type="button" id="btn-psm-publink" class="pv-popover-item" role="menuitem" title="Copia il link diretto di questo prodotto nella Vetrina Clienti (catalogo.html)">Copia link Vetrina</button>
+              <div class="pv-popover-sep"></div>
+              <div class="pv-popover-caption">Strumenti</div>
+              <button type="button" id="btn-psm-save-local" class="pv-popover-item hidden" role="menuitem" title="Salva il file 3D principale direttamente nella cartella locale configurata">Salva 3D in cartella locale</button>
+              <button type="button" id="btn-psm-pip" class="pv-popover-item hidden" role="menuitem" title="Apri scheda compatta sempre in primo piano sopra Fusion 360 o Bambu Studio">Sgancia sempre in primo piano</button>
+              <button type="button" id="btn-psm-duplicate" class="pv-popover-item" role="menuitem">Duplica ricambio</button>
+              <div class="pv-popover-sep"></div>
+              <button type="button" id="btn-psm-delete" class="pv-popover-item is-danger" role="menuitem">Elimina ricambio</button>
+            </div>
+          </div>
         </div>
         <div class="psm-footer-right">
-          <button type="button" id="btn-psm-qr" class="btn btn-sm">QR</button>
-          <button type="button" id="btn-psm-client" class="btn btn-sm">Cliente</button>
-          <button type="button" id="btn-psm-publink" class="btn btn-sm" title="Copia il link diretto di questo prodotto nella Vetrina Clienti (catalogo.html)">Link</button>
           <button type="button" id="btn-psm-whatsapp" class="btn btn-sm pv-wa-send-btn" title="Invia scheda cliente grafica su WhatsApp">WhatsApp</button>
           <button type="button" id="btn-psm-queue" class="btn btn-sm btn-copper">+ Coda</button>
           <button type="button" id="btn-psm-edit" class="btn btn-sm btn-primary">Modifica</button>
@@ -2574,25 +2606,25 @@
   <div id="toast-container" class="toast-container"></div>
 
   <!-- External MV3 Scripts -->
-  <script src="platform.js?v=9.3.9"></script>
-  <script src="db.js?v=9.3.9"></script>
-  <script src="combobox.js?v=9.3.9"></script>
-  <script src="parser3mf.js?v=9.3.9"></script>
-  <script src="viewer3d.js?v=9.3.9"></script>
-  <script src="qrcode.js?v=9.3.9"></script>
-  <script src="fuzzy_search.js?v=9.3.9"></script>
-  <script src="sync_merge.js?v=9.3.9"></script>
-  <script src="drive_sync.js?v=9.3.9"></script>
-  <script src="spoolmandb.js?v=9.3.9"></script>
-  <script src="team_config.js?v=9.3.9"></script>
-  <script src="app.js?v=9.3.9"></script>
-  <script src="qr_decoder.js?v=9.3.9"></script>
-  <script src="color_matcher.js?v=9.3.9"></script>
-  <script src="spool_recognizer.js?v=9.3.9"></script>
-  <script src="client_card_share.js?v=9.3.9"></script>
-  <script src="pwa.js?v=9.3.9"></script>
-  <script src="layout_v8.js?v=9.3.9"></script>
-  <script src="dashboard.js?v=9.3.9"></script>
-  <script src="showroom.js?v=9.3.9"></script>
+  <script src="platform.js?v=9.3.11"></script>
+  <script src="db.js?v=9.3.11"></script>
+  <script src="combobox.js?v=9.3.11"></script>
+  <script src="parser3mf.js?v=9.3.11"></script>
+  <script src="viewer3d.js?v=9.3.11"></script>
+  <script src="qrcode.js?v=9.3.11"></script>
+  <script src="fuzzy_search.js?v=9.3.11"></script>
+  <script src="sync_merge.js?v=9.3.11"></script>
+  <script src="drive_sync.js?v=9.3.11"></script>
+  <script src="spoolmandb.js?v=9.3.11"></script>
+  <script src="team_config.js?v=9.3.11"></script>
+  <script src="app.js?v=9.3.11"></script>
+  <script src="qr_decoder.js?v=9.3.11"></script>
+  <script src="color_matcher.js?v=9.3.11"></script>
+  <script src="spool_recognizer.js?v=9.3.11"></script>
+  <script src="client_card_share.js?v=9.3.11"></script>
+  <script src="pwa.js?v=9.3.11"></script>
+  <script src="layout_v8.js?v=9.3.11"></script>
+  <script src="dashboard.js?v=9.3.11"></script>
+  <script src="showroom.js?v=9.3.11"></script>
 </body>
 </html>
