@@ -23,8 +23,11 @@
   <meta name="apple-mobile-web-app-title" content="PartVault">
   <meta name="format-detection" content="telephone=no">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://cdn.jsdelivr.net https://accounts.google.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' blob:; worker-src 'self' blob: https://cdn.jsdelivr.net; frame-src 'self' https://accounts.google.com; connect-src 'self' blob: data: https://script.google.com https://script.googleusercontent.com https://www.googleapis.com https://accounts.google.com https://generativelanguage.googleapis.com https://donkie.github.io https://cdn.jsdelivr.net https://tessdata.projectnaptha.com https://world.openproductsfacts.org https://api.upcitemdb.com; object-src 'none'; base-uri 'self'; form-action 'self'">
-  <link rel="stylesheet" href="app.css?v=9.3.11">
-  <link rel="stylesheet" href="print.css?v=9.3.11" media="print">
+  <link rel="preload" href="fonts/FiraSans-Regular.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/FiraSans-SemiBold.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/FiraSans-Bold.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="app.css?v=9.3.13">
+  <link rel="stylesheet" href="print.css?v=9.3.13" media="print">
 </head>
 <body class="is-pwa">
 
@@ -60,7 +63,7 @@
         <div class="sidebar-brand-text" style="min-width:0; flex:1;">
           <div class="brand-name" id="brand-name-display">PartVault Studio</div>
           <div class="brand-meta">
-            <span class="ver-pill">v9.3.11</span>
+            <span class="ver-pill">v9.3.13</span>
             <span id="sidebar-operator-label" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">Operatore</span>
           </div>
         </div>
@@ -829,14 +832,14 @@
                 <button type="button" id="btn-run-bridge-sync" class="btn btn-sm btn-primary">Sincronizza ora</button>
                 <button type="button" id="btn-save-sync-config" class="btn btn-sm">Salva configurazione</button>
                 <button type="button" id="btn-test-bridge" class="btn btn-sm">Testa connessione</button>
-                <button type="button" id="btn-copy-apps-script" class="btn btn-sm">Copia Script v9.3.11 (.gs)</button>
+                <button type="button" id="btn-copy-apps-script" class="btn btn-sm">Copia Script v9.3.13 (.gs)</button>
               </div>
 
               <details class="pv-adv-drawer">
                 <summary>Avanzate: guida installazione, struttura cartelle Drive &amp; recupero revisioni</summary>
                 <div class="pv-adv-drawer-body">
                   <div class="info-banner success" style="margin-bottom:10px;">
-                    <strong>Installazione Bridge (una volta sola):</strong> 1) Clicca <em>Copia Script v9.3.11 (.gs)</em> &rarr; 2) Incollalo su <strong>script.google.com</strong> (imposta <code>SECRET_KEY</code>) &rarr; 3) <em>Deployment &rarr; app web</em> &rarr; 4) Incolla URL e chiave qui sopra.
+                    <strong>Installazione Bridge (una volta sola):</strong> 1) Clicca <em>Copia Script v9.3.13 (.gs)</em> &rarr; 2) Incollalo su <strong>script.google.com</strong> (imposta <code>SECRET_KEY</code>) &rarr; 3) <em>Deployment &rarr; app web</em> &rarr; 4) Incolla URL e chiave qui sopra.
                   </div>
                   <div class="drive-tree-preview">
                     <div class="tree-box">
@@ -2606,25 +2609,22 @@
   <div id="toast-container" class="toast-container"></div>
 
   <!-- External MV3 Scripts -->
-  <script src="platform.js?v=9.3.11"></script>
-  <script src="db.js?v=9.3.11"></script>
-  <script src="combobox.js?v=9.3.11"></script>
-  <script src="parser3mf.js?v=9.3.11"></script>
-  <script src="viewer3d.js?v=9.3.11"></script>
-  <script src="qrcode.js?v=9.3.11"></script>
-  <script src="fuzzy_search.js?v=9.3.11"></script>
-  <script src="sync_merge.js?v=9.3.11"></script>
-  <script src="drive_sync.js?v=9.3.11"></script>
-  <script src="spoolmandb.js?v=9.3.11"></script>
-  <script src="team_config.js?v=9.3.11"></script>
-  <script src="app.js?v=9.3.11"></script>
-  <script src="qr_decoder.js?v=9.3.11"></script>
-  <script src="color_matcher.js?v=9.3.11"></script>
-  <script src="spool_recognizer.js?v=9.3.11"></script>
-  <script src="client_card_share.js?v=9.3.11"></script>
-  <script src="pwa.js?v=9.3.11"></script>
-  <script src="layout_v8.js?v=9.3.11"></script>
-  <script src="dashboard.js?v=9.3.11"></script>
-  <script src="showroom.js?v=9.3.11"></script>
+  <script src="platform.js?v=9.3.13"></script>
+  <script src="db.js?v=9.3.13"></script>
+  <script src="combobox.js?v=9.3.13"></script>
+  <script src="parser3mf.js?v=9.3.13"></script>
+  <script src="viewer3d.js?v=9.3.13"></script>
+  <script src="qrcode.js?v=9.3.13"></script>
+  <script src="fuzzy_search.js?v=9.3.13"></script>
+  <script src="sync_merge.js?v=9.3.13"></script>
+  <script src="drive_sync.js?v=9.3.13"></script>
+  <script src="spoolmandb.js?v=9.3.13"></script>
+  <script src="team_config.js?v=9.3.13"></script>
+  <script src="app.js?v=9.3.13"></script>
+  <!-- v9.3.13 Instant App: qr_decoder, barcode1d, color_matcher, spool_recognizer, client_card_share caricati on-demand da PVLazy -->
+  <script src="pwa.js?v=9.3.13"></script>
+  <script src="layout_v8.js?v=9.3.13"></script>
+  <script src="dashboard.js?v=9.3.13"></script>
+  <script src="showroom.js?v=9.3.13"></script>
 </body>
 </html>

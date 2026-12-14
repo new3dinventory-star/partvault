@@ -1,4 +1,4 @@
-// PartVault Studio v9.3.11 — Shell App Nativa 10/10 (PWA + UI Polish + Spool AI 2.0)
+// PartVault Studio v9.3.13 — Instant App Engine + AI Vision v3.1 (PWA)
 // Non modifica app.js: mantiene 100% compatibilità con l'estensione Chrome.
 // Novità v4.3.7-app:
 //  - Condivisione nativa Foto + Scheda su WhatsApp (navigator.share con File)
@@ -689,6 +689,9 @@
         }
       } catch { useNativeDetector = false; }
     }
+    if (!useNativeDetector && !window.QRCodeDecoder && window.PVLazy) {
+      try { await window.PVLazy.load(['qr_decoder.js', 'barcode1d.js']); } catch { /* ignore */ }
+    }
     const useJsFallback = !useNativeDetector && typeof window.QRCodeDecoder === 'object' && typeof window.QRCodeDecoder.decode === 'function';
 
     if (!useNativeDetector && !useJsFallback) {
@@ -1331,6 +1334,7 @@
     const open = anyModalOpen();
     document.body.classList.toggle('pv-modal-open', open);
     syncBackHistory();
+    if (typeof syncDynamicThemeColor === 'function') syncDynamicThemeColor();
   }
 
   let lastY = 0;
@@ -2061,13 +2065,17 @@
 
   function showSplash() {
     if (!isStandaloneMode()) return;
+    // v9.3.13 Instant App: zero attesa artificiale — rimuovi lo splash appena la UI è pronta
+    if (document.body.dataset.pvAppReady === '1') return;
     const sp = document.createElement('div');
     sp.id = 'pv-splash';
     sp.innerHTML = pvMarkSvg(96) + '<span>PartVault</span>';
     document.body.appendChild(sp);
-    const started = Date.now();
-    waitUntil(() => !!document.querySelector('#main-nav-tabs .nav-item.active'), 2500, 40).then(() => {
-      setTimeout(() => { sp.classList.add('pv-gone'); setTimeout(() => sp.remove(), 320); }, Math.max(0, 1100 - (Date.now() - started)));
+    waitUntil(() => document.body.dataset.pvAppReady === '1' || !!document.querySelector('#main-nav-tabs .nav-item.active'), 1800, 20).then(() => {
+      requestAnimationFrame(() => {
+        sp.classList.add('pv-gone');
+        setTimeout(() => sp.remove(), 160);
+      });
     });
   }
 
@@ -3309,12 +3317,13 @@
   }
 
   function setupDynamicThemeColorObserver() {
+    // v9.3.13 Instant App: eliminato il MutationObserver globale subtree su document.body!
+    // Osserviamo SOLO i 3 nodi overlay fissi + data-theme, e esponiamo PVSyncThemeColor per i moduli lazy.
+    window.PVSyncThemeColor = syncDynamicThemeColor;
     const obs = new MutationObserver(() => syncDynamicThemeColor());
-    obs.observe(document.body, {
-      subtree: true,
-      childList: true,
-      attributes: true,
-      attributeFilter: ['class']
+    ['lightbox', 'pwa-scan', 'viewer3d-modal'].forEach((id) => {
+      const el = $(id);
+      if (el) obs.observe(el, { attributes: true, attributeFilter: ['class'] });
     });
     obs.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
     syncDynamicThemeColor();

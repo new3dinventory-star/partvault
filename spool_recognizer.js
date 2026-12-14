@@ -1,4 +1,4 @@
-// PartVault Studio v5.4.3 — Riconoscimento Intelligente Bobine (Gemini Vision AI Free Tier + OCR Locale + CIEDE2000)
+// PartVault Studio v9.3.13 — Riconosci Bobina AI Vision v3.1 (Full-Res Foto/Congela + 1024px 1D + MEDIA_RESOLUTION_HIGH + Foto-vs-Foto + Top-3)
 // Fusione multi-segnale 100% client-side:
 //  1) Lettore Barcode & QR live + Zoom Macro 1.8x + Decoder SKU Bambu Lab / Prusament
 //  2) OCR Locale Offline sull'etichetta (binarizzazione adattiva + passata 0°/90° + Tesseract.js in cache)
@@ -61,6 +61,15 @@ window.PVSpoolRecognizer = (() => {
     ocrBusy: false,
     aiBusy: false,
     aiResult: null,
+    lastShotBase64: '',
+    lastCropBase64: '',
+    extraShotBase64: '',
+    barcode1dCandidate: '',
+    barcode1dHits: 0,
+    hasTorchCap: false,
+    lastSceneLum: 120,
+    fullSourceCanvas: null,
+    allowColorOnlyBrowse: false,
     ocrWorker: null,
     ocrSandboxFrame: null,
     matFilter: 'all',
@@ -234,23 +243,72 @@ window.PVSpoolRecognizer = (() => {
     return 0;
   }
 
-  function buildInventoryCatalogForAi(maxItems = 95) {
+  function spoolHasCode(f, rawCode) {
+    const clean = String(rawCode || '').trim().toLowerCase();
+    if (!f || !clean) return false;
+    const digits = clean.replace(/[^0-9]/g, '');
+    const longD = digits.length >= 8;
+    const matchOne = (v) => {
+      const s = String(v || '').trim().toLowerCase();
+      return !!s && (s === clean || (longD && s.replace(/[^0-9]/g, '') === digits));
+    };
+    if (matchOne(f.barcode) || matchOne(f.code)) return true;
+    if (Array.isArray(f.aliases)) {
+      for (let i = 0; i < f.aliases.length; i++) {
+        if (matchOne(f.aliases[i])) return true;
+      }
+    }
+    return false;
+  }
+
+  function getCalibratedColorHint() {
+    if (!st.useColor || !st.sampled || st.sampled.isNeutralBg || !st.sampled.hex) return '';
+    const bits = [st.sampled.hex];
+    if (st.sampled.ral && st.sampled.ral.name) {
+      bits.push(`≈ RAL ${st.sampled.ral.code} (${st.sampled.ral.name})`);
+    }
+    if (st.wbGain) bits.push('bianco calibrato');
+    return bits.join(' ');
+  }
+
+  // Smart pre-ranking: even with 300+ spools in stock, the most likely candidates always enter the AI prompt
+  function buildInventoryCatalogForAi(maxItems = 120) {
     if (!Array.isArray(st.localSpools) || st.localSpools.length === 0) return '';
-    const lines = [];
-    for (let i = 0; i < st.localSpools.length && lines.length < maxItems; i++) {
-      const f = st.localSpools[i].spool;
+    const sig = buildCombinedTextSignals();
+    const ranked = [];
+    for (let i = 0; i < st.localSpools.length; i++) {
+      const entry = st.localSpools[i];
+      const f = entry.spool;
       if (!f || f.deleted) continue;
       const code = String(f.code || f.id || '').trim();
       if (!code) continue;
-      const parts = [
+
+      let prio = 0;
+      if (st.matFilter !== 'all' && matchMaterialGroup(f.type, st.matFilter)) prio += 35;
+      if (st.useColor && !st.sampled.isNeutralBg && st.sampled.lab && entry.lab) {
+        const de = deltaESpool(st.sampled.lab, entry.lab);
+        prio += Math.max(0, 45 - de * 1.4);
+      }
+      if (sig.brand && entry.hay.includes(sig.brand.toLowerCase())) prio += 25;
+      if (sig.material && materialTextMatches(sig.material, f.type, entry.hay) > 0.5) prio += 20;
+      if (sig.colorName && colorTextMatches(sig.colorName, entry.hay) > 0.5) prio += 15;
+      if (f.availability !== 'Esaurito') prio += 8;
+      ranked.push({ f, code, prio });
+    }
+    ranked.sort((a, b) => b.prio - a.prio);
+
+    const lines = [];
+    for (let i = 0; i < ranked.length && lines.length < maxItems; i++) {
+      const { f, code } = ranked[i];
+      const allCodes = [String(f.barcode || '').trim(), ...(Array.isArray(f.aliases) ? f.aliases : [])].filter(Boolean).slice(0, 3).join(',');
+      lines.push([
         code,
         String(f.model || '').trim(),
         String(f.type || '').trim(),
         String(f.colorName || '').trim(),
         String(f.location || '').trim(),
-        String(f.barcode || '').trim()
-      ];
-      lines.push(parts.join(' | '));
+        allCodes
+      ].join(' | '));
     }
     return lines.join('\n');
   }
@@ -266,17 +324,38 @@ window.PVSpoolRecognizer = (() => {
     return null;
   }
 
+  // Exact normalized rect of the yellow #pv-sr-scan-frame inside #pv-sr-stage (fixes portrait crop mismatch!)
+  function getScanFrameNormRect() {
+    const stage = $('pv-sr-stage');
+    const frame = $('pv-sr-scan-frame');
+    if (stage && frame) {
+      const srRect = stage.getBoundingClientRect();
+      const frRect = frame.getBoundingClientRect();
+      if (srRect.width > 40 && srRect.height > 40 && frRect.width > 30 && frRect.height > 30) {
+        // Add small 6% safety margin around the scan frame
+        const padX = frRect.width * 0.06;
+        const padY = frRect.height * 0.06;
+        const x = Math.max(0, (frRect.left - srRect.left - padX) / srRect.width);
+        const y = Math.max(0, (frRect.top - srRect.top - padY) / srRect.height);
+        const w = Math.min(1 - x, (frRect.width + padX * 2) / srRect.width);
+        const h = Math.min(1 - y, (frRect.height + padY * 2) / srRect.height);
+        if (w > 0.15 && h > 0.15) return { x, y, w, h };
+      }
+    }
+    return { x: 0.12, y: 0.16, w: 0.76, h: 0.56 };
+  }
+
   function buildLabelCropCanvas(sourceCanvas) {
     if (!sourceCanvas || sourceCanvas.width < 120 || sourceCanvas.height < 120) return null;
     try {
       const sw = sourceCanvas.width;
       const sh = sourceCanvas.height;
-      // Crop around the central label scan-frame (74% width x 54% height)
-      const cw = Math.max(120, Math.round(sw * 0.74));
-      const ch = Math.max(100, Math.round(sh * 0.54));
-      const cx = Math.max(0, Math.round((sw - cw) / 2));
-      const cy = Math.max(0, Math.round((sh - ch) / 2));
-      const scale = Math.min(1.5, 960 / Math.max(cw, ch));
+      const roi = getScanFrameNormRect();
+      const cx = Math.max(0, Math.round(sw * roi.x));
+      const cy = Math.max(0, Math.round(sh * roi.y));
+      const cw = Math.max(120, Math.min(sw - cx, Math.round(sw * roi.w)));
+      const ch = Math.max(100, Math.min(sh - cy, Math.round(sh * roi.h)));
+      const scale = Math.min(1.6, 1024 / Math.max(cw, ch));
       const ow = Math.round(cw * scale);
       const oh = Math.round(ch * scale);
 
@@ -284,13 +363,103 @@ window.PVSpoolRecognizer = (() => {
       out.width = ow;
       out.height = oh;
       const ctx = out.getContext('2d');
-      try { ctx.filter = 'contrast(1.16) saturate(1.06)'; } catch { /* ignore */ }
+      try { ctx.filter = 'contrast(1.18) saturate(1.06)'; } catch { /* ignore */ }
       ctx.drawImage(sourceCanvas, cx, cy, cw, ch, 0, 0, ow, oh);
       try { ctx.filter = 'none'; } catch { /* ignore */ }
       return out;
     } catch {
       return null;
     }
+  }
+
+  const SPOOL_REF_PREFIX = 'pv_spool_ref_v1_';
+
+  function buildRefThumbnailBase64(sourceCanvas) {
+    if (!sourceCanvas || sourceCanvas.width < 40 || sourceCanvas.height < 40) return '';
+    try {
+      const maxDim = 320;
+      const sc = Math.min(1, maxDim / Math.max(sourceCanvas.width, sourceCanvas.height));
+      const c = document.createElement('canvas');
+      c.width = Math.max(80, Math.round(sourceCanvas.width * sc));
+      c.height = Math.max(80, Math.round(sourceCanvas.height * sc));
+      c.getContext('2d').drawImage(sourceCanvas, 0, 0, c.width, c.height);
+      const du = c.toDataURL('image/jpeg', 0.72);
+      return du.split(',')[1] || '';
+    } catch {
+      return '';
+    }
+  }
+
+  async function saveSpoolRefPhoto(filId, b64OrCanvas) {
+    if (!filId || typeof PartDB === 'undefined' || typeof PartDB.setCache !== 'function') return false;
+    let b64 = typeof b64OrCanvas === 'string' ? b64OrCanvas : buildRefThumbnailBase64(b64OrCanvas);
+    if (!b64 || b64.length < 100) return false;
+    // Re-shrink if it came from a full 1280px shot
+    if (b64.length > 42000) {
+      try {
+        const img = new Image();
+        await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = 'data:image/jpeg;base64,' + b64; });
+        const sc = Math.min(1, 320 / Math.max(img.width, img.height));
+        const c = document.createElement('canvas');
+        c.width = Math.max(80, Math.round(img.width * sc));
+        c.height = Math.max(80, Math.round(img.height * sc));
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        b64 = (c.toDataURL('image/jpeg', 0.72).split(',')[1]) || b64;
+      } catch { /* keep b64 */ }
+    }
+    return PartDB.setCache(SPOOL_REF_PREFIX + filId, b64);
+  }
+
+  async function loadCandidateRefPhotosForAi(maxRefs = 2) {
+    if (typeof PartDB === 'undefined' || typeof PartDB.getCache !== 'function') return [];
+    if (!Array.isArray(st.localSpools) || st.localSpools.length === 0) return [];
+    // Rank spools by color closeness & material filter to pick the best visual references
+    const ranked = st.localSpools
+      .filter((e) => e && e.spool && !e.spool.deleted && e.spool.id && e.spool.code)
+      .map((e) => {
+        let p = 0;
+        if (st.matFilter !== 'all' && matchMaterialGroup(e.spool.type, st.matFilter)) p += 30;
+        if (st.useColor && !st.sampled.isNeutralBg && st.sampled.lab && e.lab) {
+          p += Math.max(0, 45 - deltaESpool(st.sampled.lab, e.lab) * 1.4);
+        }
+        return { spool: e.spool, p };
+      })
+      .sort((a, b) => b.p - a.p)
+      .slice(0, 12);
+
+    const refs = [];
+    for (let i = 0; i < ranked.length && refs.length < maxRefs; i++) {
+      try {
+        const rec = await PartDB.getCache(SPOOL_REF_PREFIX + ranked[i].spool.id);
+        if (rec && typeof rec.value === 'string' && rec.value.length > 200) {
+          refs.push({ code: ranked[i].spool.code, imageBase64: rec.value });
+        }
+      } catch { /* ignore */ }
+    }
+    return refs;
+  }
+
+  function resetScanSession() {
+    st.aiResult = null;
+    st.lastShotBase64 = '';
+    st.lastCropBase64 = '';
+    st.extraShotBase64 = '';
+    st.detectedCode = '';
+    st.detectedKind = '';
+    st.detectedHintText = '';
+    st.remoteLookup = null;
+    st.remoteLookupCode = '';
+    st.barcode1dCandidate = '';
+    st.barcode1dHits = 0;
+    st.labelQuery = '';
+    if ($('pv-sr-label-input')) $('pv-sr-label-input').value = '';
+    if ($('pv-sr-label-clear')) $('pv-sr-label-clear').classList.add('hidden');
+    if ($('pv-sr-code-pill')) $('pv-sr-code-pill').classList.add('hidden');
+    if (st.frozen) toggleFreeze();
+    renderAiResultCard();
+    st.lastRenderKey = '';
+    renderResults();
+    toast('Pronto per la prossima bobina.', 'info');
   }
 
   async function rememberCodeOnSpool(filId, codeStr) {
@@ -352,6 +521,8 @@ window.PVSpoolRecognizer = (() => {
           <span class="pv-sr-reticle-ring"></span>
           <span id="pv-sr-reticle-dot" class="pv-sr-reticle-dot"></span>
         </div>
+        <div id="pv-sr-focus-ring" class="pv-sr-focus-ring hidden" aria-hidden="true"></div>
+        <button type="button" id="pv-sr-lowlight-btn" class="pv-sr-lowlight-btn hidden">${IC.torch}<span>Poca luce · Accendi Torcia</span></button>
         <div id="pv-sr-quality" class="pv-sr-quality">Centra etichetta nel riquadro e mirino sul filo…</div>
         <div id="pv-sr-cam-err" class="pv-sr-cam-err hidden"></div>
       </div>
@@ -590,16 +761,85 @@ window.PVSpoolRecognizer = (() => {
         updateSampledUI(true);
       }
     };
+    const lowLightBtn = $('pv-sr-lowlight-btn');
+    if (lowLightBtn) {
+      lowLightBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (!st.torchOn) toggleTorch();
+        lowLightBtn.classList.add('hidden');
+      });
+    }
+
+    let downX = 0, downY = 0, movedDist = 0;
+    const triggerTapFocus = (clientX, clientY) => {
+      const r = stage.getBoundingClientRect();
+      if (r.width < 10 || r.height < 10) return;
+      const fx = Math.max(0.05, Math.min(0.95, (clientX - r.left) / r.width));
+      const fy = Math.max(0.05, Math.min(0.95, (clientY - r.top) / r.height));
+      const ring = $('pv-sr-focus-ring');
+      if (ring) {
+        ring.style.left = (fx * 100).toFixed(1) + '%';
+        ring.style.top = (fy * 100).toFixed(1) + '%';
+        ring.classList.remove('hidden', 'anim');
+        void ring.offsetWidth;
+        ring.classList.add('anim');
+        setTimeout(() => ring.classList.add('hidden'), 650);
+      }
+      if (st.stream && !st.frozen && !st.photoMode) {
+        const track = st.stream.getVideoTracks()[0];
+        if (track && typeof track.applyConstraints === 'function') {
+          try {
+            const caps = typeof track.getCapabilities === 'function' ? track.getCapabilities() : {};
+            const adv = {};
+            if (caps && Array.isArray(caps.focusMode)) {
+              if (caps.focusMode.includes('single-shot')) adv.focusMode = 'single-shot';
+              else if (caps.focusMode.includes('continuous')) adv.focusMode = 'continuous';
+            }
+            if (caps && caps.pointsOfInterest) adv.pointsOfInterest = [{ x: fx, y: fy }];
+            if (Object.keys(adv).length > 0) {
+              track.applyConstraints({ advanced: [adv] }).then(() => {
+                if (adv.focusMode === 'single-shot' && caps.focusMode.includes('continuous')) {
+                  setTimeout(() => {
+                    if (st.stream) track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {});
+                  }, 1400);
+                }
+              }).catch(() => {});
+            }
+          } catch { /* ignore */ }
+        }
+      }
+    };
+
     stage.addEventListener('pointerdown', (e) => {
       if (e.target.closest('button')) return;
-      dragging = true;
-      try { stage.setPointerCapture(e.pointerId); } catch { /* ignore */ }
-      moveReticle(e);
+      downX = e.clientX; downY = e.clientY; movedDist = 0;
+      const hitReticle = !!e.target.closest('#pv-sr-reticle');
+      dragging = hitReticle;
+      if (hitReticle) {
+        try { stage.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+        moveReticle(e);
+      }
     });
-    stage.addEventListener('pointermove', (e) => { if (dragging) moveReticle(e); });
-    const stopDrag = () => { dragging = false; };
+    stage.addEventListener('pointermove', (e) => {
+      if (e.buttons === 0 && !dragging) return;
+      const d = Math.hypot(e.clientX - downX, e.clientY - downY);
+      if (d > movedDist) movedDist = d;
+      if (!dragging && movedDist > 12) {
+        dragging = true;
+        try { stage.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+      }
+      if (dragging) moveReticle(e);
+    });
+    const stopDrag = (e) => {
+      const wasTap = !dragging && movedDist <= 12 && e && e.type === 'pointerup' && !e.target.closest('button');
+      dragging = false;
+      if (wasTap) {
+        moveReticle(e);
+        triggerTapFocus(e.clientX, e.clientY);
+      }
+    };
     stage.addEventListener('pointerup', stopDrag);
-    stage.addEventListener('pointercancel', stopDrag);
+    stage.addEventListener('pointercancel', () => { dragging = false; });
 
     window.addEventListener('paste', (e) => {
       if (!st.open) return;
@@ -760,14 +1000,40 @@ window.PVSpoolRecognizer = (() => {
           }
         } catch { /* fallback below */ }
       }
-      if (typeof window.QRCodeDecoder !== 'undefined' && canvasCtx && w >= 40 && h >= 40) {
-        try {
-          const imgData = canvasCtx.getImageData(0, 0, w, h);
-          const decoded = window.QRCodeDecoder.decode(imgData.data, w, h);
-          if (decoded && decoded.data) {
-            onCodeDetected(decoded.data, 'qr');
+      if (canvasCtx && w >= 80 && h >= 40) {
+        let imgData = null;
+        try { imgData = canvasCtx.getImageData(0, 0, w, h); } catch { imgData = null; }
+        if (imgData) {
+          // 1) Offline 2D QR decoder
+          if (typeof window.QRCodeDecoder !== 'undefined') {
+            try {
+              const decoded = window.QRCodeDecoder.decode(imgData.data, w, h);
+              if (decoded && decoded.data) {
+                onCodeDetected(decoded.data, 'qr');
+                return;
+              }
+            } catch { /* ignore */ }
           }
-        } catch { /* ignore */ }
+          // 2) Offline 1D Barcode decoder (EAN-13 / UPC-A / EAN-8 / Code128 — works on iOS Safari & Firefox!)
+          if (typeof window.Barcode1DDecoder !== 'undefined' && typeof window.Barcode1DDecoder.decodeImageData === 'function') {
+            try {
+              const roi = getScanFrameNormRect();
+              const hit1d = window.Barcode1DDecoder.decodeImageData(imgData.data, w, h, roi);
+              if (hit1d && hit1d.code) {
+                // Require 2 matching reads on live video for zero false positives (instant on frozen/photo)
+                if (st.frozen || st.photoMode || st.barcode1dCandidate === hit1d.code) {
+                  st.barcode1dCandidate = '';
+                  st.barcode1dHits = 0;
+                  onCodeDetected(hit1d.code, hit1d.format || 'barcode');
+                  return;
+                } else {
+                  st.barcode1dCandidate = hit1d.code;
+                  st.barcode1dHits = 1;
+                }
+              }
+            } catch { /* ignore */ }
+          }
+        }
       }
     } finally {
       st.scanBusy = false;
@@ -804,12 +1070,25 @@ window.PVSpoolRecognizer = (() => {
         sH = zH;
       }
 
-      st.workCanvas.width = 640;
-      st.workCanvas.height = Math.max(300, Math.round(640 / stageAspect));
+      const scanW = Math.min(1024, Math.max(640, sW));
+      st.workCanvas.width = scanW;
+      st.workCanvas.height = Math.max(320, Math.round(scanW / stageAspect));
       st.workCtx.drawImage(video, sx, sy, sW, sH, 0, 0, st.workCanvas.width, st.workCanvas.height);
 
       sampleFromCanvas(st.workCtx, st.workCanvas.width, st.workCanvas.height, true);
       updateSampledUI(false);
+
+      // Live low-light monitor on scan frame -> suggest 1-tap torch if dark
+      const llBtn = $('pv-sr-lowlight-btn');
+      if (llBtn && st.hasTorchCap && !st.torchOn) {
+        const lum = st.sampled && st.sampled.rawRgb
+          ? (0.299 * st.sampled.rawRgb[0] + 0.587 * st.sampled.rawRgb[1] + 0.114 * st.sampled.rawRgb[2])
+          : 120;
+        st.lastSceneLum = lum;
+        llBtn.classList.toggle('hidden', lum >= 46);
+      } else if (llBtn) {
+        llBtn.classList.add('hidden');
+      }
 
       const now = Date.now();
       if (now - st.lastScanTick > 340) {
@@ -918,41 +1197,56 @@ window.PVSpoolRecognizer = (() => {
     return cnt > 0 ? sumSq / cnt : 0;
   }
 
-  async function captureSharpestSourceCanvas(maxW = 1280) {
+  async function captureSharpestSourceCanvas(maxW = 1600) {
     if (st.frozen || st.photoMode) {
-      if (!st.displayCanvas || st.displayCanvas.width < 40) return null;
+      const src = (st.fullSourceCanvas && st.fullSourceCanvas.width >= 80) ? st.fullSourceCanvas : st.displayCanvas;
+      if (!src || src.width < 40) return null;
       const out = document.createElement('canvas');
-      const sc = Math.min(1, maxW / Math.max(1, st.displayCanvas.width));
-      out.width = Math.round(st.displayCanvas.width * sc);
-      out.height = Math.round(st.displayCanvas.height * sc);
-      out.getContext('2d').drawImage(st.displayCanvas, 0, 0, out.width, out.height);
+      const sc = Math.min(1, maxW / Math.max(1, src.width));
+      out.width = Math.round(src.width * sc);
+      out.height = Math.round(src.height * sc);
+      out.getContext('2d').drawImage(src, 0, 0, out.width, out.height);
       return out;
     }
     const video = $('pv-sr-video');
     if (!video || video.readyState < 2 || !video.videoWidth) return null;
 
     const vw = video.videoWidth, vh = video.videoHeight;
+    // Match exact object-fit:cover projection of #pv-sr-stage so HD label crop aligns pixel-for-pixel with #pv-sr-scan-frame!
+    const stage = $('pv-sr-stage');
+    const sw = (stage && stage.clientWidth) || 360;
+    const sh = (stage && stage.clientHeight) || 220;
+    const stageAspect = sw / sh;
+    const vidAspect = vw / vh;
     let sx = 0, sy = 0, sW = vw, sH = vh;
+    if (vidAspect > stageAspect) {
+      sW = Math.round(vh * stageAspect);
+      sx = Math.round((vw - sW) / 2);
+    } else {
+      sH = Math.round(vw / stageAspect);
+      sy = Math.round((vh - sH) / 2);
+    }
     if (st.zoomed && st.hwZoomMax <= 1.05) {
-      const zW = Math.round(vw / 1.8), zH = Math.round(vh / 1.8);
-      sx = Math.round((vw - zW) / 2);
-      sy = Math.round((vh - zH) / 2);
+      const zW = Math.round(sW / 1.8), zH = Math.round(sH / 1.8);
+      sx += Math.round((sW - zW) / 2);
+      sy += Math.round((sH - zH) / 2);
       sW = zW; sH = zH;
     }
     const outW = Math.min(maxW, sW);
     const outH = Math.max(240, Math.round(outW * (sH / Math.max(1, sW))));
 
-    // Grab 3 rapid frames (65ms apart) and pick the sharpest one to eliminate tap shake
+    // Grab 5 rapid frames (55ms apart) and pick the sharpest one to eliminate hand/tap shake
     let bestCanvas = null;
     let bestScore = -1;
-    for (let k = 0; k < 3; k++) {
+    for (let k = 0; k < 5; k++) {
       const c = document.createElement('canvas');
       c.width = outW; c.height = outH;
       c.getContext('2d').drawImage(video, sx, sy, sW, sH, 0, 0, outW, outH);
       const sc = scoreCanvasSharpness(c);
       if (sc > bestScore) { bestScore = sc; bestCanvas = c; }
-      if (k < 2) await new Promise((r) => setTimeout(r, 65));
+      if (k < 4) await new Promise((r) => setTimeout(r, 55));
     }
+    if (bestCanvas) bestCanvas._sharpness = bestScore;
     return bestCanvas;
   }
 
@@ -961,8 +1255,8 @@ window.PVSpoolRecognizer = (() => {
   // ---------------------------------------------------------------------------
   function normalizeGeminiModelLocal(raw) {
     const m = String(raw || '').trim();
-    if (!m || m === 'gemini-2.5-flash-lite' || m === 'gemini-2.5-flash' || m === 'gemini-2.0-flash') {
-      return 'gemini-3.5-flash-lite';
+    if (!m || m === 'gemini-2.5-flash-lite' || m === 'gemini-2.5-flash' || m === 'gemini-2.0-flash' || m === 'gemini-3.5-flash-lite') {
+      return 'gemini-3.8-flash';
     }
     return m;
   }
@@ -987,25 +1281,41 @@ window.PVSpoolRecognizer = (() => {
     return JSON.parse(clean);
   }
 
-  async function callGeminiVisionOnce(apiKey, model, jpegBase64, labelCropBase64 = '', inventoryCatalog = '') {
+  async function callGeminiVisionOnce(apiKey, model, jpegBase64, labelCropBase64 = '', inventoryCatalog = '', extraImageBase64 = '', colorHint = '', refPhotos = []) {
     const hasCrop = !!(labelCropBase64 && labelCropBase64.length > 100);
-    const invText = String(inventoryCatalog || '').trim().slice(0, 7500);
+    const hasExtra = !!(extraImageBase64 && extraImageBase64.length > 100);
+    const refs = Array.isArray(refPhotos) ? refPhotos.filter((x) => x && x.code && x.imageBase64 && x.imageBase64.length > 100).slice(0, 3) : [];
+    const invText = String(inventoryCatalog || '').trim().slice(0, 9500);
+    const colHintStr = String(colorHint || '').trim().slice(0, 140);
+    const imgDesc = hasCrop && hasExtra
+      ? 'queste TRE foto della stessa bobina (1: ritaglio HD dell\'etichetta; 2: vista intera angolazione 1; 3: seconda angolazione / retro).'
+      : (hasCrop
+        ? 'queste DUE foto della stessa bobina (1: ritaglio HD dell\'etichetta; 2: vista intera della bobina per colore reale del filo e tipo di rocchetto).'
+        : (hasExtra ? 'queste DUE angolazioni della stessa bobina di filamento 3D.' : 'questa foto di una bobina / etichetta di filamento 3D.'));
     const promptLines = [
-      'Sei un esperto di filamenti per stampa 3D. Analizza ' + (hasCrop ? 'queste DUE foto della stessa bobina (1: ritaglio ravvicinato dell\'etichetta; 2: vista intera della bobina per colore reale del filo e tipo di rocchetto).' : 'questa foto di una bobina / etichetta di filamento 3D.'),
-      'Estrai con la massima precisione ciò che leggi sull\'etichetta (marca, serie, materiale, SKU a 5 cifre, EAN/barcode, peso, temperature) e osservi dal filo avvolto.'
+      'Sei un esperto di filamenti per stampa 3D. Analizza ' + imgDesc,
+      'PASSO 1 (OBBLIGATORIO): Trascrivi in "rawLabelText" tutte le parole, sigle, numeri, SKU a 5 cifre e codici effettivamente leggibili sull\'etichetta senza inventare nulla.',
+      'PASSO 2: Da quella trascrizione e dall\'aspetto del filo/rocchetto compila marca, linea, materiale, colore, peso, temperature e barcodeOrSku.'
     ];
+    if (colHintStr) {
+      promptLines.push('Colore reale campionato dal mirino calibrato sul filo (utile contro dominanti LED): ' + colHintStr + '.');
+    }
+    if (refs.length > 0) {
+      promptLines.push(`In fondo trovi anche ${refs.length} FOTO DI RIFERIMENTO di bobine già salvate in officina (precedute dal CODICE): confrontale visivamente con la bobina fotografata.`);
+    }
     if (invText) {
       promptLines.push(
         '',
-        'INVENTARIO BOBINE OFFICINA (formato: CODICE | Marca | Materiale | Colore | Posizione | Barcode):',
+        'INVENTARIO BOBINE OFFICINA (pre-ordinato per affinità; formato: CODICE | Marca | Materiale | Colore | Posizione | Barcode):',
         invText,
-        'Confronta la bobina in foto con questo inventario considerando sinonimi IT/EN (es. Charcoal/Jet Black = Nero/Grigio Scuro, Jade White = Bianco, PETG-HF = PETG HF). Se corrisponde con buona sicurezza a una bobina in elenco, inserisci il suo CODICE esatto in "matchedSpoolCode", la confidenza 0-100 in "matchConfidence" e una breve spiegazione in italiano in "matchReason". Se non corrisponde lascia "matchedSpoolCode" vuoto "".'
+        'Confronta la bobina in foto con questo inventario considerando sinonimi IT/EN (es. Charcoal/Jet Black = Nero/Grigio Scuro, Jade White = Bianco, PETG-HF = PETG HF). Inserisci in "topCandidates" fino a 3 possibili corrispondenze dall\'elenco ordinate per probabilità (usa SOLO codici presenti nell\'elenco). Se il primo candidato è chiaramente corretto inseriscilo anche in "matchedSpoolCode" con "matchConfidence" (0-100) e "matchReason". Se non corrisponde lascia "matchedSpoolCode" vuoto "".'
       );
     }
     promptLines.push(
       '',
       'Restituisci ESCLUSIVAMENTE un oggetto JSON valido con queste chiavi esatte:',
       '{',
+      '  "rawLabelText": "trascrizione letterale del testo leggibile sull\'etichetta",',
       '  "brand": "marca esatta es. Bambu Lab, Sunlu, eSUN, Polymaker, Prusament, Elegoo, Creality, Overture, Eryone, QIDI oppure stringa vuota",',
       '  "line": "linea/serie es. PLA Basic, PLA Matte, PETG HF, PETG-CF, PAHT-CF, PolyLite PLA oppure stringa vuota",',
       '  "material": "materiale normalizzato es. PLA, PLA Matte, PLA Silk, PLA+, PETG, PETG HF, PETG-CF, ASA, ABS, PA6-CF, PAHT-CF, TPU 95A, PC",',
@@ -1019,36 +1329,50 @@ window.PVSpoolRecognizer = (() => {
       '  "confidence": 0-100,',
       '  "matchedSpoolCode": "CODICE esatto dall\'inventario officina se corrisponde, altrimenti stringa vuota",',
       '  "matchConfidence": 0,',
-      '  "matchReason": "breve motivazione del match in italiano oppure stringa vuota"',
+      '  "matchReason": "breve motivazione del match in italiano oppure stringa vuota",',
+      '  "topCandidates": [{"code": "CODICE", "confidence": 85, "reason": "differenza chiave o motivo"}]',
       '}',
-      'Se un campo non è leggibile usa "" (o null per weightGrams). Non aggiungere altro testo fuori dal JSON.'
+      'Se un campo non è leggibile usa "" (o null per weightGrams). Non inventare codici fuori elenco.'
     );
     const prompt = promptLines.join('\n');
 
     const reqParts = [{ text: prompt }];
     if (hasCrop) {
+      reqParts.push({ text: 'FOTO 1 — Ritaglio ravvicinato etichetta:' });
       reqParts.push({ inline_data: { mime_type: 'image/jpeg', data: labelCropBase64 } });
     }
+    reqParts.push({ text: hasCrop ? 'FOTO 2 — Vista intera della bobina:' : 'FOTO — Bobina da riconoscere:' });
     reqParts.push({ inline_data: { mime_type: 'image/jpeg', data: jpegBase64 } });
+    if (hasExtra) {
+      reqParts.push({ text: 'FOTO EXTRA — Seconda angolazione della stessa bobina:' });
+      reqParts.push({ inline_data: { mime_type: 'image/jpeg', data: extraImageBase64 } });
+    }
+    for (let ri = 0; ri < refs.length; ri++) {
+      reqParts.push({ text: `RIFERIMENTO OFFICINA ${refs[ri].code}:` });
+      reqParts.push({ inline_data: { mime_type: 'image/jpeg', data: refs[ri].imageBase64 } });
+    }
 
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': apiKey
-      },
-      body: JSON.stringify({
-        contents: [{
-          parts: reqParts
-        }],
-        generationConfig: {
-          temperature: 0.1,
-          maxOutputTokens: 1024,
-          responseMimeType: 'application/json'
-        }
-      })
-    });
+    const sendDirect = (useHighRes) => {
+      const genCfg = {
+        temperature: 0.1,
+        maxOutputTokens: 1280,
+        responseMimeType: 'application/json'
+      };
+      if (useHighRes) genCfg.mediaResolution = 'MEDIA_RESOLUTION_HIGH';
+      return fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+        body: JSON.stringify({ contents: [{ parts: reqParts }], generationConfig: genCfg })
+      });
+    };
+    let res = await sendDirect(true);
+    if (res.status === 400) {
+      const chkTxt = await res.clone().text().catch(() => '');
+      if (/mediaResolution|Unknown name/i.test(chkTxt)) {
+        res = await sendDirect(false);
+      }
+    }
 
     if (!res.ok) {
       const errBody = await res.json().catch(() => ({}));
@@ -1062,6 +1386,61 @@ window.PVSpoolRecognizer = (() => {
     const txt = parts.filter((p) => p && !p.thought).map((p) => p.text || '').join('\n').trim();
     if (!txt) throw new Error('Risposta vuota da Gemini Vision.');
     return parseGeminiJsonSafe(txt);
+  }
+
+  function renderTopCandidatesHtml(r, alreadyShownCode) {
+    if (!r || !Array.isArray(r.topCandidates) || r.topCandidates.length === 0) return '';
+    const rows = [];
+    for (let i = 0; i < r.topCandidates.length && rows.length < 3; i++) {
+      const cand = r.topCandidates[i];
+      if (!cand || !cand.code) continue;
+      const sp = findLocalSpoolByCode(cand.code);
+      if (!sp) continue;
+      if (alreadyShownCode && sp.code === alreadyShownCode) continue;
+      const cPct = Number.isFinite(Number(cand.confidence)) ? Math.max(0, Math.min(100, Math.round(Number(cand.confidence)))) : 0;
+      rows.push({ sp, cPct, reason: String(cand.reason || '').trim() });
+    }
+    if (rows.length === 0) return '';
+    const title = alreadyShownCode ? 'Alternative probabili in officina:' : 'Possibili corrispondenze in officina (scegli con 1 tap):';
+    return `<div class="pv-sr-top3">
+      <div class="pv-sr-top3-title">${title}</div>
+      ${rows.map((x) => `
+        <div class="pv-sr-top3-row" data-cand-id="${escapeHtml(x.sp.id)}" data-cand-code="${escapeHtml(x.sp.code)}">
+          <span class="pv-sr-top3-dot" style="background:${escapeHtml(x.sp.colorHex || '#333')}"></span>
+          <div class="pv-sr-top3-info">
+            <strong>${escapeHtml(x.sp.code)} · ${escapeHtml(`${x.sp.model || ''} ${x.sp.type || ''}`.trim())}</strong>
+            <small>${escapeHtml(x.sp.colorName || '')}${x.reason ? ' — ' + escapeHtml(x.reason) : ''}</small>
+          </div>
+          <span class="pv-sr-conf ${confidenceClass(x.cPct)}">${x.cPct}%</span>
+          <button type="button" class="btn btn-xs btn-primary pv-sr-top3-pick" data-pick-id="${escapeHtml(x.sp.id)}">È questa</button>
+        </div>`).join('')}
+    </div>`;
+  }
+
+  function wireTopCandidatesClicks(box) {
+    if (!box) return;
+    box.querySelectorAll('.pv-sr-top3-pick').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const fid = btn.dataset.pickId;
+        const entry = st.localSpools.find((e) => e.spool && e.spool.id === fid);
+        if (!entry) return;
+        const sp = entry.spool;
+        // Learn immediately: save visual ref photo + bind any detected barcode/SKU
+        if (st.lastShotBase64) await saveSpoolRefPhoto(sp.id, st.lastShotBase64);
+        const bindCode = String(st.detectedCode || (st.aiResult && st.aiResult.barcodeOrSku) || '').trim();
+        if (bindCode.length >= 4 && !spoolHasCode(sp, bindCode)) {
+          await rememberCodeOnSpool(sp.id, bindCode);
+        }
+        if (st.aiResult) {
+          st.aiResult.matchedSpoolCode = sp.code;
+          st.aiResult.matchConfidence = 99;
+          st.aiResult.matchReason = "Confermata dall'operatore (riferimento salvato per le prossime scansioni).";
+        }
+        buzz([12, 30, 12]);
+        toast(`Confermata ${sp.code}: salvata in memoria visiva!`, 'success');
+        renderAiResultCard();
+      });
+    });
   }
 
   function renderAiResultCard() {
@@ -1092,18 +1471,22 @@ window.PVSpoolRecognizer = (() => {
     // Check inventory-aware AI match
     const matchConf = Number.isFinite(Number(r.matchConfidence)) ? Math.max(0, Math.min(100, Math.round(Number(r.matchConfidence)))) : 0;
     const matchedSpool = (r.matchedSpoolCode && matchConf >= 55) ? findLocalSpoolByCode(r.matchedSpoolCode) : null;
-    const detectedForBind = String(r.barcodeOrSku || (st.detectedKind === 'barcode' ? st.detectedCode : '') || '').trim();
-    const canBindCode = !!(matchedSpool && detectedForBind.length >= 5 && String(matchedSpool.barcode || '').trim().toLowerCase() !== detectedForBind.toLowerCase());
+    const detectedForBind = String(
+      st.detectedCode || r.barcodeOrSku || ''
+    ).trim();
+    const canBindCode = !!(matchedSpool && detectedForBind.length >= 4 && !spoolHasCode(matchedSpool, detectedForBind));
+    const canAddAngle = !!(st.lastShotBase64 && !st.extraShotBase64);
 
     box.classList.remove('hidden');
     if (matchedSpool) {
       const remTxt = matchedSpool.remainingGrams !== '' && matchedSpool.remainingGrams !== undefined ? `${Math.round(Number(matchedSpool.remainingGrams))} g rimasti` : 'peso n.d.';
       const locTxt = matchedSpool.location ? ` · ${matchedSpool.location}` : '';
+      const escTag = r._escalated ? ' · PRO' : '';
       box.innerHTML = `
         <div class="pv-sr-ai-head">
           <span class="pv-sr-exact-dot" style="background:${matchedSpool.colorHex || hexShow}"></span>
           <div class="pv-sr-exact-info">
-            <div class="pv-sr-ai-tag is-match">TROVATA IN OFFICINA · ${matchConf}%${r._viaTeamBridge ? ' · TEAM AI' : ''}</div>
+            <div class="pv-sr-ai-tag is-match">TROVATA IN OFFICINA · ${matchConf}%${r._viaTeamBridge ? ' · TEAM' : ''}${escTag}</div>
             <strong>${escapeHtml(`${matchedSpool.model || ''} ${matchedSpool.type || ''}`.trim() || matchedSpool.code)} · ${escapeHtml(matchedSpool.colorName || '')}</strong>
             <small><code>${escapeHtml(matchedSpool.code)}</code> · ${escapeHtml(remTxt)}${escapeHtml(locTxt)}</small>
             ${r.matchReason ? `<small class="pv-sr-ai-reason">${escapeHtml(r.matchReason)}</small>` : ''}
@@ -1112,28 +1495,65 @@ window.PVSpoolRecognizer = (() => {
         </div>
         <div class="pv-sr-exact-acts">
           <button type="button" id="pv-sr-ai-weigh-match" class="btn btn-xs btn-primary">Pesa ora</button>
-          <button type="button" id="pv-sr-ai-open-match" class="btn btn-xs btn-copper">Modifica scheda</button>
-          ${canBindCode ? `<button type="button" id="pv-sr-ai-bind-code" class="btn btn-xs" title="Salva il codice ${escapeHtml(detectedForBind)} su questa bobina per match istantaneo offline">Ricorda cod. ${escapeHtml(detectedForBind.slice(0, 14))}</button>` : ''}
-          <button type="button" id="pv-sr-ai-prefill" class="btn btn-xs btn-ghost">Crea come nuova</button>
-        </div>`;
+          <button type="button" id="pv-sr-ai-refill-match" class="btn btn-xs btn-copper" title="Ricarica al 100% come nuova bobina piena (+1 bobina)">+1 Bobina</button>
+          <button type="button" id="pv-sr-ai-open-match" class="btn btn-xs">Modifica</button>
+          ${canBindCode ? `<button type="button" id="pv-sr-ai-bind-code" class="btn btn-xs" title="Memorizza ${escapeHtml(detectedForBind)} su questa bobina per match istantaneo offline">Ricorda cod.</button>` : ''}
+          ${st.lastShotBase64 ? '<button type="button" id="pv-sr-ai-save-ref" class="btn btn-xs" title="Salva questa foto come riferimento visivo (Foto-vs-Foto) per riconoscerla ancora meglio in futuro">Salva foto ref.</button>' : ''}
+          ${canAddAngle ? '<button type="button" id="pv-sr-ai-angle2" class="btn btn-xs" title="Inquadra il retro/lato della bobina per affinare il riconoscimento">+ 2ª Foto</button>' : ''}
+          <button type="button" id="pv-sr-ai-next" class="btn btn-xs btn-ghost">Altra bobina</button>
+          <button type="button" id="pv-sr-ai-prefill" class="btn btn-xs btn-ghost">Crea nuova</button>
+        </div>
+        ${renderTopCandidatesHtml(r, matchedSpool.code)}`;
 
+      const saveRefBtn = $('pv-sr-ai-save-ref');
+      if (saveRefBtn) {
+        saveRefBtn.addEventListener('click', async () => {
+          saveRefBtn.disabled = true;
+          const ok = await saveSpoolRefPhoto(matchedSpool.id, st.lastShotBase64);
+          if (ok) {
+            buzz(8);
+            saveRefBtn.textContent = 'Foto salvata ✓';
+            toast(`Riferimento visivo salvato su ${matchedSpool.code} per confronti Foto-vs-Foto.`, 'success');
+          } else {
+            saveRefBtn.disabled = false;
+          }
+        });
+      }
+      wireTopCandidatesClicks(box);
       $('pv-sr-ai-weigh-match').addEventListener('click', () => { close(); openWeighAction(matchedSpool.id); });
       $('pv-sr-ai-open-match').addEventListener('click', () => { close(); openEditAction(matchedSpool.id); });
+      $('pv-sr-ai-refill-match').addEventListener('click', async () => {
+        if (window.PartVaultSpoolActions && typeof window.PartVaultSpoolActions.quickRefillSpool === 'function') {
+          const upd = await window.PartVaultSpoolActions.quickRefillSpool(matchedSpool.id);
+          if (upd) {
+            buzz([12, 30, 12]);
+            await loadLocalSpools();
+            renderAiResultCard();
+            st.lastRenderKey = '';
+            renderResults();
+            toast(`${upd.code} ricaricata a ${upd.remainingGrams} g (Disponibile)!`, 'success');
+          }
+        }
+      });
+      $('pv-sr-ai-next').addEventListener('click', resetScanSession);
       const bindBtn = $('pv-sr-ai-bind-code');
       if (bindBtn) {
         bindBtn.addEventListener('click', async () => {
           bindBtn.disabled = true;
           const ok = await rememberCodeOnSpool(matchedSpool.id, detectedForBind);
-          if (ok) toast(`Codice "${detectedForBind}" salvato su ${matchedSpool.code}: la prossima scansione sarà istantanea!`, 'success');
+          if (ok) toast(`Codice "${detectedForBind}" memorizzato su ${matchedSpool.code}: la prossima scansione sarà istantanea!`, 'success');
           else bindBtn.disabled = false;
         });
       }
+      const ang2Btn = $('pv-sr-ai-angle2');
+      if (ang2Btn) ang2Btn.addEventListener('click', () => runGeminiVisionScan({ secondAngle: true }));
     } else {
+      const escTag = r._escalated ? ' · PRO' : '';
       box.innerHTML = `
         <div class="pv-sr-ai-head">
           <span class="pv-sr-exact-dot" style="background:${hexShow}"></span>
           <div class="pv-sr-exact-info">
-            <div class="pv-sr-ai-tag">GEMINI VISION AI${r._viaTeamBridge ? ' · TEAM' : ''} · ${conf}% · ${escapeHtml(r._modelUsed || '')}</div>
+            <div class="pv-sr-ai-tag">GEMINI VISION AI${r._viaTeamBridge ? ' · TEAM' : ''}${escTag} · ${conf}% · ${escapeHtml(r._modelUsed || '')}</div>
             <strong>${escapeHtml(title)}</strong>
             <small>${escapeHtml(specs || 'Dati estratti dalla foto')}</small>
           </div>
@@ -1142,8 +1562,15 @@ window.PVSpoolRecognizer = (() => {
         <div class="pv-sr-exact-acts">
           <button type="button" id="pv-sr-ai-prefill" class="btn btn-xs btn-primary">Compila Nuova Bobina</button>
           <button type="button" id="pv-sr-ai-match-local" class="btn btn-xs btn-copper">Cerca in Officina</button>
-        </div>`;
+          ${canAddAngle ? '<button type="button" id="pv-sr-ai-angle2" class="btn btn-xs" title="Scatta una 2ª angolazione (es. retro/fianco) per aumentare la precisione">+ 2ª Foto</button>' : ''}
+          <button type="button" id="pv-sr-ai-next" class="btn btn-xs btn-ghost">Altra bobina</button>
+        </div>
+        ${renderTopCandidatesHtml(r, '')}`;
+      wireTopCandidatesClicks(box);
       $('pv-sr-ai-match-local').addEventListener('click', () => { switchTab('local'); });
+      $('pv-sr-ai-next').addEventListener('click', resetScanSession);
+      const ang2Btn = $('pv-sr-ai-angle2');
+      if (ang2Btn) ang2Btn.addEventListener('click', () => runGeminiVisionScan({ secondAngle: true }));
     }
 
     $('pv-sr-ai-clear').addEventListener('click', () => {
@@ -1170,7 +1597,8 @@ window.PVSpoolRecognizer = (() => {
     });
   }
 
-  async function runGeminiVisionScan() {
+  async function runGeminiVisionScan(opts = {}) {
+    const isSecondAngle = !!(opts && opts.secondAngle && st.lastShotBase64);
     if (st.aiBusy) return;
     const cfg = getGeminiConfig();
     const settings = (window.PartVaultSpoolActions && window.PartVaultSpoolActions.getSettings)
@@ -1197,54 +1625,109 @@ window.PVSpoolRecognizer = (() => {
     const btn = $('pv-sr-ai-btn');
     if (btn) btn.classList.add('active');
     buzz(10);
-    setOcrProgressUI(true, 'Scatto anti-mosso + ritaglio etichetta HD…', 0.18);
+    setOcrProgressUI(true, isSecondAngle ? 'Acquisizione 2ª angolazione HD…' : 'Scatto 5-frame anti-mosso + ritaglio etichetta HD…', 0.18);
 
     try {
-      const sharpCanvas = await captureSharpestSourceCanvas(1280);
+      const sharpCanvas = await captureSharpestSourceCanvas(1600);
       if (!sharpCanvas) {
         setOcrProgressUI(false);
         toast('Avvia la fotocamera o carica una Foto della bobina prima di scansionare.');
         return;
       }
-      const dataUrl = sharpCanvas.toDataURL('image/jpeg', 0.84);
-      const base64 = dataUrl.split(',')[1] || '';
-      if (!base64) throw new Error('Impossibile acquisire lo scatto dalla fotocamera.');
+      if (sharpCanvas._sharpness !== undefined && sharpCanvas._sharpness < 14) {
+        toast('Scatto leggermente mosso: tengo comunque il frame migliore.', 'info');
+      }
+      const dataUrl = sharpCanvas.toDataURL('image/jpeg', 0.85);
+      const shotB64 = dataUrl.split(',')[1] || '';
+      if (!shotB64) throw new Error('Impossibile acquisire lo scatto dalla fotocamera.');
 
-      const cropCanvas = buildLabelCropCanvas(sharpCanvas);
-      const labelCropBase64 = cropCanvas ? (cropCanvas.toDataURL('image/jpeg', 0.88).split(',')[1] || '') : '';
-      const inventoryCatalog = buildInventoryCatalogForAi(95);
+      let base64, labelCropBase64, extraImageBase64 = '';
+      if (isSecondAngle) {
+        base64 = st.lastShotBase64;
+        labelCropBase64 = st.lastCropBase64;
+        extraImageBase64 = shotB64;
+        st.extraShotBase64 = shotB64;
+      } else {
+        const cropCanvas = buildLabelCropCanvas(sharpCanvas);
+        base64 = shotB64;
+        labelCropBase64 = cropCanvas ? (cropCanvas.toDataURL('image/jpeg', 0.88).split(',')[1] || '') : '';
+        st.lastShotBase64 = base64;
+        st.lastCropBase64 = labelCropBase64;
+        st.extraShotBase64 = '';
+      }
+
+      const inventoryCatalog = buildInventoryCatalogForAi(120);
+      const colorHint = getCalibratedColorHint();
+      const refPhotos = await loadCandidateRefPhotosForAi(2);
 
       let parsed = null;
       let modelUsed = cfg.model;
+      let escalated = false;
 
       if (useTeamBridge) {
-        setOcrProgressUI(true, `Analisi AI + confronto magazzino (${cfg.model})…`, 0.55);
+        setOcrProgressUI(true, `Analisi AI HD${refPhotos.length ? ' + Foto-vs-Foto' : ''} (${cfg.model})…`, 0.55);
         const bridgeRes = await DriveSync.analyzeSpoolWithBridge(settings, base64, cfg.model, {
           labelCropBase64,
-          inventoryCatalog
+          extraImageBase64,
+          inventoryCatalog,
+          colorHint,
+          refPhotos,
+          allowEscalate: true
         });
         parsed = bridgeRes && bridgeRes.result ? bridgeRes.result : null;
         modelUsed = (bridgeRes && bridgeRes.modelUsed) || cfg.model;
+        escalated = !!(bridgeRes && bridgeRes.escalated);
         if (!parsed) throw new Error('Risposta vuota dal Bridge Team Gemini.');
         parsed._viaTeamBridge = true;
       } else {
-        setOcrProgressUI(true, `Analisi AI + confronto magazzino (${cfg.model})…`, 0.55);
+        setOcrProgressUI(true, `Analisi AI HD${refPhotos.length ? ' + Foto-vs-Foto' : ''} (${cfg.model})…`, 0.55);
         try {
-          parsed = await callGeminiVisionOnce(cfg.apiKey, cfg.model, base64, labelCropBase64, inventoryCatalog);
+          parsed = await callGeminiVisionOnce(cfg.apiKey, cfg.model, base64, labelCropBase64, inventoryCatalog, extraImageBase64, colorHint, refPhotos);
         } catch (err) {
-          const fallbackModel = cfg.model === 'gemini-3.5-flash-lite' ? 'gemini-3.8-flash' : 'gemini-3.5-flash-lite';
+          const fallbackModel = cfg.model === 'gemini-3.8-flash' ? 'gemini-3.5-flash-lite' : 'gemini-3.8-flash';
           if (err && (err.httpStatus === 404 || err.httpStatus === 429)) {
             setOcrProgressUI(true, `Passaggio automatico a ${fallbackModel}…`, 0.72);
             modelUsed = fallbackModel;
-            parsed = await callGeminiVisionOnce(cfg.apiKey, fallbackModel, base64, labelCropBase64, inventoryCatalog);
+            parsed = await callGeminiVisionOnce(cfg.apiKey, fallbackModel, base64, labelCropBase64, inventoryCatalog, extraImageBase64, colorHint, refPhotos);
           } else {
             throw err;
+          }
+        }
+        // Self-healing auto-escalation if user forced flash-lite and confidence is weak
+        if (parsed && modelUsed === 'gemini-3.5-flash-lite') {
+          const c1 = Number(parsed.confidence || 0);
+          const weakRead = (c1 > 0 && c1 < 78) || (!parsed.brand && !parsed.material) || (inventoryCatalog && !parsed.matchedSpoolCode && c1 < 85);
+          if (weakRead) {
+            setOcrProgressUI(true, 'Verifica di precisione con gemini-3.8-flash…', 0.78);
+            try {
+              const p2 = await callGeminiVisionOnce(cfg.apiKey, 'gemini-3.8-flash', base64, labelCropBase64, inventoryCatalog, extraImageBase64, colorHint, refPhotos);
+              if (p2) {
+                const s1 = c1 + (parsed.brand ? 15 : 0) + (parsed.material ? 15 : 0) + (parsed.matchedSpoolCode ? 25 : 0);
+                const s2 = Number(p2.confidence || 0) + (p2.brand ? 15 : 0) + (p2.material ? 15 : 0) + (p2.matchedSpoolCode ? 25 : 0);
+                if (s2 >= s1) {
+                  parsed = p2;
+                  modelUsed = 'gemini-3.8-flash';
+                  escalated = true;
+                }
+              }
+            } catch { /* keep initial parsed result */ }
           }
         }
         parsed._viaTeamBridge = false;
       }
 
+      // Deterministic fusion check: if AI read a barcode/SKU that matches a local spool alias 100%, lock onto it immediately
+      if (parsed.barcodeOrSku) {
+        const exactByAiCode = findExactLocalMatch(parsed.barcodeOrSku);
+        if (exactByAiCode) {
+          parsed.matchedSpoolCode = exactByAiCode.code;
+          parsed.matchConfidence = 99;
+          parsed.matchReason = `Codice ${parsed.barcodeOrSku} presente su questa bobina in officina.`;
+        }
+      }
+
       parsed._modelUsed = modelUsed;
+      parsed._escalated = escalated;
       st.aiResult = parsed;
       setOcrProgressUI(false);
 
@@ -1613,7 +2096,8 @@ window.PVSpoolRecognizer = (() => {
     if (track && typeof track.getCapabilities === 'function') {
       try {
         const caps = track.getCapabilities();
-        if (caps && caps.torch) tBtn.classList.remove('hidden');
+        st.hasTorchCap = !!(caps && caps.torch);
+        if (st.hasTorchCap) tBtn.classList.remove('hidden');
         if (caps && caps.zoom && caps.zoom.max > 1.2) {
           st.hwZoomMax = caps.zoom.max;
         }
@@ -1710,6 +2194,7 @@ window.PVSpoolRecognizer = (() => {
     if (st.frozen || st.photoMode) {
       st.frozen = false;
       st.photoMode = false;
+      st.fullSourceCanvas = null;
       st.labHistory = [];
       $('pv-sr-canvas').classList.add('hidden');
       $('pv-sr-video').classList.remove('hidden');
@@ -1738,18 +2223,27 @@ window.PVSpoolRecognizer = (() => {
       sy += Math.round((sH - zH) / 2);
       sW = zW; sH = zH;
     }
+    // Save full-resolution HD frame (up to 1600px) so AI Vision & 1D barcode never read a degraded 360px preview
+    const fullW = Math.min(1600, sW);
+    const fullH = Math.max(240, Math.round(fullW * (sH / Math.max(1, sW))));
+    const fc = document.createElement('canvas');
+    fc.width = fullW; fc.height = fullH;
+    const fctx = fc.getContext('2d', { willReadFrequently: true });
+    fctx.drawImage(video, sx, sy, sW, sH, 0, 0, fullW, fullH);
+    st.fullSourceCanvas = fc;
+
     st.displayCanvas.width = sw;
     st.displayCanvas.height = sh;
-    st.displayCtx.drawImage(video, sx, sy, sW, sH, 0, 0, sw, sh);
+    st.displayCtx.drawImage(fc, 0, 0, sw, sh);
     $('pv-sr-video').classList.add('hidden');
     $('pv-sr-canvas').classList.remove('hidden');
     st.frozen = true;
     st.labHistory = [];
     updateFreezeBtn();
     sampleFromCanvas(st.displayCtx, sw, sh, false);
-    scanCodesInSource(st.displayCanvas, st.displayCtx, sw, sh);
+    scanCodesInSource(fc, fctx, fullW, fullH);
     updateSampledUI(true);
-    toast('Scatto congelato: premi "Leggi Etich." o sposta il mirino sul filo.');
+    toast('Scatto HD congelato: premi "Scansiona bobina" o sposta il mirino sul filo.');
   }
 
   function loadImageFile(file) {
@@ -1764,6 +2258,17 @@ window.PVSpoolRecognizer = (() => {
       stopCamera();
       $('pv-sr-cam-err').classList.add('hidden');
       $('pv-sr-torch').classList.add('hidden');
+      // Preserve crisp high-res photo (up to 1600px) for AI Vision & 1D/2D barcode scanning!
+      const maxDim = 1600;
+      const fScale = Math.min(1, maxDim / Math.max(img.width, img.height));
+      const fullW = Math.max(120, Math.round(img.width * fScale));
+      const fullH = Math.max(120, Math.round(img.height * fScale));
+      const fc = document.createElement('canvas');
+      fc.width = fullW; fc.height = fullH;
+      const fctx = fc.getContext('2d', { willReadFrequently: true });
+      fctx.drawImage(img, 0, 0, fullW, fullH);
+      st.fullSourceCanvas = fc;
+
       const stage = $('pv-sr-stage');
       const sw = Math.max(320, stage.clientWidth || 400);
       const sh = Math.max(200, stage.clientHeight || 240);
@@ -1785,9 +2290,9 @@ window.PVSpoolRecognizer = (() => {
       st.labHistory = [];
       updateFreezeBtn();
       sampleFromCanvas(st.displayCtx, sw, sh, false);
-      scanCodesInSource(img, st.displayCtx, sw, sh);
+      scanCodesInSource(fc, fctx, fullW, fullH);
       updateSampledUI(true);
-      toast('Foto bobina caricata: premi "Leggi Etich." per estrarre marca e materiale.');
+      toast('Foto HD caricata: premi "Scansiona bobina" per analisi AI ad alta risoluzione.');
     };
     img.onerror = () => {
       try { URL.revokeObjectURL(url); } catch { /* ignore */ }
@@ -1942,9 +2447,7 @@ window.PVSpoolRecognizer = (() => {
     const clean = String(codeRaw || '').trim().toLowerCase();
     if (!clean) return null;
     for (const entry of st.localSpools) {
-      const f = entry.spool;
-      if (String(f.barcode || '').trim().toLowerCase() === clean) return f;
-      if (String(f.code || '').trim().toLowerCase() === clean) return f;
+      if (spoolHasCode(entry.spool, clean)) return entry.spool;
     }
     return null;
   }
@@ -1960,7 +2463,7 @@ window.PVSpoolRecognizer = (() => {
       st.localSpools.push({
         spool: f,
         lab: f.colorHex ? hexToLab(f.colorHex) : null,
-        hay: `${f.code || ''} ${f.model || ''} ${f.type || ''} ${f.colorName || ''} ${f.barcode || ''} ${f.location || ''} ${f.notes || ''}`.toLowerCase()
+        hay: `${f.code || ''} ${f.model || ''} ${f.type || ''} ${f.colorName || ''} ${f.barcode || ''} ${(Array.isArray(f.aliases) ? f.aliases.join(' ') : '')} ${f.location || ''} ${f.notes || ''}`.toLowerCase()
       });
     }
     $('pv-sr-cnt-local').textContent = String(st.localSpools.length);
@@ -2063,13 +2566,28 @@ window.PVSpoolRecognizer = (() => {
           </div>
         </div>
         <div class="pv-sr-exact-acts">
-          <button type="button" class="btn btn-xs btn-copper" id="pv-sr-ex-weigh">Pesa Bobina</button>
-          <button type="button" class="btn btn-xs btn-primary" id="pv-sr-ex-open">Apri Scheda</button>
-          <button type="button" class="btn btn-xs" id="pv-sr-ex-copy">+ Copia Nuova</button>
+          <button type="button" class="btn btn-xs btn-primary" id="pv-sr-ex-weigh">Pesa ora</button>
+          <button type="button" class="btn btn-xs btn-copper" id="pv-sr-ex-refill" title="Ricarica al 100% come nuova bobina piena">+1 Bobina</button>
+          <button type="button" class="btn btn-xs" id="pv-sr-ex-open">Apri Scheda</button>
+          <button type="button" class="btn btn-xs" id="pv-sr-ex-copy">+ Copia</button>
+          <button type="button" class="btn btn-xs btn-ghost" id="pv-sr-ex-next">Altra bobina</button>
         </div>`;
       $('pv-sr-ex-weigh').addEventListener('click', () => { close(); openWeighAction(exactLocal.id); });
       $('pv-sr-ex-open').addEventListener('click', () => { close(); openEditAction(exactLocal.id); });
       $('pv-sr-ex-copy').addEventListener('click', () => { close(); openCopyAsNewAction(exactLocal); });
+      $('pv-sr-ex-next').addEventListener('click', resetScanSession);
+      $('pv-sr-ex-refill').addEventListener('click', async () => {
+        if (window.PartVaultSpoolActions && typeof window.PartVaultSpoolActions.quickRefillSpool === 'function') {
+          const upd = await window.PartVaultSpoolActions.quickRefillSpool(exactLocal.id);
+          if (upd) {
+            buzz([12, 30, 12]);
+            await loadLocalSpools();
+            st.lastRenderKey = '';
+            renderResults();
+            toast(`${upd.code} ricaricata a ${upd.remainingGrams} g (Disponibile)!`, 'success');
+          }
+        }
+      });
     }
 
     if (st.tab === 'local') {
@@ -2082,6 +2600,16 @@ window.PVSpoolRecognizer = (() => {
   function renderLocalMatches(listEl, sig, hasTextSig, exactLocal) {
     if (st.localSpools.length === 0) {
       listEl.innerHTML = '<div class="pv-sr-empty">Nessuna bobina registrata in officina. Passa alla scheda <strong>Nuova Bobina (SpoolmanDB)</strong> per registrarla in un tap.</div>';
+      return;
+    }
+    if (!hasTextSig && !exactLocal && !st.aiResult && !st.detectedCode && st.matFilter === 'all' && !st.allowColorOnlyBrowse) {
+      listEl.innerHTML = `<div class="pv-sr-empty pv-sr-idle-prompt">
+        <strong>Pronto al riconoscimento (${st.localSpools.length} bobine in officina)</strong>
+        <p>Inquadra l'etichetta e premi <strong>Scansiona bobina</strong>, oppure avvicina un barcode / tag NFC.<br>Nessun risultato casuale finché non scansioniamo davvero.</p>
+        <button type="button" id="pv-sr-enable-color-browse" class="btn btn-xs">Cerca solo per colore del mirino</button>
+      </div>`;
+      const cb = $('pv-sr-enable-color-browse');
+      if (cb) cb.addEventListener('click', () => { st.allowColorOnlyBrowse = true; st.lastRenderKey = ''; renderResults(); });
       return;
     }
 
@@ -2199,11 +2727,9 @@ window.PVSpoolRecognizer = (() => {
       bO.addEventListener('click', () => { close(); openEditAction(f.id); });
 
       const bindableCode = String(
-        (st.aiResult && st.aiResult.barcodeOrSku) ||
-        (st.detectedKind === 'barcode' ? st.detectedCode : '') ||
-        ''
+        st.detectedCode || (st.aiResult && st.aiResult.barcodeOrSku) || ''
       ).trim();
-      if (bindableCode.length >= 5 && String(f.barcode || '').trim().toLowerCase() !== bindableCode.toLowerCase()) {
+      if (bindableCode.length >= 4 && !spoolHasCode(f, bindableCode)) {
         const bBind = document.createElement('button');
         bBind.type = 'button';
         bBind.className = 'btn btn-xs';
@@ -2492,9 +3018,20 @@ window.PVSpoolRecognizer = (() => {
     st.detectedHintText = '';
     st.remoteLookup = null;
     st.remoteLookupCode = '';
+    st.aiResult = null;
+    st.lastShotBase64 = '';
+    st.lastCropBase64 = '';
+    st.extraShotBase64 = '';
+    st.barcode1dCandidate = '';
+    st.barcode1dHits = 0;
+    st.hasTorchCap = false;
+    st.fullSourceCanvas = null;
+    st.allowColorOnlyBrowse = false;
     st.nx = 0.5;
     st.ny = 0.68;
     st.lastRenderKey = '';
+    renderAiResultCard();
+    if ($('pv-sr-lowlight-btn')) $('pv-sr-lowlight-btn').classList.add('hidden');
 
     const initLab = rgbToLab(45, 52, 60);
     st.sampled = { rgb: [45, 52, 60], rawRgb: [45, 52, 60], hex: '#2D343C', lab: initLab, ral: closestRal(initLab), chroma: 5, isNeutralBg: false, quality: null };
@@ -2510,6 +3047,7 @@ window.PVSpoolRecognizer = (() => {
     $('pv-sr-mat-chips').querySelectorAll('[data-mat]').forEach((x) => x.classList.toggle('active', x.dataset.mat === 'all'));
 
     $('pv-spool-rec').classList.remove('hidden');
+    if (typeof window.PVSyncThemeColor === 'function') window.PVSyncThemeColor();
     positionReticle();
     switchTab(st.tab);
 
@@ -2529,6 +3067,7 @@ window.PVSpoolRecognizer = (() => {
     if (st.speechRec) { try { st.speechRec.stop(); } catch { /* ignore */ } st.speechRec = null; }
     const el = $('pv-spool-rec');
     if (el) el.classList.add('hidden');
+    if (typeof window.PVSyncThemeColor === 'function') window.PVSyncThemeColor();
     if (typeof st.onCloseHook === 'function') {
       try { st.onCloseHook(); } catch { /* ignore */ }
     }

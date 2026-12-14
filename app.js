@@ -1364,7 +1364,31 @@
   const PHOTO_CACHE_MAX = 96;
   let catalogPhotoObserver = null;
   let catalogSentinelObserver = null;
-  const CATALOG_PAGE_SIZE = 48;
+  const CATALOG_PAGE_SIZE = 24;
+
+  async function prefetchPhotoUrlsBatch(fileIds) {
+    if (!Array.isArray(fileIds) || fileIds.length === 0) return;
+    if (typeof PartDB === 'undefined' || typeof PartDB.getFilesBatch !== 'function') return;
+    const missing = [];
+    for (let i = 0; i < fileIds.length; i++) {
+      const fid = fileIds[i];
+      if (fid && !state.photoUrlCache.has(fid) && !state.photoUrlInFlight.has(fid) && !missing.includes(fid)) {
+        missing.push(fid);
+      }
+    }
+    if (missing.length === 0) return;
+    try {
+      const map = await PartDB.getFilesBatch(missing);
+      if (map && typeof map.forEach === 'function') {
+        map.forEach((rec, fid) => {
+          if (rec && rec.blob && !state.photoUrlCache.has(fid)) {
+            state.photoUrlCache.set(fid, URL.createObjectURL(rec.blob));
+          }
+        });
+        prunePhotoUrlCache();
+      }
+    } catch { /* fallback to single getPhotoUrl */ }
+  }
 
   function prunePhotoUrlCache() {
     if (state.photoUrlCache.size <= PHOTO_CACHE_MAX) return;
@@ -1772,12 +1796,24 @@
   }
 
   // ---------- View Navigation ----------
+  const viewDirty = { dashboard: true, catalog: true, queue: true, filaments: true, assets: true, settings: true };
+  const viewLastSearch = { catalog: null, queue: null, filaments: null, assets: null };
+  function markViewsDirty(list) {
+    const keys = Array.isArray(list) ? list : ['dashboard', 'catalog', 'queue', 'filaments', 'assets', 'settings'];
+    for (let i = 0; i < keys.length; i++) viewDirty[keys[i]] = true;
+  }
+
   function switchView(viewName) {
     if (state.clientMode && viewName !== 'catalog') return;
     const prevView = state.activeView;
     state.activeView = viewName;
 
-    const applyViewDom = () => {
+    const labels = { dashboard: 'Dashboard', catalog: 'Ricambi', queue: 'Ordini', filaments: 'Filamenti', assets: 'Archivio', settings: 'Impostazioni' };
+    const curSearch = String(state.search || '');
+    const needsRender = viewDirty[viewName] !== false
+      || (Object.prototype.hasOwnProperty.call(viewLastSearch, viewName) && viewLastSearch[viewName] !== curSearch);
+
+    const applyViewAndContent = () => {
       document.querySelectorAll('#main-nav-tabs .nav-item').forEach((btn) => {
         btn.classList.toggle('active', btn.dataset.view === viewName);
       });
@@ -1787,25 +1823,28 @@
         const sec = $('view-' + v);
         if (sec) sec.classList.toggle('hidden', v !== viewName);
       });
+
+      $('topbar-view-label').textContent = labels[viewName] || 'Studio';
+      updateSearchPlaceholder();
+      updateResetFiltersVisibility();
+
+      if (needsRender) {
+        viewDirty[viewName] = false;
+        if (Object.prototype.hasOwnProperty.call(viewLastSearch, viewName)) viewLastSearch[viewName] = curSearch;
+        if (viewName === 'dashboard') { if (window.PVDashboard) window.PVDashboard.render(); }
+        else if (viewName === 'catalog') renderCatalog();
+        else if (viewName === 'queue') renderQueueView();
+        else if (viewName === 'filaments') renderFilamentsView();
+        else if (viewName === 'assets') renderAssetsView();
+        else if (viewName === 'settings') {
+          populateSettingsForm();
+          switchSettingsTab(state.activeSettingsTab || 'general');
+        }
+      }
     };
-    if (prevView && prevView !== viewName) withViewTransition(applyViewDom);
-    else applyViewDom();
 
-    const labels = { dashboard: 'Dashboard', catalog: 'Ricambi', queue: 'Ordini', filaments: 'Filamenti', assets: 'Archivio', settings: 'Impostazioni' };
-    $('topbar-view-label').textContent = labels[viewName] || 'Studio';
-
-    updateSearchPlaceholder();
-    updateResetFiltersVisibility();
-
-    if (viewName === 'dashboard') { if (window.PVDashboard) window.PVDashboard.render(); }
-    else if (viewName === 'catalog') renderCatalog();
-    else if (viewName === 'queue') renderQueueView();
-    else if (viewName === 'filaments') renderFilamentsView();
-    else if (viewName === 'assets') renderAssetsView();
-    else if (viewName === 'settings') {
-      populateSettingsForm();
-      switchSettingsTab(state.activeSettingsTab || 'general');
-    }
+    if (prevView && prevView !== viewName) withViewTransition(applyViewAndContent);
+    else applyViewAndContent();
   }
 
   function switchSettingsTab(tabName = 'general') {
@@ -2604,6 +2643,7 @@
   }
 
   async function reloadData({ skipPartsQuery = false } = {}) {
+    markViewsDirty();
     if (!skipPartsQuery) {
       state.parts = await PartDB.getAllParts(false);
     }
@@ -4049,6 +4089,25 @@
     state.catalogRenderedCount = 0;
 
     const renderCatalogSlice = (slice, append) => {
+      // Batch-prefetch cover photo blobs in 1 single IndexedDB transaction for snappy grid hydration
+      const slicePhotoIds = [];
+      for (let si = 0; si < slice.length; si++) {
+        const cr = getCoverPhotoRef(slice[si]);
+        if (cr && cr.id) slicePhotoIds.push(cr.id);
+      }
+      if (slicePhotoIds.length > 0) {
+        prefetchPhotoUrlsBatch(slicePhotoIds).then(() => {
+          const imgs = gridEl.querySelectorAll('img[data-lazy-photo-id]');
+          imgs.forEach((im) => {
+            const fid = im.dataset.lazyPhotoId;
+            if (fid && state.photoUrlCache.has(fid)) {
+              im.src = state.photoUrlCache.get(fid);
+              delete im.dataset.lazyPhotoId;
+              if (catalogPhotoObserver) catalogPhotoObserver.unobserve(im);
+            }
+          });
+        });
+      }
         if (state.viewMode === 'grid') {
       gridEl.classList.remove('hidden');
       tableWrap.classList.add('hidden');
@@ -7103,7 +7162,19 @@
   function findFilamentByBarcode(codeRaw) {
     const clean = String(codeRaw || '').trim().toLowerCase();
     if (!clean) return null;
-    return getActiveFilaments().find((f) => String(f.barcode || '').trim().toLowerCase() === clean) || null;
+    const digitsOnly = clean.replace(/[^0-9]/g, '');
+    const hasLongDigits = digitsOnly.length >= 8;
+    return getActiveFilaments().find((f) => {
+      const bc = String(f.barcode || '').trim().toLowerCase();
+      if (bc && (bc === clean || (hasLongDigits && bc.replace(/[^0-9]/g, '') === digitsOnly))) return true;
+      if (Array.isArray(f.aliases)) {
+        for (let i = 0; i < f.aliases.length; i++) {
+          const al = String(f.aliases[i] || '').trim().toLowerCase();
+          if (al && (al === clean || (hasLongDigits && al.replace(/[^0-9]/g, '') === digitsOnly))) return true;
+        }
+      }
+      return false;
+    }) || null;
   }
 
   async function resolveBarcodeSmart(rawCode, { openModalIfNew = true } = {}) {
@@ -7228,9 +7299,26 @@
       if (!filId || !clean) return false;
       const idx = state.filaments.findIndex((f) => f && f.id === filId && !f.deleted);
       if (idx < 0) return false;
+      const cur = state.filaments[idx];
+      const existingPrimary = String(cur.barcode || '').trim();
+      const aliases = Array.isArray(cur.aliases) ? cur.aliases.map((x) => String(x || '').trim()).filter(Boolean) : [];
+      const lowClean = clean.toLowerCase();
+      let nextBarcode = existingPrimary;
+      // Put primary barcode if empty (or if incoming is EAN/barcode and existing was NFC)
+      if (!existingPrimary || (existingPrimary.toUpperCase().startsWith('NFC:') && !clean.toUpperCase().startsWith('NFC:'))) {
+        if (existingPrimary && !aliases.some((a) => a.toLowerCase() === existingPrimary.toLowerCase())) {
+          aliases.push(existingPrimary);
+        }
+        nextBarcode = clean;
+      } else if (existingPrimary.toLowerCase() !== lowClean) {
+        if (!aliases.some((a) => a.toLowerCase() === lowClean)) {
+          aliases.push(clean);
+        }
+      }
       state.filaments[idx] = {
-        ...state.filaments[idx],
-        barcode: clean,
+        ...cur,
+        barcode: nextBarcode,
+        aliases: aliases.slice(0, 12),
         updatedAt: new Date().toISOString()
       };
       await saveFilaments();
@@ -7238,6 +7326,25 @@
       if (state.activeView === 'filaments') renderFilamentsView();
       pvNotify();
       return true;
+    },
+    quickRefillSpool: async (filId) => {
+      if (!filId) return null;
+      const idx = state.filaments.findIndex((f) => f && f.id === filId && !f.deleted);
+      if (idx < 0) return null;
+      const cur = state.filaments[idx];
+      const fullG = Math.max(50, Number(cur.initialGrams) || 1000);
+      state.filaments[idx] = {
+        ...cur,
+        remainingGrams: fullG,
+        availability: 'Disponibile',
+        updatedAt: new Date().toISOString(),
+        updatedBy: state.settings.operatorName || 'Operatore'
+      };
+      await saveFilaments();
+      await markPendingSync();
+      if (state.activeView === 'filaments') renderFilamentsView();
+      pvNotify();
+      return state.filaments[idx];
     }
   };
 
@@ -10198,7 +10305,7 @@
       };
       const manifest = {
         app: 'PartVault',
-        version: '9.3.11',
+        version: '9.3.13',
         format: 'zip-v1',
         exportedAt: new Date().toISOString(),
         studioPrefs,
@@ -12365,12 +12472,15 @@
   }
 
   async function init() {
-    await PartDB.open();
-    await loadSettings();
-    await loadTaxonomy();
-    await loadFilaments();
-    await loadPrinters();
-    await loadPrintQueue();
+    // v9.3.13 Instant App: parallelizza apertura IndexedDB e tutte le letture di avvio
+    await Promise.all([
+      PartDB.open(),
+      loadSettings(),
+      loadTaxonomy(),
+      loadFilaments(),
+      loadPrinters(),
+      loadPrintQueue()
+    ]);
     initComboboxes();
     bindEvents();
     resetAllStartupFilters();
@@ -12460,6 +12570,7 @@
   const pvListeners = new Set();
   let pvNotifyTimer = null;
   function pvNotify() {
+    markViewsDirty(['dashboard', 'catalog', 'queue', 'filaments', 'assets']);
     if (pvNotifyTimer) return;
     pvNotifyTimer = setTimeout(() => {
       pvNotifyTimer = null;

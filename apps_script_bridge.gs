@@ -1,5 +1,5 @@
 // =========================================================================
-// PartVault v9.3.11 — Google Apps Script Bridge (Progetti/Marca/Modello/Progetto + Riconosci Bobina 2.0)
+// PartVault v9.3.13 — Google Apps Script Bridge (Progetti/Marca/Modello/Progetto + AI Vision v3.1 High-Res & Foto-vs-Foto)
 // =========================================================================
 // STRUTTURA SU GOOGLE DRIVE:
 //   [Cartella Root]/
@@ -399,25 +399,43 @@ function parseGeminiJsonServer_(text) {
   return JSON.parse(clean);
 }
 
-function invokeGeminiVisionOnce_(apiKey, model, imageBase64, labelCropBase64, inventoryCatalog) {
+function invokeGeminiVisionOnce_(apiKey, model, imageBase64, labelCropBase64, inventoryCatalog, extraImageBase64, colorHint, refPhotos) {
   var hasCrop = !!(labelCropBase64 && String(labelCropBase64).length > 100);
-  var invText = String(inventoryCatalog || '').trim().slice(0, 7500);
+  var hasExtra = !!(extraImageBase64 && String(extraImageBase64).length > 100);
+  var refs = Array.isArray(refPhotos) ? refPhotos.filter(function(x) { return x && x.code && x.imageBase64 && String(x.imageBase64).length > 100; }).slice(0, 3) : [];
+  var invText = String(inventoryCatalog || '').trim().slice(0, 9500);
+  var colHintStr = String(colorHint || '').trim().slice(0, 140);
+  var imgDesc = hasCrop && hasExtra
+    ? 'queste TRE foto della stessa bobina (1: ritaglio HD dell\'etichetta; 2: vista intera angolazione 1; 3: seconda angolazione / retro).'
+    : (hasCrop
+      ? 'queste DUE foto della stessa bobina (1: ritaglio HD dell\'etichetta; 2: vista intera della bobina per colore reale del filo e tipo di rocchetto).'
+      : (hasExtra
+        ? 'queste DUE angolazioni della stessa bobina di filamento 3D.'
+        : 'questa foto di una bobina / etichetta di filamento 3D.'));
   var promptLines = [
-    'Sei un esperto di filamenti per stampa 3D. Analizza ' + (hasCrop ? 'queste DUE foto della stessa bobina (1: ritaglio ravvicinato dell\'etichetta; 2: vista intera della bobina per colore reale del filo e tipo di rocchetto).' : 'questa foto di una bobina / etichetta di filamento 3D.'),
-    'Estrai con la massima precisione cio che leggi sull\'etichetta (marca, serie, materiale, SKU a 5 cifre, EAN/barcode, peso, temperature) e osservi dal filo avvolto.'
+    'Sei un esperto di filamenti per stampa 3D. Analizza ' + imgDesc,
+    'PASSO 1 (OBBLIGATORIO): Trascrivi in "rawLabelText" tutte le parole, sigle, numeri, SKU a 5 cifre e codici effettivamente leggibili sull\'etichetta senza inventare nulla.',
+    'PASSO 2: Da quella trascrizione e dall\'aspetto del filo/rocchetto compila marca, linea, materiale, colore, peso, temperature e barcodeOrSku.'
   ];
+  if (colHintStr) {
+    promptLines.push('Colore reale campionato dal mirino calibrato sul filo (utile contro dominanti LED): ' + colHintStr + '.');
+  }
+  if (refs.length > 0) {
+    promptLines.push('In fondo alle immagini trovi anche ' + refs.length + ' FOTO DI RIFERIMENTO di bobine gia salvate in officina (ciascuna preceduta dal suo CODICE): confrontale visivamente (etichetta, font, rocchetto, tono colore) con la bobina fotografata.');
+  }
   if (invText) {
     promptLines.push(
       '',
-      'INVENTARIO BOBINE OFFICINA (formato: CODICE | Marca | Materiale | Colore | Posizione | Barcode):',
+      'INVENTARIO BOBINE OFFICINA (pre-ordinato per affinita; formato: CODICE | Marca | Materiale | Colore | Posizione | Barcode):',
       invText,
-      'Confronta la bobina in foto con questo inventario tenendo conto di sinonimi IT/EN (es. Charcoal/Jet Black = Nero/Grigio Scuro, Jade White = Bianco, PETG-HF = PETG HF). Se corrisponde con buona sicurezza a una bobina in elenco, inserisci il suo CODICE esatto in "matchedSpoolCode", la confidenza 0-100 in "matchConfidence" e una breve spiegazione in italiano in "matchReason". Se non corrisponde lascia "matchedSpoolCode" vuoto "".'
+      'Confronta la bobina in foto con questo inventario tenendo conto di sinonimi IT/EN (es. Charcoal/Jet Black = Nero/Grigio Scuro, Jade White = Bianco, PETG-HF = PETG HF). Inserisci in "topCandidates" fino a 3 possibili corrispondenze dall\'elenco ordinate per probabilita (usa SOLO codici presenti nell\'elenco). Se il primo candidato e chiaramente corretto inseriscilo anche in "matchedSpoolCode" con "matchConfidence" (0-100) e "matchReason". Se non corrisponde lascia "matchedSpoolCode" vuoto "".'
     );
   }
   promptLines.push(
     '',
     'Restituisci ESCLUSIVAMENTE un oggetto JSON valido con queste chiavi esatte:',
     '{',
+    '  "rawLabelText": "trascrizione letterale del testo leggibile sull\'etichetta",',
     '  "brand": "marca esatta es. Bambu Lab, Sunlu, eSUN, Polymaker, Prusament, Elegoo, Creality, Overture, Eryone, QIDI oppure stringa vuota",',
     '  "line": "linea/serie es. PLA Basic, PLA Matte, PETG HF, PETG-CF, PAHT-CF, PolyLite PLA oppure stringa vuota",',
     '  "material": "materiale normalizzato es. PLA, PLA Matte, PLA Silk, PLA+, PETG, PETG HF, PETG-CF, ASA, ABS, PA6-CF, PAHT-CF, TPU 95A, PC",',
@@ -431,38 +449,53 @@ function invokeGeminiVisionOnce_(apiKey, model, imageBase64, labelCropBase64, in
     '  "confidence": 0-100,',
     '  "matchedSpoolCode": "CODICE esatto dall\'inventario officina se corrisponde, altrimenti stringa vuota",',
     '  "matchConfidence": 0,',
-    '  "matchReason": "breve motivazione del match in italiano oppure stringa vuota"',
+    '  "matchReason": "breve motivazione del match in italiano oppure stringa vuota",',
+    '  "topCandidates": [{"code": "CODICE", "confidence": 85, "reason": "differenza chiave o motivo"}]',
     '}',
-    'Se un campo non e leggibile usa "" (o null per weightGrams). Non aggiungere altro testo fuori dal JSON.'
+    'Se un campo non e leggibile usa "" (o null per weightGrams). Non inventare codici fuori elenco.'
   );
   var prompt = promptLines.join('\n');
 
   var reqParts = [{ text: prompt }];
   if (hasCrop) {
+    reqParts.push({ text: 'FOTO 1 — Ritaglio ravvicinato etichetta:' });
     reqParts.push({ inline_data: { mime_type: 'image/jpeg', data: String(labelCropBase64) } });
   }
+  reqParts.push({ text: hasCrop ? 'FOTO 2 — Vista intera della bobina:' : 'FOTO — Bobina da riconoscere:' });
   reqParts.push({ inline_data: { mime_type: 'image/jpeg', data: String(imageBase64) } });
+  if (hasExtra) {
+    reqParts.push({ text: 'FOTO EXTRA — Seconda angolazione della stessa bobina:' });
+    reqParts.push({ inline_data: { mime_type: 'image/jpeg', data: String(extraImageBase64) } });
+  }
+  for (var ri = 0; ri < refs.length; ri++) {
+    reqParts.push({ text: 'RIFERIMENTO OFFICINA ' + String(refs[ri].code) + ':' });
+    reqParts.push({ inline_data: { mime_type: 'image/jpeg', data: String(refs[ri].imageBase64) } });
+  }
 
   var url = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent';
-  var payload = {
-    contents: [{
-      parts: reqParts
-    }],
-    generationConfig: {
+  var sendReq = function(useHighRes) {
+    var genCfg = {
       temperature: 0.1,
-      maxOutputTokens: 1024,
+      maxOutputTokens: 1280,
       responseMimeType: 'application/json'
-    }
+    };
+    if (useHighRes) genCfg.mediaResolution = 'MEDIA_RESOLUTION_HIGH';
+    return UrlFetchApp.fetch(url, {
+      method: 'post',
+      contentType: 'application/json',
+      headers: { 'x-goog-api-key': apiKey },
+      payload: JSON.stringify({ contents: [{ parts: reqParts }], generationConfig: genCfg }),
+      muteHttpExceptions: true
+    });
   };
-  var res = UrlFetchApp.fetch(url, {
-    method: 'post',
-    contentType: 'application/json',
-    headers: { 'x-goog-api-key': apiKey },
-    payload: JSON.stringify(payload),
-    muteHttpExceptions: true
-  });
+  var res = sendReq(true);
   var code = res.getResponseCode();
   var bodyTxt = res.getContentText() || '';
+  if (code === 400 && /mediaResolution|Unknown name/i.test(bodyTxt)) {
+    res = sendReq(false);
+    code = res.getResponseCode();
+    bodyTxt = res.getContentText() || '';
+  }
   if (code < 200 || code >= 300) {
     var errMsg = 'Errore Gemini HTTP ' + code;
     try {
@@ -554,7 +587,7 @@ function trashFolderIfEmpty(folder, rootId) {
   }
 }
 
-var BRIDGE_VERSION = '9.3.11';
+var BRIDGE_VERSION = '9.3.13';
 
 // v9.3.2: metadati PartVault salvati nella descrizione del file Drive
 function applyFileMeta_(file, meta) {
@@ -806,7 +839,7 @@ function doPost(e) {
         ok: true,
         folderName: root.getName(),
         version: BRIDGE_VERSION,
-        capabilities: ['listProjectFiles', 'fileMeta', 'uploadFilesBatch', 'folderPinning', 'pathConfinement', 'geminiVisionV2'],
+        capabilities: ['listProjectFiles', 'fileMeta', 'uploadFilesBatch', 'folderPinning', 'pathConfinement', 'geminiVisionV2', 'geminiVisionV3', 'geminiVisionHighRes'],
         folderPinned: !!getPinnedFolderId_(),
         geminiEnabled: !!getGeminiApiKey_(),
         publicCatalogEnabled: !!getPublicCatalogToken_(),
@@ -827,23 +860,43 @@ function doPost(e) {
       if (!imgB64 || imgB64.length < 100) {
         return jsonOut({ ok: false, error: 'Immagine bobina mancante o non valida.' });
       }
-      var rawReqModel = String(req.model || 'gemini-3.5-flash-lite').trim();
-      // v9.3.6: migra automaticamente i modelli 2.5 dismessi verso la serie 3.x attiva
+      var rawReqModel = String(req.model || 'gemini-3.8-flash').trim();
+      // v9.3.13: migra modelli dismessi e usa gemini-3.8-flash di default per massima precisione visiva
       if (rawReqModel === 'gemini-2.5-flash-lite' || rawReqModel === 'gemini-2.5-flash' || rawReqModel === 'gemini-2.0-flash') {
-        rawReqModel = 'gemini-3.5-flash-lite';
+        rawReqModel = 'gemini-3.8-flash';
       }
       var cropB64 = String(req.labelCropBase64 || '').trim();
+      var extraB64 = String(req.extraImageBase64 || '').trim();
       var invCatalog = String(req.inventoryCatalog || '').trim();
-      var reqModel = /^[a-zA-Z0-9._-]{3,64}$/.test(rawReqModel) ? rawReqModel : 'gemini-3.5-flash-lite';
-      var out = invokeGeminiVisionOnce_(gKey, reqModel, imgB64, cropB64, invCatalog);
+      var colHint = String(req.colorHint || '').trim();
+      var refPhotos = Array.isArray(req.refPhotos) ? req.refPhotos : [];
+      var allowEsc = req.allowEscalate !== false;
+      var reqModel = /^[a-zA-Z0-9._-]{3,64}$/.test(rawReqModel) ? rawReqModel : 'gemini-3.8-flash';
+      var out = invokeGeminiVisionOnce_(gKey, reqModel, imgB64, cropB64, invCatalog, extraB64, colHint, refPhotos);
       if (!out.ok && (out.httpStatus === 404 || out.httpStatus === 429)) {
-        var fbModel = reqModel === 'gemini-3.5-flash-lite' ? 'gemini-3.8-flash' : 'gemini-3.5-flash-lite';
-        out = invokeGeminiVisionOnce_(gKey, fbModel, imgB64, cropB64, invCatalog);
+        var fbModel = reqModel === 'gemini-3.8-flash' ? 'gemini-3.5-flash-lite' : 'gemini-3.8-flash';
+        out = invokeGeminiVisionOnce_(gKey, fbModel, imgB64, cropB64, invCatalog, extraB64, colHint, refPhotos);
+      } else if (out.ok && allowEsc && reqModel === 'gemini-3.5-flash-lite' && out.result) {
+        var r1 = out.result;
+        var c1 = Number(r1.confidence || 0);
+        var weakRead = (c1 > 0 && c1 < 78) || (!r1.brand && !r1.material) || (invCatalog && !r1.matchedSpoolCode && c1 < 85);
+        if (weakRead) {
+          var escOut = invokeGeminiVisionOnce_(gKey, 'gemini-3.8-flash', imgB64, cropB64, invCatalog, extraB64, colHint, refPhotos);
+          if (escOut.ok && escOut.result) {
+            var r2 = escOut.result;
+            var score1 = c1 + (r1.brand ? 15 : 0) + (r1.material ? 15 : 0) + (r1.matchedSpoolCode ? 25 : 0);
+            var score2 = Number(r2.confidence || 0) + (r2.brand ? 15 : 0) + (r2.material ? 15 : 0) + (r2.matchedSpoolCode ? 25 : 0);
+            if (score2 >= score1) {
+              out = escOut;
+              out.escalated = true;
+            }
+          }
+        }
       }
       if (!out.ok) {
         return jsonOut({ ok: false, httpStatus: out.httpStatus || 500, error: out.error || 'Errore Gemini Vision.' });
       }
-      return jsonOut({ ok: true, result: out.result, modelUsed: out.modelUsed });
+      return jsonOut({ ok: true, result: out.result, modelUsed: out.modelUsed, escalated: !!out.escalated });
     }
 
     if (action === 'lookupBarcode') {

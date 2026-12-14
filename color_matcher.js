@@ -1424,6 +1424,7 @@ window.PVColorMatcher = (() => {
     $('pv-cm-add-pin').classList.toggle('hidden', isCal);
 
     $('pv-color-matcher').classList.remove('hidden');
+    if (typeof window.PVSyncThemeColor === 'function') window.PVSyncThemeColor();
     renderPinsDom();
     renderPaletteBar();
     updateSampledUI(false);
@@ -1446,6 +1447,7 @@ window.PVColorMatcher = (() => {
     hideArOverlay();
     const el = $('pv-color-matcher');
     if (el) el.classList.add('hidden');
+    if (typeof window.PVSyncThemeColor === 'function') window.PVSyncThemeColor();
     if (typeof st.onCloseHook === 'function') {
       try { st.onCloseHook(); } catch { /* ignore */ }
     }

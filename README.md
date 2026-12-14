@@ -1,4 +1,40 @@
-# PartVault Studio v9.3.11 — Global UI Polish & Riconosci Bobina 2.0 (Standalone PWA)
+# PartVault Studio v9.3.13 — Instant App Engine & AI Vision v3.1 (Standalone PWA)
+
+## Novità v9.3.13 (Include aggiornamento Bridge Apps Script `v9.3.13`)
+- **Instant App Engine (reattività da app nativa — `platform.js`, `index.html`, `app.js`, `pwa.js`, `app.css`):**
+  - **Avvio istantaneo reale:** rimossa l'attesa artificiale di `1.100 ms` sullo splash screen (`pwa.js`), parallelizzate tutte le letture iniziali (`PartDB.open()`, impostazioni, tassonomia, filamenti, stampanti e coda) con `Promise.all` (`app.js`) e aggiunti `<link rel="preload">` per i 3 pesi principali del font locale `FiraSans`.
+  - **Lazy-loading on-demand (`window.PVLazy`):** rimossi **254 KB** di moduli pesanti dal caricamento iniziale (`qr_decoder.js`, `barcode1d.js`, `color_matcher.js`, `spool_recognizer.js`, `client_card_share.js`) e caricati al primo tap direttamente dalla cache locale del Service Worker in ~15 ms tramite stub trasparenti.
+  - **Zero `MutationObserver` globale su `document.body`:** sostituito l'osservatore `subtree: true` che scattava a ogni modifica DOM con osservatori mirati sui soli 3 overlay fissi + hook `PVSyncThemeColor`.
+  - **Viste "calde" (dirty-flag) & Batch IDB Prefetch:** cambiare tab verso una vista già renderizzata e invariata ha ora costo DOM zero; il catalogo carica blocchi rapidi da **24 card** precaricando le copertine in **1 sola transazione IndexedDB** (`PartDB.getFilesBatch`).
+  - **Alleggerimento GPU mobile:** `contain: layout style` sulle card e rimozione dei `backdrop-filter: blur` sovrapposti su smartphone (`≤ 760 px`) per scroll e fogli fluidi a 60 fps.
+- **AI Vision v3.1 & Fix reali su Riconosci Bobina (`spool_recognizer.js`, `drive_sync.js`, `apps_script_bridge.gs` `v9.3.13`):**
+  - **Piena risoluzione su Foto & Congela:** conservato un buffer HD dedicato (`st.fullSourceCanvas` fino a `1600 px`) invece di inviare all'AI/barcode il piccolo canvas anteprima da 360 px.
+  - **Barcode live a 1024 px, stage mobile più alto (`38dvh`) e griglia desktop corretta** per il pannello `#pv-spool-rec`.
+  - **Stop ai falsi match cromatici prima dello scatto:** stato iniziale pulito finché non si scansiona (con opzione esplicita *"Cerca solo per colore del mirino"*).
+  - **`gemini-3.8-flash` + `MEDIA_RESOLUTION_HIGH` + `rawLabelText` + Top-3 candidati + Memoria visiva Foto-vs-Foto:** trascrizione letterale obbligatoria prima del match, selettore onesto Top-3 con conferma in 1 tap (*"È questa"*) e salvataggio di mini-foto di riferimento (`Salva foto ref.`) inviate direttamente a Gemini per confrontare **Foto scattata vs Foto salvata**.
+
+---
+
+## Storico v9.3.12 — Riconosci Bobina Infallibile v3.0
+
+## Novità v9.3.12 (Include aggiornamento Bridge Apps Script `v9.3.12`)
+- **Scanner Barcode 1D offline zero-dipendenze (`barcode1d.js` → `window.Barcode1DDecoder`):** legge **EAN-13, UPC-A, EAN-8 e Code128** (anche capovolti, con soglia locale adattiva anti-riflesso e consenso su 2 frame con verifica rigorosa del check-digit) anche su **iPhone Safari, iPad e Firefox** dove `BarcodeDetector` non esiste.
+- **Ritaglio HD pixel-esatto al mirino + 5-Frame Anti-Mosso + Tap-to-Focus (`spool_recognizer.js`):**
+  - Corretto il disallineamento tra il riquadro giallo `#pv-sr-scan-frame` e il frame video catturato su smartphone in verticale: il ritaglio HD ora coincide esattamente con l'etichetta inquadrata dall'utente.
+  - Raffica da 5 frame rapidi per scegliere lo scatto più nitido, **Tap-to-Focus** sullo stage e avviso live **"Poca luce · Accendi Torcia"** in 1 tap quando l'etichetta è troppo scura.
+- **AI Vision auto-verificante & multi-angolazione (`spool_recognizer.js`, `drive_sync.js`, `apps_script_bridge.gs` `v9.3.12`):**
+  - **Pre-ranking intelligente dell'inventario (fino a 120 bobine):** ordina le bobine per filtro materiale, distanza cromatica $\Delta E$, segnali testuali e disponibilità prima di inviarle a Gemini (preciso anche oltre 300 bobine in archivio).
+  - **Colore calibrato nel prompt AI:** invia `#HEX ≈ RAL` misurato dal mirino per non confondere grigi/neri/blu sotto LED d'officina.
+  - **Auto-escalation trasparente:** se `gemini-3.5-flash-lite` è incerto (confidenza < 72% o marca/materiale mancanti), rilancia automaticamente una verifica su **`gemini-3.8-flash`** tenendo il risultato più completo.
+  - **Scatto `+ 2ª Foto` (multi-angolazione):** per etichette curve o divise su due lati, invia tutte e 3 le immagini (etichetta HD + vista 1 + vista 2) nella stessa chiamata AI.
+- **Apprendimento Multi-Alias universale (NFC Bambu Lab RFID + EAN + SKU + QR) & velocità al banco (`app.js`, `spool_recognizer.js`):**
+  - Ogni bobina supporta ora un elenco **`aliases[]`** sincronizzato su Drive: il tasto **Ricorda cod.** memorizza barcode EAN, SKU, URL QR e **UID NFC/RFID (incluse le bobine Bambu Lab)** senza sovrascrivere il barcode primario.
+  - Nuove azioni rapide **`+1 Bobina`** (ricarica 100% / *Disponibile* in un tap) e **`Altra bobina`** (scansioni in serie senza chiudere la fotocamera).
+  - Risolto anche il bug di pulizia stato all'apertura dello scanner (nessuna scheda AI residua dalla scansione precedente).
+
+---
+
+## Storico v9.3.11 — Global UI Polish & Riconosci Bobina 2.0
 
 ## Novità v9.3.11 (Include aggiornamento Bridge Apps Script `v9.3.11`)
 - **Riconosci Bobina 2.0 (`spool_recognizer.js`, `spoolmandb.js`, `drive_sync.js`, `apps_script_bridge.gs`, `app.js`):**

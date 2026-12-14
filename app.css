@@ -4354,3 +4354,198 @@ html body.is-pwa .modal.pv-workspace-sheet::before {
   color: var(--text-muted, #8A99A6);
   font-style: italic;
 }
+
+/* === v9.3.12 Riconosci Bobina Infallibile v3.0 (Tap-to-Focus + Low-Light Torch Pill) === */
+.pv-sr-focus-ring {
+  position: absolute;
+  width: 54px;
+  height: 54px;
+  margin-left: -27px;
+  margin-top: -27px;
+  border: 2px solid var(--brass, #E2A93B);
+  border-radius: 10px;
+  pointer-events: none;
+  z-index: 6;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35);
+}
+.pv-sr-focus-ring.anim {
+  animation: pv-focus-pop 0.55s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+@keyframes pv-focus-pop {
+  0%   { opacity: 0.95; transform: scale(1.38); }
+  55%  { opacity: 1;    transform: scale(0.96); }
+  100% { opacity: 0;    transform: scale(1.0); }
+}
+.pv-sr-lowlight-btn {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 7;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(226, 169, 59, 0.65);
+  background: rgba(19, 33, 45, 0.92);
+  color: #F4E7CE;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 8px 22px -8px rgba(0, 0, 0, 0.7);
+}
+.pv-sr-lowlight-btn svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: var(--brass, #E2A93B);
+  stroke-width: 2.1;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* =========================================================================
+   v9.3.13 — Instant App Performance Polish + AI Vision v3.1 Spool UI
+   ========================================================================= */
+
+/* Snappier splash fade-out */
+#pv-splash {
+  transition: opacity 0.14s ease !important;
+}
+
+/* Card layout containment & intrinsic sizing for smooth virtualized scrolling */
+.part-card,
+.filament-card,
+.queue-card {
+  contain: layout style;
+  contain-intrinsic-size: auto 116px;
+}
+
+/* Mobile GPU relief: eliminate heavy stacked backdrop-filter blurs on phone viewports (60fps scroll & sheets) */
+@media (max-width: 760px) {
+  html body.is-pwa .command-bar,
+  html[data-theme="light"] body.is-pwa .command-bar,
+  html[data-theme="dark"] body.is-pwa .command-bar {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    background: var(--bg) !important;
+  }
+  html body.is-pwa .modal-backdrop,
+  html body.is-pwa .drawer-backdrop,
+  html body.is-pwa .cmd-backdrop {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    background: rgba(10, 19, 27, 0.72) !important;
+  }
+  html body.is-pwa .quote-dock {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+}
+
+/* Spool Recognizer v3.1: taller mobile camera stage + fixed desktop 2-column grid */
+.pv-sr-stage {
+  flex: 0 0 38dvh;
+  min-height: 220px;
+  max-height: 360px;
+}
+@media (min-width: 840px) {
+  .pv-sr {
+    grid-template-rows: auto 1fr auto auto !important;
+  }
+  .pv-sr-stage {
+    grid-column: 1 !important;
+    grid-row: 2 !important;
+    flex: none !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    height: 100% !important;
+  }
+  .pv-sr-hero-action {
+    grid-column: 1 !important;
+    grid-row: 3 !important;
+  }
+  .pv-sr-tools-drawer {
+    grid-column: 1 !important;
+    grid-row: 4 !important;
+  }
+  .pv-sr-panel {
+    grid-column: 2 !important;
+    grid-row: 2 / 5 !important;
+  }
+}
+
+/* Calm idle prompt (no noisy random color guesses before scan) */
+.pv-sr-idle-prompt {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 22px 16px !important;
+}
+.pv-sr-idle-prompt strong {
+  font-size: 14px;
+  color: var(--text);
+}
+.pv-sr-idle-prompt p {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+  max-width: 42ch;
+}
+
+/* Honest Top-3 AI Candidates selector */
+.pv-sr-top3 {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.pv-sr-top3-title {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+.pv-sr-top3-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 9px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+.pv-sr-top3-dot {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  flex-shrink: 0;
+}
+.pv-sr-top3-info {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.pv-sr-top3-info strong {
+  display: block;
+  font-size: 12.5px;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pv-sr-top3-info small {
+  display: block;
+  font-size: 11px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
