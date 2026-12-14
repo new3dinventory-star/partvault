@@ -26,8 +26,8 @@
   <link rel="preload" href="fonts/FiraSans-Regular.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="fonts/FiraSans-SemiBold.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="fonts/FiraSans-Bold.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="app.css?v=9.3.13">
-  <link rel="stylesheet" href="print.css?v=9.3.13" media="print">
+  <link rel="stylesheet" href="app.css?v=9.3.15">
+  <link rel="stylesheet" href="print.css?v=9.3.15" media="print">
 </head>
 <body class="is-pwa">
 
@@ -63,7 +63,7 @@
         <div class="sidebar-brand-text" style="min-width:0; flex:1;">
           <div class="brand-name" id="brand-name-display">PartVault Studio</div>
           <div class="brand-meta">
-            <span class="ver-pill">v9.3.13</span>
+            <span class="ver-pill">v9.3.15</span>
             <span id="sidebar-operator-label" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">Operatore</span>
           </div>
         </div>
@@ -349,12 +349,12 @@
            VIEW 1A: REGISTRO ORDINI & CODA DI STAMPA (JOB QUEUE)
       ========================================================== -->
       <section id="view-queue" class="workspace view-section hidden staff-only">
-        <div class="view-header">
+        <div class="view-header q-view-header">
           <div>
-            <h2>Registro ordini &amp; coda di stampa</h2>
-            <p>Pianifica gli ordini di produzione con <strong>cliente, quantità, filamento e stampante</strong>. Gestisci l'avanzamento da <em>In coda &rarr; In stampa &rarr; Pronto</em> fino alla chiusura ordine o carico a magazzino.</p>
+            <h2>Ordini &amp; coda di stampa</h2>
+            <p>Gestisci commesse cliente, scadenze, priorità, consumi filamento e stato live delle stampanti da un unico posto.</p>
           </div>
-          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <div class="q-header-actions">
             <button type="button" id="btn-clear-done-jobs" class="btn btn-sm" disabled>Archivia completati</button>
             <button type="button" id="btn-new-job" class="btn btn-primary btn-sm">+ Nuovo ordine</button>
           </div>
@@ -366,7 +366,11 @@
             <span class="pv-kpi-strip-caret">Dettagli ▾</span>
           </button>
         </div>
-        <section class="metrics-row kpi-collapsed" id="queue-kpi-row" aria-label="Indicatori coda di stampa">
+        <section class="metrics-row q-kpi-row kpi-collapsed" id="queue-kpi-row" aria-label="Indicatori ordini e produzione">
+          <button type="button" class="metric-card kpi-clickable" data-q-kpi="urgent" title="Filtra ordini Urgenti o in scadenza oggi / scaduti">
+            <div class="metric-icon rose"><svg class="ico" viewBox="0 0 24 24"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg></div>
+            <div class="metric-body"><div class="metric-top">Urgenti / scad.</div><div class="metric-val" id="q-stat-urgent">0</div></div>
+          </button>
           <button type="button" class="metric-card kpi-clickable" data-q-kpi="In coda" title="Filtra ordini In coda">
             <div class="metric-icon amber"><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg></div>
             <div class="metric-body"><div class="metric-top">In coda</div><div class="metric-val warn" id="q-stat-queued">0</div></div>
@@ -381,7 +385,11 @@
           </button>
           <div class="metric-card">
             <div class="metric-icon copper"><svg class="ico" viewBox="0 0 24 24"><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4"/></svg></div>
-            <div class="metric-body"><div class="metric-top">Carico stimato</div><div class="metric-val" id="q-stat-time">0m</div></div>
+            <div class="metric-body"><div class="metric-top">Carico &amp; filo</div><div class="metric-val q-kpi-compact" id="q-stat-time">0m</div></div>
+          </div>
+          <div class="metric-card">
+            <div class="metric-icon emerald"><svg class="ico" viewBox="0 0 24 24"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg></div>
+            <div class="metric-body"><div class="metric-top">Valore attivi</div><div class="metric-val q-kpi-compact" id="q-stat-value">—</div></div>
           </div>
           <button type="button" class="metric-card kpi-clickable" data-q-kpi="Completato" title="Filtra ordini Completati">
             <div class="metric-icon cobalt"><svg class="ico" viewBox="0 0 24 24"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg></div>
@@ -389,19 +397,39 @@
           </button>
         </section>
 
-        <section class="toolbar">
-          <div class="segmented" id="queue-status-filters">
-            <button type="button" class="seg-btn active" data-qstatus="active">Da completare</button>
-            <button type="button" class="seg-btn" data-qstatus="In coda">In coda</button>
-            <button type="button" class="seg-btn" data-qstatus="In stampa">In stampa</button>
-            <button type="button" class="seg-btn" data-qstatus="Pronto">Pronto</button>
-            <button type="button" class="seg-btn" data-qstatus="Completato">Completati</button>
-            <button type="button" class="seg-btn" data-qstatus="all">Tutti</button>
+        <section class="toolbar q-toolbar">
+          <div class="q-toolbar-left">
+            <div class="segmented" id="queue-status-filters">
+              <button type="button" class="seg-btn active" data-qstatus="active">Attivi</button>
+              <button type="button" class="seg-btn" data-qstatus="In coda">In coda</button>
+              <button type="button" class="seg-btn" data-qstatus="In stampa">In stampa</button>
+              <button type="button" class="seg-btn" data-qstatus="Pronto">Pronto</button>
+              <button type="button" class="seg-btn" data-qstatus="Completato">Completati</button>
+              <button type="button" class="seg-btn" data-qstatus="all">Tutti</button>
+            </div>
           </div>
 
-          <div class="toolbar-controls">
+          <div class="toolbar-controls q-toolbar-right">
+            <div class="segmented q-view-switch" id="queue-view-mode" role="tablist" aria-label="Modalità visualizzazione ordini">
+              <button type="button" class="seg-btn active" role="tab" data-qview="board" title="Bacheca Kanban per stato">Bacheca</button>
+              <button type="button" class="seg-btn" role="tab" data-qview="clients" title="Raggruppa per Cliente / Ordine">Per cliente</button>
+              <button type="button" class="seg-btn" role="tab" data-qview="table" title="Vista tabellare compatta">Tabella</button>
+            </div>
+            <select id="queue-priority-filter" autocomplete="off" class="select-pill" aria-label="Filtra per priorità">
+              <option value="">Tutte le priorità</option>
+              <option value="urgente">Solo Urgenti</option>
+              <option value="alta">Alta o Urgente</option>
+              <option value="overdue">Scaduti o Oggi</option>
+            </select>
             <select id="queue-printer-filter" autocomplete="off" class="select-pill" aria-label="Filtra per stampante">
               <option value="">Tutte le stampanti</option>
+            </select>
+            <select id="queue-sort-select" autocomplete="off" class="select-pill" aria-label="Ordina ordini">
+              <option value="priority">Ordina: Priorità e scadenza</option>
+              <option value="due">Ordina: Data consegna</option>
+              <option value="recent">Ordina: Più recenti</option>
+              <option value="time-desc">Ordina: Tempo stampa</option>
+              <option value="client">Ordina: Cliente (A–Z)</option>
             </select>
             <span id="queue-results-count" class="results-meta-pill">0 ordini</span>
           </div>
@@ -417,8 +445,8 @@
             <path d="M52 30V42L60 50L68 42V30" stroke="var(--primary)" stroke-width="2" stroke-linejoin="round"/>
             <path d="M36 60H84" stroke="var(--tape)" stroke-width="3" stroke-linecap="round"/>
           </svg>
-          <h3>Nessuna stampa in coda</h3>
-          <p id="queue-empty-msg">Aggiungi un ordine cliente qui oppure premi <strong>+ Coda</strong> direttamente da qualsiasi scheda del catalogo o dal preventivatore.</p>
+          <h3>Nessun ordine in vista</h3>
+          <p id="queue-empty-msg">Crea il tuo primo ordine qui oppure premi <strong>+ Coda</strong> direttamente da qualsiasi scheda del catalogo o dal preventivatore.</p>
           <div class="empty-actions">
             <button type="button" id="btn-queue-empty-reset" class="btn btn-copper hidden">Rimuovi filtri</button>
             <button type="button" id="btn-queue-empty-new" class="btn btn-primary">+ Crea primo ordine</button>
@@ -1859,6 +1887,10 @@
             <img id="psm-main-photo" class="client-main-photo psm-main-photo" alt="Foto articolo">
             <div id="psm-thumbs" class="client-thumbs"></div>
             <button type="button" id="psm-btn-3d" class="btn btn-sm btn-copper hidden" style="width:100%; margin-top:10px;">Esplora modello 3D interattivo</button>
+            <div id="psm-bambu-launch-row" class="psm-bambu-launch-row hidden">
+              <button type="button" id="btn-psm-bambu-connect" class="btn btn-sm btn-primary" title="Invia questo .3mf direttamente a Bambu Connect (Bambu Handy resta attivo)">Invia a Bambu Connect</button>
+              <button type="button" id="btn-psm-bambu-studio" class="btn btn-sm" title="Apri questo file 3D direttamente in Bambu Studio">Apri in Studio</button>
+            </div>
           </div>
           <div class="psm-info-col">
             <div id="psm-status-wrap" style="margin-bottom:6px;"></div>
@@ -2406,45 +2438,62 @@
        PRINT JOB QUEUE ADD / EDIT MODAL
   ========================================================== -->
   <div id="queue-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" style="z-index:185;">
-    <div class="modal modal-sm" style="max-width:580px;">
+    <div class="modal qm-modal-sheet">
       <div class="modal-header">
         <h3 class="modal-title">
-          <span id="jqm-title">Nuovo Ordine in Coda di Stampa</span>
+          <span id="jqm-title">Nuovo Ordine</span>
           <span id="jqm-status-chip" class="qbadge qbadge-queued">In coda</span>
         </h3>
         <button type="button" class="btn btn-sm" data-close-modal="queue-modal">Chiudi</button>
       </div>
       <form id="queue-form" class="modal-body" autocomplete="off">
-        <div class="form-grid">
+        <div class="qm-summary-strip" id="jq-live-summary">
+          <div class="qm-sum-cell">
+            <span class="qm-sum-lbl">Tempo totale</span>
+            <strong id="jq-est-time" class="qm-sum-val">—</strong>
+          </div>
+          <div class="qm-sum-cell">
+            <span class="qm-sum-lbl">Filamento stimato</span>
+            <strong id="jq-est-weight" class="qm-sum-val">—</strong>
+          </div>
+          <div class="qm-sum-cell">
+            <span class="qm-sum-lbl">Valore ordine</span>
+            <strong id="jq-est-value" class="qm-sum-val">—</strong>
+          </div>
+        </div>
+
+        <div class="form-grid qm-form-grid">
           <div class="form-group full">
-            <label for="jq-part-id">Articolo da progetti *</label>
-            <select id="jq-part-id" class="form-control" required>
-              <option value="">— Seleziona un pezzo —</option>
-            </select>
+            <label for="jq-part-id">Ricambio da produrre *</label>
+            <div class="qm-part-row">
+              <div id="jq-part-preview" class="qm-part-preview hidden">
+                <img id="jq-part-thumb" alt="Anteprima pezzo">
+              </div>
+              <select id="jq-part-id" class="form-control" required>
+                <option value="">— Seleziona un pezzo —</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label for="jq-client">Cliente / Commessa</label>
+            <input id="jq-client" class="form-control" type="text" list="jq-client-datalist" placeholder="Es. Palestra Rossi / Scorta magazzino">
+            <datalist id="jq-client-datalist"></datalist>
           </div>
           <div class="form-group">
-            <label for="jq-client">Cliente</label>
-            <input id="jq-client" class="form-control" type="text" placeholder="Es. Ragione Sociale Cliente / Scorta magazzino">
+            <label for="jq-order-ref">Rif. Ordine <span class="opt">(opz. — raggruppa più pezzi)</span></label>
+            <input id="jq-order-ref" class="form-control" type="text" maxlength="28" placeholder="Es. ORD-104">
           </div>
+
           <div class="form-group">
-            <label for="jq-qty">Quantità da stampare *</label>
-            <input id="jq-qty" class="form-control" type="number" inputmode="numeric" min="1" step="1" value="1" required>
+            <label for="jq-qty">Quantità *</label>
+            <div class="qm-qty-stepper">
+              <button type="button" id="btn-jq-qty-dec" class="stock-step-btn" aria-label="Riduci quantità">−</button>
+              <input id="jq-qty" class="form-control" type="number" inputmode="numeric" min="1" step="1" value="1" required>
+              <button type="button" id="btn-jq-qty-inc" class="stock-step-btn" aria-label="Aumenta quantità">+</button>
+            </div>
           </div>
-          <div class="form-group full">
-            <label for="jq-filament-id">Filamento assegnato</label>
-            <div id="jq-fil-color-bar" class="fil-color-filter-bar hidden" aria-label="Filtra filamenti per colore"></div>
-            <select id="jq-filament-id" class="form-control">
-              <option value="">— Nessun filamento specificato —</option>
-            </select>
-            <div id="jq-filament-alert" class="fil-avail-alert hidden"></div>
-          </div>
-          <div class="form-group">
-            <label for="jq-printer-id">Stampante assegnata</label>
-            <select id="jq-printer-id" class="form-control">
-              <option value="">— Qualsiasi stampante —</option>
-            </select>
-            <div id="jq-bed-fit-badge" class="bed-fit-badge hidden" aria-live="polite"></div>
-          </div>
+
           <div class="form-group">
             <label for="jq-status">Stato ordine</label>
             <select id="jq-status" class="form-control">
@@ -2454,21 +2503,62 @@
               <option value="Completato">Completato</option>
             </select>
           </div>
-          <div class="form-group">
-            <label>Tempo totale stimato</label>
-            <div id="jq-est-time" class="form-control" style="font-family:var(--mono); font-weight:800; color:var(--copper);">—</div>
-          </div>
+
           <div class="form-group full">
-            <label for="jq-notes">Note di produzione <span class="opt">(opz. — colore, urgenza, consegna)</span></label>
-            <textarea id="jq-notes" class="form-control" style="min-height:46px;" placeholder="Es. Consegna entro venerdì · 2 pezzi con inserto M6..."></textarea>
+            <label>Priorità</label>
+            <div class="segmented qm-priority-seg" id="jq-priority-seg" role="radiogroup" aria-label="Priorità ordine">
+              <button type="button" class="seg-btn active" data-jprio="normale">Normale</button>
+              <button type="button" class="seg-btn" data-jprio="alta">Alta</button>
+              <button type="button" class="seg-btn is-urgent" data-jprio="urgente">Urgente</button>
+            </div>
+            <input type="hidden" id="jq-priority" value="normale">
+          </div>
+
+          <div class="form-group full">
+            <label for="jq-due-date">Data consegna / scadenza <span class="opt">(opz.)</span></label>
+            <div class="qm-due-row">
+              <input id="jq-due-date" class="form-control" type="date">
+              <div class="qm-due-chips" id="jq-due-chips">
+                <button type="button" class="btn btn-xs" data-due-offset="0">Oggi</button>
+                <button type="button" class="btn btn-xs" data-due-offset="1">Domani</button>
+                <button type="button" class="btn btn-xs" data-due-offset="3">+3 gg</button>
+                <button type="button" class="btn btn-xs" data-due-offset="7">+7 gg</button>
+                <button type="button" class="btn btn-xs btn-ghost" data-due-clear="1" title="Rimuovi scadenza">×</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="form-group full">
+            <label for="jq-filament-id">Filamento assegnato</label>
+            <div id="jq-fil-color-bar" class="fil-color-filter-bar hidden" aria-label="Filtra filamenti per colore"></div>
+            <select id="jq-filament-id" class="form-control">
+              <option value="">— Nessun filamento specificato —</option>
+            </select>
+            <div id="jq-filament-alert" class="fil-avail-alert hidden"></div>
+          </div>
+
+          <div class="form-group full">
+            <label for="jq-printer-id">Stampante assegnata</label>
+            <select id="jq-printer-id" class="form-control">
+              <option value="">— Qualsiasi stampante —</option>
+            </select>
+            <div id="jq-bed-fit-badge" class="bed-fit-badge hidden" aria-live="polite"></div>
+          </div>
+
+          <div class="form-group full">
+            <label for="jq-notes">Note di produzione <span class="opt">(opz. — finitura, inserti, consegna)</span></label>
+            <textarea id="jq-notes" class="form-control" style="min-height:54px;" placeholder="Es. Inserto ottone M6 · confezionare separatamente..."></textarea>
           </div>
         </div>
       </form>
-      <div class="modal-footer">
-        <button type="button" id="btn-jq-delete" class="btn btn-sm btn-danger hidden">Elimina ordine</button>
-        <div style="display:flex; gap:8px; margin-left:auto;">
+      <div class="modal-footer qm-modal-footer">
+        <div class="qm-footer-left">
+          <button type="button" id="btn-jq-delete" class="btn btn-sm btn-danger hidden">Elimina</button>
+          <button type="button" id="btn-jq-duplicate" class="btn btn-sm hidden">Duplica</button>
+        </div>
+        <div class="qm-footer-right">
           <button type="button" class="btn btn-sm" data-close-modal="queue-modal">Annulla</button>
-          <button type="submit" form="queue-form" class="btn btn-sm btn-primary">Salva in coda</button>
+          <button type="submit" form="queue-form" class="btn btn-sm btn-primary" id="btn-jq-save">Salva ordine</button>
         </div>
       </div>
     </div>
@@ -2609,22 +2699,23 @@
   <div id="toast-container" class="toast-container"></div>
 
   <!-- External MV3 Scripts -->
-  <script src="platform.js?v=9.3.13"></script>
-  <script src="db.js?v=9.3.13"></script>
-  <script src="combobox.js?v=9.3.13"></script>
-  <script src="parser3mf.js?v=9.3.13"></script>
-  <script src="viewer3d.js?v=9.3.13"></script>
-  <script src="qrcode.js?v=9.3.13"></script>
-  <script src="fuzzy_search.js?v=9.3.13"></script>
-  <script src="sync_merge.js?v=9.3.13"></script>
-  <script src="drive_sync.js?v=9.3.13"></script>
-  <script src="spoolmandb.js?v=9.3.13"></script>
-  <script src="team_config.js?v=9.3.13"></script>
-  <script src="app.js?v=9.3.13"></script>
+  <script src="platform.js?v=9.3.15"></script>
+  <script src="db.js?v=9.3.15"></script>
+  <script src="combobox.js?v=9.3.15"></script>
+  <script src="parser3mf.js?v=9.3.15"></script>
+  <script src="viewer3d.js?v=9.3.15"></script>
+  <script src="qrcode.js?v=9.3.15"></script>
+  <script src="fuzzy_search.js?v=9.3.15"></script>
+  <script src="sync_merge.js?v=9.3.15"></script>
+  <script src="drive_sync.js?v=9.3.15"></script>
+  <script src="spoolmandb.js?v=9.3.15"></script>
+  <script src="team_config.js?v=9.3.15"></script>
+  <script src="app.js?v=9.3.15"></script>
   <!-- v9.3.13 Instant App: qr_decoder, barcode1d, color_matcher, spool_recognizer, client_card_share caricati on-demand da PVLazy -->
-  <script src="pwa.js?v=9.3.13"></script>
-  <script src="layout_v8.js?v=9.3.13"></script>
-  <script src="dashboard.js?v=9.3.13"></script>
-  <script src="showroom.js?v=9.3.13"></script>
+  <script src="pwa.js?v=9.3.15"></script>
+  <script src="layout_v8.js?v=9.3.15"></script>
+  <script src="bambu_bridge.js?v=9.3.15"></script>
+  <script src="dashboard.js?v=9.3.15"></script>
+  <script src="showroom.js?v=9.3.15"></script>
 </body>
 </html>

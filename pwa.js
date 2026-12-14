@@ -1,4 +1,4 @@
-// PartVault Studio v9.3.13 — Instant App Engine + AI Vision v3.1 (PWA)
+// PartVault Studio v9.3.15 — Desktop App (Tauri v2), Orders Redesign & Instant PWA
 // Non modifica app.js: mantiene 100% compatibilità con l'estensione Chrome.
 // Novità v4.3.7-app:
 //  - Condivisione nativa Foto + Scheda su WhatsApp (navigator.share con File)
@@ -313,6 +313,7 @@
   }
 
   function registerServiceWorker() {
+    if (window.__TAURI__ || window.__TAURI_INTERNALS__) return;
     if (!('serviceWorker' in navigator)) return;
     const isSecure = location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1';
     if (!isSecure) return;
@@ -1638,7 +1639,7 @@
     const configs = [
       { viewId: 'view-catalog', title: 'Filtri Progetti', selectIds: ['brand-filter', 'model-filter', 'sort-select'] },
       { viewId: 'view-filaments', title: 'Filtri Filamenti', selectIds: ['fil-type-filter', 'fil-model-filter', 'fil-color-filter', 'fil-grade-filter', 'fil-location-filter', 'fil-sort-select'] },
-      { viewId: 'view-queue', title: 'Filtri Coda', selectIds: ['queue-printer-filter'] }
+      { viewId: 'view-queue', title: 'Filtri Coda', selectIds: ['queue-priority-filter', 'queue-printer-filter', 'queue-sort-select'] }
     ];
 
     for (const cfg of configs) {

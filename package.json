@@ -1,0 +1,15 @@
+{
+  "name": "partvault-studio-desktop",
+  "version": "9.3.15",
+  "private": true,
+  "description": "PartVault Studio Desktop (Tauri v2) con bridge live Bambu Lab LAN MQTT/TLS",
+  "scripts": {
+    "stage": "node scripts/stage-web.mjs",
+    "tauri": "tauri",
+    "dev": "tauri dev",
+    "build": "tauri build"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.2.0"
+  }
+}

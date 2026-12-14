@@ -239,7 +239,7 @@ const Platform = (() => {
 
 // PartVault Studio v9.3.13 — Instant App Lazy Loader (carica moduli on-demand dalla cache SW in ~15ms)
 window.PVLazy = (() => {
-  const APP_VER = '9.3.13';
+  const APP_VER = '9.3.15';
   const loaded = new Map();
   function loadOne(src) {
     if (loaded.has(src)) return loaded.get(src);

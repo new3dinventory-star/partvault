@@ -1,4 +1,50 @@
-# PartVault Studio v9.3.13 — Instant App Engine & AI Vision v3.1 (Standalone PWA)
+# PartVault Studio v9.3.15 — Redesign Completo Scheda Ordini & Coda di Stampa
+
+## Novità v9.3.15 (Base Desktop `v9.3.14-fix` invariata lato Rust — zero modifiche al Bridge `v9.3.13`)
+- **3 modalità di vista nella scheda Ordini (`#view-queue`):**
+  - **Bacheca (Kanban):** colonne più pulite senza badge stato ridondanti, **totali in testata** (`ordini · ore · grammi`), pulsante rapido `+` in *In coda* e drop-zone evidenziata.
+  - **Per cliente (Ordini raggruppati):** riunisce automaticamente gli articoli con stesso **Rif. Ordine** (assegnato anche inviando un multi-articolo dal Preventivatore!) o stesso cliente, mostrando valore totale (€), prima scadenza, barra avanzamento (`X/Y pronti`), avvio rapido in blocco e pulsante **Copia stato** pronto per WhatsApp.
+  - **Tabella compatta:** vista densa da banco/PC con cambio stato inline, avvisi scarsa bobina e azioni rapide.
+- **Nuovi dati operativi (100% retrocompatibili con Google Drive `printQueue`):**
+  - **Priorità** (`Normale` / `Alta` / `Urgente`) con ordinamento automatico e bordo colorato.
+  - **Data di consegna / scadenza** con badge automatici (`Scaduto · Xg`, `Oggi`, `Domani`, data breve) e chip rapidi nel modale (`Oggi`, `Domani`, `+3 gg`, `+7 gg`).
+  - **Rif. Ordine** opzionale per raggruppare commesse multi-pezzo.
+  - **Controllo filamento live:** mostra i grammi richiesti (`qty × peso`) direttamente sulla card e segnala in rosso se la bobina assegnata non basta.
+  - **Valore economico (€)** per ordine e KPI **Valore attivi** / **Urgenti / scad.** / **Carico & filo**.
+- **Card pulite (Regola del 2+1) & Telemetria Bambu Lab live:**
+  - Eliminate le 5 azioni affollate per card: resta **1 azione primaria** (`▶ Avvia` / `✓ Pronto` o `+N Stock` + `Consegnato` sui pronti) + menu **`⋯`** con tutte le azioni secondarie (*Modifica*, *Apri scheda*, *Duplica / Riordina*, *Sposta*, *Elimina*). Lo swipe mobile di `pwa.js` resta pienamente funzionante.
+  - Sulle card *In stampa* assegnate a una Bambu Lab collegata compare la **barra live** (`Live 64% · L142/220 · rest. 38m`) aggiornata sul posto da `bambu_bridge.js`.
+- **Nuovo modale Ordine (`#queue-modal`):** striscia riepilogo live in cima (*Tempo totale*, *Filamento stimato vs residuo*, *Valore €*), anteprima miniatura del ricambio, suggerimenti clienti già usati (`datalist`), stepper quantità `− / +`, priorità a bottoni e pulsante **Duplica**.
+
+---
+
+## Storico v9.3.14 — App Desktop Nativa (Tauri v2) + Bambu Lab Live LAN
+
+## Novità v9.3.14 (Zero modifiche al Bridge Google Apps Script `v9.3.13`)
+- **Vera App Desktop Windows (`.exe`/`.msi`) e macOS (`.dmg`) basata su Tauri v2 (`src-tauri/`):**
+  - Un solo repository fa sia da **PWA GitHub Pages** (per iPhone/Android/browser) sia da **App Desktop nativa** (~12 MB) compilata automaticamente nel cloud tramite **GitHub Actions** (`.github/workflows/build-tauri.yml`) senza dover installare Rust sul tuo PC.
+  - **System Tray & Notifiche Native:** chiudendo la finestra PartVault resta in background nell'area di notifica a seguire le stampanti e invia notifiche Windows/Mac a fine stampa, pausa filamento o errore HMS.
+  - **Zero attriti da browser:** in modalità Desktop il Service Worker viene saltato automaticamente e i link esterni si aprono nel browser di sistema.
+- **Collegamento Bambu Lab Live LAN mantenendo Bambu Handy 100% attivo (`src-tauri/src/bambu.rs`, `bambu_bridge.js`):**
+  - Client **MQTT 3.1.1 over TLS (porta `8883`) in sola lettura** compatibile con certificati self-signed su IP LAN: leggi percentuale, layer, tempo residuo, temperature, errori HMS e **slot AMS (colore, materiale, RFID %)** direttamente nella Dashboard senza attivare la Modalità Solo LAN.
+  - **Automazione coda anti-falsi-completamenti:** avanza automaticamente da *In coda → In stampa* all'avvio reale e, al passaggio *RUNNING → FINISH*, chiude l'ordine in coda, incrementa lo stock, scala i grammi dalla bobina e somma le ore manutenzione sulla stampante (filtrando gli stati `FINISH` residui all'accensione).
+  - **Ristampa `.3mf` in 1 clic:** nella Scheda Articolo compaiono **`Invia a Bambu Connect`** (`bambu-connect://import-file`) e **`Apri in Studio`** per aprire direttamente il file affettato senza doverlo esportare a mano.
+  - **Access Code locale:** IP e Seriale si salvano nel profilo stampante (*Impostazioni → Stampanti*), mentre l'Access Code resta salvato solo su questo dispositivo (nella memoria locale dell'app, chiave `pv_bambu_secrets_v1`) senza mai finire sul JSON condiviso di Google Drive. **Nota:** l'Access Code non è cifrato: chi ha accesso al profilo utente del PC può leggerlo e, dalla stessa rete, collegarsi alla stampante. Sui PC condivisi tienine conto; se serve, l'Access Code si può rigenerare dal menu della stampante.
+- **Correzioni di stabilità e sicurezza (`src-tauri/src/mqtt.rs`, `bambu.rs`, `lib.rs`):**
+  - **Lettura MQTT a prova di interruzione:** i byte ricevuti dalla stampante vengono accumulati in un buffer e un report viene elaborato solo quando è completo. Prima, se il ping di keepalive (ogni 20 s) scattava a metà di un report, parte dei dati andava persa e il collegamento si disallineava, con disconnessioni periodiche e il rischio di perdere il passaggio `RUNNING → FINISH` che chiude l'ordine in coda.
+  - **Riconnessione rapida:** dopo una sessione riuscita il ritardo di riconnessione riparte da 3 s invece di restare a 30 s.
+  - **Solo file 3D:** *Apri in Studio* accetta solo `.3mf`, `.stl` e `.gcode` (e *Invia a Bambu Connect* solo `.3mf` valido); qualsiasi altro tipo di file viene rifiutato prima di essere scritto su disco o aperto.
+  - **Solo link web:** l'apertura dei link esterni dall'app desktop è limitata a `http://` e `https://`.
+  - Test del parser MQTT: `cargo test` nella cartella `src-tauri/`.
+
+## Come ottenere l'installer `.exe` (Windows) o `.dmg` (macOS) in 3 minuti senza installare nulla
+1. Carica tutti i file di questo archivio (incluse le cartelle `src-tauri/`, `scripts/`, `.github/` e `package.json`) nel tuo repository GitHub di PartVault.
+2. Su GitHub vai su **Settings → Actions → General → Workflow permissions** e assicurati che sia spuntato **"Read and write permissions"**.
+3. Apri la scheda **Actions → Build PartVault Desktop (Tauri v2) → Run workflow** (oppure crea un tag `v9.3.14`): dopo ~5–8 minuti scarichi direttamente `PartVault-Desktop-Windows-x64` (`.exe`/`.msi`) o `PartVault-Desktop-macOS-AppleSilicon` (`.dmg`).
+
+---
+
+## Storico v9.3.13 — Instant App Engine & AI Vision v3.1
 
 ## Novità v9.3.13 (Include aggiornamento Bridge Apps Script `v9.3.13`)
 - **Instant App Engine (reattività da app nativa — `platform.js`, `index.html`, `app.js`, `pwa.js`, `app.css`):**

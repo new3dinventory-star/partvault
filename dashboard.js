@@ -267,6 +267,7 @@
         </div>
       </header>
 
+      ${window.PVBambuBridge ? window.PVBambuBridge.renderDashboardSectionHtml() : ''}
       <div class="pv-dash-tiles">
         ${tile({ go: 'queue-printing', value: d.printing.length, label: 'In stampa', sub: d.printing.length ? fmtDuration(printMin) + ' di lavoro' : 'Stampanti libere' })}
         ${tile({ go: 'queue-ready', value: d.ready.length, label: 'Da consegnare', sub: d.ready.length ? 'Pronti sul banco' : 'Niente in attesa', tone: d.ready.length ? 'ok' : '' })}

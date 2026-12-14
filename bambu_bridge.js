@@ -1,0 +1,484 @@
+// PartVault Studio v9.3.14 — Bambu Lab Live LAN Bridge & Tauri Desktop Integration
+// Lettura live MQTT/TLS in sola lettura (mantiene Bambu Handy 100% attivo!) + lancio 1-clic su Bambu Connect / Studio
+window.PVBambuBridge = (() => {
+  'use strict';
+
+  const SECRETS_KEY = 'pv_bambu_secrets_v1';
+  const liveMap = new Map();       // printerId -> BambuPrinterSnapshot
+  const trackerMap = new Map();    // printerId -> { sawActiveRunning, lastGcodeState, lastSubtask, lastHmsKey, autoClosedKey }
+  let initialized = false;
+  let unlistenTelemetry = null;
+
+  function isDesktop() {
+    return typeof window !== 'undefined' && !!(window.__TAURI__ || window.__TAURI_INTERNALS__);
+  }
+
+  function invokeTauri(cmd, args = {}) {
+    if (!isDesktop()) return Promise.reject(new Error('Disponibile solo nell\'App Desktop PartVault (Tauri).'));
+    if (window.__TAURI__ && window.__TAURI__.core && typeof window.__TAURI__.core.invoke === 'function') {
+      return window.__TAURI__.core.invoke(cmd, args);
+    }
+    if (window.__TAURI_INTERNALS__ && typeof window.__TAURI_INTERNALS__.invoke === 'function') {
+      return window.__TAURI_INTERNALS__.invoke(cmd, args);
+    }
+    return Promise.reject(new Error('API Tauri non disponibile.'));
+  }
+
+  async function listenTauri(eventName, cb) {
+    if (window.__TAURI__ && window.__TAURI__.event && typeof window.__TAURI__.event.listen === 'function') {
+      return window.__TAURI__.event.listen(eventName, cb);
+    }
+    return null;
+  }
+
+  function loadSecrets() {
+    try {
+      const raw = localStorage.getItem(SECRETS_KEY);
+      const parsed = raw ? JSON.parse(raw) : {};
+      return (parsed && typeof parsed === 'object') ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+
+  function saveSecrets(map) {
+    try {
+      localStorage.setItem(SECRETS_KEY, JSON.stringify(map || {}));
+    } catch { /* ignore */ }
+  }
+
+  function getAccessCode(printerId) {
+    if (!printerId) return '';
+    const map = loadSecrets();
+    return String(map[printerId] || '').trim();
+  }
+
+  function setAccessCode(printerId, code) {
+    if (!printerId) return;
+    const map = loadSecrets();
+    const clean = String(code || '').trim();
+    if (clean) map[printerId] = clean;
+    else delete map[printerId];
+    saveSecrets(map);
+  }
+
+  function getSnapshot(printerId) {
+    return liveMap.get(printerId) || null;
+  }
+
+  function getAllSnapshots() {
+    return Array.from(liveMap.values());
+  }
+
+  function notifyNative(title, body) {
+    if (!isDesktop()) return;
+    invokeTauri('send_native_notification', { title: String(title || 'PartVault'), body: String(body || '') }).catch(() => {});
+  }
+
+  function esc(v) {
+    return String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+
+  function fmtMins(m) {
+    const mins = Math.max(0, Math.round(Number(m) || 0));
+    const h = Math.floor(mins / 60);
+    const r = mins % 60;
+    if (h > 0) return r ? `${h}h ${r}m` : `${h}h`;
+    return `${r}m`;
+  }
+
+  async function syncPrintersToBackend() {
+    if (!isDesktop() || !window.PVApp || !window.PVApp.state) return;
+    const printers = (window.PVApp.state.printers || []).filter((p) => p && !p.deleted);
+    const secrets = loadSecrets();
+    const payload = printers
+      .filter((p) => p.bambuEnabled && String(p.bambuIp || '').trim() && String(p.bambuSerial || '').trim() && String(secrets[p.id] || '').trim())
+      .map((p) => ({
+        printerId: p.id,
+        name: p.name || 'Bambu Lab',
+        ip: String(p.bambuIp || '').trim(),
+        serial: String(p.bambuSerial || '').trim().toUpperCase(),
+        accessCode: String(secrets[p.id] || '').trim(),
+        enabled: true
+      }));
+
+    try {
+      const snaps = await invokeTauri('bambu_sync_printers', { printers: payload });
+      const activeIds = new Set(payload.map((x) => x.printerId));
+      for (const k of Array.from(liveMap.keys())) {
+        if (!activeIds.has(k)) liveMap.delete(k);
+      }
+      if (Array.isArray(snaps)) {
+        snaps.forEach((s) => liveMap.set(s.printerId, s));
+      }
+      patchLiveUI();
+    } catch (err) {
+      console.warn('[BambuBridge] sync failed:', err);
+    }
+  }
+
+  async function reconnectPrinter(printerId) {
+    if (!isDesktop()) return false;
+    await syncPrintersToBackend();
+    try {
+      return await invokeTauri('bambu_reconnect_printer', { printerId });
+    } catch {
+      return false;
+    }
+  }
+
+  // Match active print queue job for a Bambu printer (by part code in filename or assigned printer)
+  function findMatchingQueueJob(printerId, subtaskName, allowedStatuses) {
+    if (!window.PVApp || !window.PVApp.state) return null;
+    const jobs = (window.PVApp.state.printQueue || []).filter((j) => j && !j.deleted && allowedStatuses.includes(j.status));
+    if (jobs.length === 0) return null;
+
+    const subUp = String(subtaskName || '').toUpperCase();
+    // 1) Best match: exact partId found in Bambu subtask_name on this printer
+    if (subUp) {
+      const exactPrn = jobs.find((j) => j.printerId === printerId && j.partId && subUp.includes(String(j.partId).toUpperCase()));
+      if (exactPrn) return exactPrn;
+      const exactAny = jobs.find((j) => j.partId && subUp.includes(String(j.partId).toUpperCase()));
+      if (exactAny) return exactAny;
+    }
+    // 2) Next best: active job assigned to this printer
+    const byPrn = jobs.find((j) => j.printerId === printerId);
+    if (byPrn) return byPrn;
+    return null;
+  }
+
+  // Anti-stale-FINISH state machine: closes queue job ONLY after observing real RUNNING progress!
+  async function processStateTransitions(snap) {
+    if (!snap || !snap.printerId) return;
+    const pid = snap.printerId;
+    let tr = trackerMap.get(pid);
+    if (!tr) {
+      tr = { sawActiveRunning: false, lastGcodeState: '', lastSubtask: '', lastHmsKey: '', autoClosedKey: '' };
+      trackerMap.set(pid, tr);
+    }
+
+    const gState = String(snap.gcodeState || '').toUpperCase();
+    const prevState = tr.lastGcodeState;
+    const pr = window.PVApp && window.PVApp.findPrinterById ? window.PVApp.findPrinterById(pid) : null;
+    const autoEnabled = !pr || pr.bambuAutoComplete !== false;
+    const autoToStock = !pr || pr.bambuAutoToStock !== false;
+
+    // 1) Detect genuine active print session
+    if (gState === 'RUNNING' || (gState === 'PREPARE' && snap.mcPercent > 0)) {
+      if (!tr.sawActiveRunning) {
+        tr.sawActiveRunning = true;
+        tr.autoClosedKey = '';
+        // If there is a queued job for this printer, auto-move it to "In stampa"
+        if (autoEnabled && window.PVApp && typeof window.PVApp.setJobStatus === 'function') {
+          const alreadyPrinting = findMatchingQueueJob(pid, snap.subtaskName, ['In stampa']);
+          if (!alreadyPrinting) {
+            const queuedJob = findMatchingQueueJob(pid, snap.subtaskName, ['In coda']);
+            if (queuedJob) {
+              try {
+                await window.PVApp.setJobStatus(queuedJob.id, 'In stampa');
+              } catch { /* ignore */ }
+            }
+          }
+        }
+      }
+      if (snap.subtaskName) tr.lastSubtask = snap.subtaskName;
+    }
+
+    // 2) Detect genuine completion (RUNNING -> FINISH) — ignores stale FINISH on boot!
+    if (gState === 'FINISH' && tr.sawActiveRunning) {
+      const closeKey = `${pid}:${snap.subtaskName || tr.lastSubtask}:${Math.floor(Date.now() / 60000)}`;
+      if (tr.autoClosedKey !== closeKey) {
+        tr.sawActiveRunning = false;
+        tr.autoClosedKey = closeKey;
+        const job = autoEnabled ? findMatchingQueueJob(pid, snap.subtaskName || tr.lastSubtask, ['In stampa', 'In coda']) : null;
+        if (job && window.PVApp && typeof window.PVApp.closeJob === 'function') {
+          try {
+            await window.PVApp.closeJob(job.id, autoToStock);
+            notifyNative(
+              `Stampa completata · ${snap.name}`,
+              `Ordine ${job.partId || job.partName || ''} chiuso automaticamente (${autoToStock ? 'aggiunto in stock' : 'pronto'}) e bobina scalata.`
+            );
+          } catch {
+            notifyNative(`Stampa completata · ${snap.name}`, snap.subtaskName || 'Piatto pronto da scaricare.');
+          }
+        } else {
+          notifyNative(`Stampa completata · ${snap.name}`, snap.subtaskName || 'Stampa terminata sul piatto.');
+        }
+      }
+    }
+
+    // 3) Pause / Failed alerts
+    if (gState === 'PAUSE' && prevState === 'RUNNING') {
+      notifyNative(`Stampa in pausa · ${snap.name}`, `${snap.subtaskName || 'Lavoro'} al ${snap.mcPercent}%: controlla filamento o AMS.`);
+    } else if (gState === 'FAILED' && tr.sawActiveRunning) {
+      tr.sawActiveRunning = false;
+      notifyNative(`Stampa interrotta · ${snap.name}`, `${snap.subtaskName || 'Lavoro'} fermato al ${snap.mcPercent}%.`);
+    }
+
+    // 4) HMS error alerts
+    const hmsKey = Array.isArray(snap.hmsErrors) && snap.hmsErrors.length > 0
+      ? snap.hmsErrors.map((e) => e.display).join(',')
+      : '';
+    if (hmsKey && hmsKey !== tr.lastHmsKey) {
+      tr.lastHmsKey = hmsKey;
+      notifyNative(`Allarme HMS · ${snap.name}`, `Codice: ${hmsKey}`);
+    } else if (!hmsKey) {
+      tr.lastHmsKey = '';
+    }
+
+    tr.lastGcodeState = gState;
+  }
+
+  function renderDashboardSectionHtml() {
+    const printers = (window.PVApp && window.PVApp.state && window.PVApp.state.printers || [])
+      .filter((p) => p && !p.deleted && p.bambuEnabled && p.bambuIp && p.bambuSerial);
+    if (!isDesktop() && printers.length === 0) return '';
+
+    if (!isDesktop()) {
+      return `
+        <section class="pv-dash-card pv-bambu-live-card" id="pv-bambu-live-root">
+          <div class="pv-bambu-head">
+            <h3>Stampanti Bambu Lab <span class="pv-bambu-badge is-web">Modalità Browser</span></h3>
+            <small>Apri PartVault Desktop sul PC officina per il monitoraggio live MQTT e l'aggiornamento automatico della coda.</small>
+          </div>
+        </section>`;
+    }
+
+    if (printers.length === 0) {
+      return `
+        <section class="pv-dash-card pv-bambu-live-card pv-bambu-empty-card" id="pv-bambu-live-root">
+          <div class="pv-bambu-head">
+            <h3>Bambu Lab Live <span class="pv-bambu-badge is-ready">App Desktop pronta</span></h3>
+            <button type="button" class="btn btn-xs btn-primary" data-bambu-open-settings="1">Collega stampante LAN</button>
+          </div>
+          <p class="pv-dash-empty">Inserisci IP locale, Seriale e Access Code in <strong>Impostazioni → Stampanti</strong> per seguire le stampe dal vivo mantenendo <strong>Bambu Handy attivo</strong>.</p>
+        </section>`;
+    }
+
+    const cards = printers.map((p) => {
+      const s = liveMap.get(p.id);
+      const gs = (s && s.gcodeState) || 'OFFLINE';
+      const isRun = s && s.connected && (gs === 'RUNNING' || gs === 'PREPARE');
+      const isPause = s && s.connected && gs === 'PAUSE';
+      const isErr = !s || !s.connected || gs === 'FAILED';
+      const stateCls = isRun ? 'is-running' : isPause ? 'is-pause' : (s && s.connected ? 'is-online' : 'is-offline');
+      const pct = s ? Math.max(0, Math.min(100, Number(s.mcPercent) || 0)) : 0;
+      const layerTxt = s && s.totalLayerNum > 0 ? `Layer ${s.layerNum}/${s.totalLayerNum}` : '';
+      const remTxt = isRun && s.remainingMinutes > 0 ? `Restano ${fmtMins(s.remainingMinutes)}` : '';
+      const temps = s && s.connected
+        ? `Ugello ${Math.round(s.nozzleTemp)}°/${Math.round(s.nozzleTarget)}° · Piatto ${Math.round(s.bedTemp)}°/${Math.round(s.bedTarget)}°`
+        : (s && s.lastError ? s.lastError : `IP ${p.bambuIp} · in attesa di connessione...`);
+
+      const traysHtml = (s && Array.isArray(s.amsTrays) && s.amsTrays.length > 0)
+        ? `<div class="pv-bambu-ams">${s.amsTrays.map((t) => {
+            const mat = t.subBrand || t.material || 'Vuoto';
+            const rem = t.remain >= 0 ? ` ${t.remain}%` : '';
+            const bg = t.colorHex || '#3a4652';
+            return `<span class="pv-ams-chip${t.isActive ? ' is-active' : ''}" title="Slot ${esc(t.label)}: ${esc(mat)}${rem}${t.hasRfid ? ' · RFID Bambu' : ''}">
+              <i style="background:${esc(bg)}"></i>
+              <b>${esc(t.label)}</b>
+              <span>${esc(mat)}${esc(rem)}</span>
+            </span>`;
+          }).join('')}</div>`
+        : '';
+
+      const hmsHtml = (s && Array.isArray(s.hmsErrors) && s.hmsErrors.length > 0)
+        ? `<div class="pv-bambu-hms">Allarme HMS: ${esc(s.hmsErrors.map((e) => e.display).join(' · '))}</div>`
+        : '';
+
+      return `
+        <div class="pv-bambu-prn ${stateCls}" data-bambu-prn="${esc(p.id)}">
+          <div class="pv-bambu-prn-top">
+            <div class="pv-bambu-prn-name">
+              <span class="pv-bambu-dot ${stateCls}"></span>
+              <strong>${esc(p.name)}</strong>
+              <span class="pv-bambu-state">${esc(s ? s.statusText : 'Inizializzazione...')}</span>
+            </div>
+            <div class="pv-bambu-prn-acts">
+              ${isRun ? `<strong class="pv-bambu-pct">${pct}%</strong>` : ''}
+              <button type="button" class="btn btn-xs btn-ghost" data-bambu-reconnect="${esc(p.id)}" title="Riconnetti MQTT LAN">↻</button>
+            </div>
+          </div>
+          ${isRun ? `
+            <div class="pv-bambu-job-line">
+              <span class="pv-bambu-subtask">${esc(s.subtaskName || 'Stampa in corso')}</span>
+              <span class="pv-bambu-meta">${esc([layerTxt, remTxt].filter(Boolean).join(' · '))}</span>
+            </div>
+            <div class="pv-bambu-bar"><i style="width:${pct}%"></i></div>
+          ` : ''}
+          <div class="pv-bambu-temps">${esc(temps)}</div>
+          ${hmsHtml}
+          ${traysHtml}
+        </div>`;
+    }).join('');
+
+    return `
+      <section class="pv-dash-card pv-bambu-live-card" id="pv-bambu-live-root">
+        <div class="pv-bambu-head">
+          <h3>Stampanti Bambu Lab · Live <span class="pv-bambu-badge is-live">LAN · Bambu Handy attivo</span></h3>
+          <button type="button" class="btn btn-xs btn-ghost" data-bambu-open-settings="1">Configura</button>
+        </div>
+        <div class="pv-bambu-grid">${cards}</div>
+      </section>`;
+  }
+
+  function patchLiveUI() {
+    // 1) Patch Dashboard live widget in-place without tearing down other cards
+    const root = document.getElementById('pv-bambu-live-root');
+    if (root && root.parentElement) {
+      const tmp = document.createElement('div');
+      tmp.innerHTML = renderDashboardSectionHtml().trim();
+      const next = tmp.firstElementChild;
+      if (next) root.replaceWith(next);
+    }
+    // 2) Patch Settings printer live status badges if visible
+    document.querySelectorAll('[data-bambu-status-badge]').forEach((el) => {
+      const pid = el.dataset.bambuStatusBadge;
+      const s = liveMap.get(pid);
+      if (!isDesktop()) {
+        el.textContent = 'Attivo solo su App Desktop';
+        el.className = 'pill-mini';
+      } else if (!s) {
+        el.textContent = 'Non collegata';
+        el.className = 'pill-mini';
+      } else if (s.connected) {
+        el.textContent = s.statusText || 'Connessa LAN';
+        el.className = 'pill-mini pill-ok';
+      } else {
+        el.textContent = s.lastError || 'Disconnessa';
+        el.className = 'pill-mini pill-warn';
+      }
+    });
+    // 3) Patch live progress bar inside matching "In stampa" Orders cards in-place
+    document.querySelectorAll('.queue-card.st-printing [data-job-bambu-slot]').forEach((slot) => {
+      const pid = slot.dataset.jobBambuSlot;
+      if (!pid) return;
+      const s = liveMap.get(pid);
+      if (s && s.connected && (s.gcodeState === 'RUNNING' || s.gcodeState === 'PREPARE' || s.gcodeState === 'PAUSE')) {
+        const pct = Math.max(0, Math.min(100, Number(s.mcPercent) || 0));
+        const rem = s.remainingMinutes > 0 ? ` · rest. ${fmtMins(s.remainingMinutes)}` : '';
+        const lyr = s.totalLayerNum > 0 ? `L${s.layerNum}/${s.totalLayerNum}` : '';
+        slot.innerHTML = `<div class="q2-live-bar-head"><span><i class="q2-live-dot"></i>Live ${pct}%${lyr ? ' · ' + lyr : ''}${rem}</span></div><div class="q2-live-bar"><i style="width:${pct}%"></i></div>`;
+      } else {
+        slot.innerHTML = '';
+      }
+    });
+  }
+
+  async function blobToPureBase64(blob) {
+    return new Promise((resolve, reject) => {
+      const fr = new FileReader();
+      fr.onload = () => {
+        const res = String(fr.result || '');
+        const idx = res.indexOf(',');
+        resolve(idx >= 0 ? res.slice(idx + 1) : res);
+      };
+      fr.onerror = () => reject(fr.error || new Error('Errore lettura file 3D'));
+      fr.readAsDataURL(blob);
+    });
+  }
+
+  async function launchPart3mf(partId, target = 'connect') {
+    if (!isDesktop()) {
+      alert('Il lancio diretto verso Bambu Connect / Bambu Studio è disponibile nell\'App Desktop PartVault.');
+      return;
+    }
+    if (!window.PVApp) return;
+    const part = (window.PVApp.parts() || []).find((p) => p.id === partId);
+    const ref3D = part ? window.PVApp.getFirst3DFileRef(part) : null;
+    if (!ref3D) {
+      alert('Questo ricambio non ha un file .3mf / 3D allegato.');
+      return;
+    }
+    const rec = await window.PVApp.getPartFileBlob(ref3D.id);
+    if (!rec || !rec.blob) {
+      alert('File 3D non presente in locale: esegui prima una sincronizzazione Drive.');
+      return;
+    }
+    const dataBase64 = await blobToPureBase64(rec.blob);
+    const cmd = target === 'connect' ? 'open_3mf_in_bambu_connect' : 'open_3mf_in_system_app';
+    try {
+      await invokeTauri(cmd, { filename: ref3D.name || `${part.id}.3mf`, dataBase64 });
+      return true;
+    } catch (err) {
+      if (target === 'connect') {
+        // Fallback gracefully to system default app (Bambu Studio)
+        try {
+          await invokeTauri('open_3mf_in_system_app', { filename: ref3D.name || `${part.id}.3mf`, dataBase64 });
+          return true;
+        } catch (err2) {
+          alert(String(err2 || err));
+          return false;
+        }
+      }
+      alert(String(err));
+      return false;
+    }
+  }
+
+  async function init() {
+    if (initialized) return;
+    initialized = true;
+    if (!isDesktop()) return;
+
+    document.body.classList.add('pv-desktop-app');
+
+    // Open external target=_blank links via Tauri OS opener cleanly
+    document.addEventListener('click', (e) => {
+      const a = e.target && e.target.closest ? e.target.closest('a[href^="http"]') : null;
+      if (a && a.target === '_blank') {
+        e.preventDefault();
+        invokeTauri('open_external_url', { url: a.href }).catch(() => {});
+      }
+      const recBtn = e.target && e.target.closest ? e.target.closest('[data-bambu-reconnect]') : null;
+      if (recBtn) {
+        e.stopPropagation();
+        reconnectPrinter(recBtn.dataset.bambuReconnect);
+      }
+      const cfgBtn = e.target && e.target.closest ? e.target.closest('[data-bambu-open-settings]') : null;
+      if (cfgBtn && window.PVApp) {
+        e.stopPropagation();
+        window.PVApp.switchView('settings');
+        const tabBtn = document.querySelector('#settings-tabs [data-settings-tab="printers"]');
+        if (tabBtn) tabBtn.click();
+      }
+    });
+
+    unlistenTelemetry = await listenTauri('bambu://telemetry', (ev) => {
+      const snap = ev && ev.payload;
+      if (!snap || !snap.printerId) return;
+      liveMap.set(snap.printerId, snap);
+      patchLiveUI();
+      processStateTransitions(snap);
+    });
+
+    const waitReady = () => {
+      if (!window.PVApp || !window.PVApp.state || document.body.dataset.pvAppReady !== '1') {
+        setTimeout(waitReady, 120);
+        return;
+      }
+      syncPrintersToBackend();
+      window.PVApp.onChange(() => {
+        setTimeout(syncPrintersToBackend, 150);
+      });
+    };
+    waitReady();
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+  else init();
+
+  return {
+    isDesktop,
+    getAccessCode,
+    setAccessCode,
+    getSnapshot,
+    getAllSnapshots,
+    syncPrintersToBackend,
+    reconnectPrinter,
+    launchPart3mf,
+    renderDashboardSectionHtml,
+    patchLiveUI,
+    notifyNative
+  };
+})();
