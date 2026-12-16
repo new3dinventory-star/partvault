@@ -127,6 +127,10 @@
     filaments: [],
     printers: [],
     printQueue: [],
+    kitTemplates: [],
+    bundleDraftItems: [],
+    expandedBundles: {},
+    editingPrinterId: null,
     allFiles: [],
     filesMetaDirty: true,
     photoUrlCache: new Map(),
@@ -1028,392 +1032,552 @@
     }
   }
 
+  function inferPrinterDefaultPowerAndWear(presetKey) {
+    const k = String(presetKey || '').toLowerCase();
+    if (k.includes('a1-mini') || k.includes('a1m')) return { watts: 110, wear: 0.90 };
+    if (k.includes('bambu-h2d') || k.includes('k2-plus') || k.includes('xmax3') || k.includes('plus4')) return { watts: 220, wear: 1.50 };
+    if (k.includes('bambu')) return { watts: 160, wear: 1.20 };
+    if (k.includes('prusa')) return { watts: 135, wear: 1.10 };
+    return { watts: 150, wear: 1.15 };
+  }
+
   function renderPrintersSettingsList() {
     const box = $('printers-settings-list');
+    const sumEl = $('printers-fleet-summary');
     if (!box) return;
     const active = getActivePrinters();
     box.innerHTML = '';
 
+    // Fleet KPI summary bar
+    if (sumEl) {
+      const isDesk = !!(window.PVBambuBridge && window.PVBambuBridge.isDesktop());
+      let connectedCnt = 0;
+      let bambuCfgCnt = 0;
+      let maintDueCnt = 0;
+      let totalHoursAll = 0;
+      for (const pr of active) {
+        const mi = getPrinterMaintenanceInfo(pr);
+        totalHoursAll += mi.totalHours;
+        if (mi.due) maintDueCnt++;
+        if (pr.bambuEnabled && pr.bambuIp && pr.bambuSerial) {
+          bambuCfgCnt++;
+          const sn = window.PVBambuBridge ? window.PVBambuBridge.getSnapshot(pr.id) : null;
+          if (sn && sn.connected) connectedCnt++;
+        }
+      }
+      const lanTxt = isDesk
+        ? (bambuCfgCnt > 0 ? `${connectedCnt}/${bambuCfgCnt} LAN live` : 'Nessuna LAN configurata')
+        : (bambuCfgCnt > 0 ? `${bambuCfgCnt} LAN (usa su Desktop)` : 'Modalità browser');
+      const maintTxt = maintDueCnt > 0
+        ? `<strong class="sum-danger">${maintDueCnt} manutenzione richiesta</strong>`
+        : 'Manutenzione OK';
+
+      sumEl.innerHTML = `
+        <span class="prn-sum-pill"><strong>${active.length}</strong> ${active.length === 1 ? 'stampante' : 'stampanti'}</span>
+        <span class="prn-sum-pill">${lanTxt}</span>
+        <span class="prn-sum-pill"><strong>${Math.round(totalHoursAll)} h</strong> stampate totali</span>
+        <span class="prn-sum-pill">${maintTxt}</span>`;
+    }
+
     if (active.length === 0) {
-      box.innerHTML = '<div style="font-size:12px; color:var(--text-muted); padding:6px 0;">Nessuna stampante configurata. Aggiungi il tuo primo profilo qui sotto.</div>';
+      box.innerHTML = `
+        <div class="prn-empty-fleet">
+          <strong>Nessuna stampante configurata</strong>
+          <p>Aggiungi la tua prima stampante 3D per calcolare consumi, verificare gli ingombri del piatto e monitorare le stampe Bambu Lab in LAN.</p>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-prn-empty-add">+ Aggiungi prima stampante</button>
+        </div>`;
+      const empBtn = $('btn-prn-empty-add');
+      if (empBtn) empBtn.addEventListener('click', () => openPrinterModal(null, 'general'));
       return;
     }
 
+    const isDesk = !!(window.PVBambuBridge && window.PVBambuBridge.isDesktop());
+
     for (const pr of active) {
       const mInfo = getPrinterMaintenanceInfo(pr);
-      const row = document.createElement('div');
-      row.className = 'printer-item-row' + (pr.isDefault ? ' is-default' : '');
-
-      const col = document.createElement('div');
-      col.className = 'printer-item-col';
-
-      const info = document.createElement('div');
-      info.className = 'printer-item-info';
-
-      const nm = document.createElement('span');
-      nm.className = 'printer-item-name';
-      nm.textContent = pr.name;
-
-      const spW = document.createElement('span');
-      spW.className = 'micro-tag cad';
-      spW.textContent = `${pr.watts} W`;
-
-      const spWear = document.createElement('span');
-      spWear.className = 'micro-tag time';
-      spWear.textContent = `Usura ${formatMoney(pr.wearCost)}/stampa`;
-
       const bed = normalizePrinterBed(pr);
-      const spBed = document.createElement('span');
-      spBed.className = 'micro-tag bed-tag';
-      spBed.textContent = `Piatto ${bed.x}×${bed.y}×${bed.z} mm`;
+      const snap = window.PVBambuBridge ? window.PVBambuBridge.getSnapshot(pr.id) : null;
+      const nozzle = pr.nozzleMm || '0.4';
 
-      info.append(nm, spBed, spW, spWear);
+      const card = document.createElement('article');
+      card.className = 'prn-card' + (pr.isDefault ? ' is-default' : '') + (mInfo.due ? ' is-maint-due' : '');
+      card.addEventListener('click', (ev) => {
+        if (ev.target.closest('button, .pv-popover-anchor')) return;
+        openPrinterModal(pr.id, 'general');
+      });
+
+      // Top row: Status dot + Name + Default badge + Live LAN badge
+      const top = document.createElement('div');
+      top.className = 'prn-card-top';
+
+      const titleSide = document.createElement('div');
+      titleSide.className = 'prn-card-title-side';
+
+      const dot = document.createElement('span');
+      dot.className = 'prn-status-dot';
+      dot.dataset.bambuDot = pr.id;
+      if (isDesk && snap && snap.connected) {
+        const gs = String(snap.gcodeState || '').toUpperCase();
+        dot.classList.add(gs === 'RUNNING' || gs === 'PREPARE' ? 'is-running' : gs === 'PAUSE' ? 'is-pause' : 'is-online');
+      } else if (pr.bambuEnabled) {
+        dot.classList.add('is-offline');
+      }
+
+      const nameEl = document.createElement('h4');
+      nameEl.className = 'prn-card-name';
+      nameEl.textContent = pr.name;
+
+      titleSide.append(dot, nameEl);
       if (pr.isDefault) {
         const defTag = document.createElement('span');
         defTag.className = 'micro-tag sync-ok';
         defTag.textContent = 'PREDEFINITA';
-        info.appendChild(defTag);
+        titleSide.appendChild(defTag);
       }
 
-      const mRow = document.createElement('div');
-      mRow.className = 'printer-maint-row';
+      const lanBadge = document.createElement('span');
+      lanBadge.className = 'pill-mini';
+      lanBadge.dataset.bambuStatusBadge = pr.id;
+      if (isDesk) {
+        if (snap && snap.connected) { lanBadge.textContent = snap.statusText || 'Connessa LAN'; lanBadge.className = 'pill-mini pill-ok'; }
+        else if (pr.bambuEnabled) { lanBadge.textContent = (snap && snap.lastError) || 'In attesa LAN'; lanBadge.className = 'pill-mini pill-warn'; }
+        else { lanBadge.textContent = 'Manuale'; }
+      } else {
+        lanBadge.textContent = pr.bambuEnabled ? 'LAN (Desktop)' : 'Manuale';
+      }
 
-      const mPill = document.createElement('span');
-      mPill.className = 'maint-pill ' + (mInfo.due ? 'due' : mInfo.soon ? 'soon' : 'ok');
-      mPill.textContent = mInfo.intervalHours > 0
+      top.append(titleSide, lanBadge);
+
+      // Specs chips row
+      const specs = document.createElement('div');
+      specs.className = 'prn-card-specs';
+      const addSpec = (txt, cls = '') => {
+        const s = document.createElement('span');
+        s.className = 'q-chip' + (cls ? ' ' + cls : '');
+        s.textContent = txt;
+        specs.appendChild(s);
+      };
+      addSpec(`${bed.x}×${bed.y}×${bed.z} mm`);
+      addSpec(`Ø ${nozzle} mm`);
+      addSpec(`${pr.watts} W`);
+      addSpec(`Usura ${formatMoney(pr.wearCost)}`);
+      if (pr.bambuEnabled && pr.bambuIp) addSpec(`IP ${pr.bambuIp}`, 'q-chip-client');
+
+      // Maintenance progress block
+      const maintBox = document.createElement('div');
+      maintBox.className = 'prn-card-maint';
+
+      const mTop = document.createElement('div');
+      mTop.className = 'prn-card-maint-top';
+      const mLbl = document.createElement('span');
+      mLbl.className = 'prn-maint-lbl' + (mInfo.due ? ' is-due' : mInfo.soon ? ' is-soon' : '');
+      mLbl.textContent = mInfo.intervalHours > 0
         ? (mInfo.due
-          ? `Manutenzione ugello/cinghie richiesta (${mInfo.sinceHours} / ${mInfo.intervalHours} h)`
-          : `Manutenzione: ${mInfo.sinceHours} / ${mInfo.intervalHours} h`)
-        : `Promemoria disattivato (${mInfo.totalHours} h tot.)`;
-      mRow.appendChild(mPill);
+          ? `Manutenzione richiesta · ${mInfo.sinceHours} / ${mInfo.intervalHours} h`
+          : `Manutenzione · ${mInfo.sinceHours} / ${mInfo.intervalHours} h`)
+        : `Promemoria off · ${mInfo.totalHours} h totali`;
 
+      mTop.appendChild(mLbl);
+      if (mInfo.sinceHours > 0) {
+        const bQuickReset = document.createElement('button');
+        bQuickReset.type = 'button';
+        bQuickReset.className = 'btn btn-xs btn-ghost prn-reset-btn';
+        bQuickReset.textContent = '✓ Reset';
+        bQuickReset.title = 'Segna manutenzione eseguita e azzera ore';
+        bQuickReset.addEventListener('click', async (ev) => {
+          ev.stopPropagation();
+          await resetPrinterMaintenance(pr.id);
+        });
+        mTop.appendChild(bQuickReset);
+      }
+
+      maintBox.appendChild(mTop);
       if (mInfo.intervalHours > 0) {
         const track = document.createElement('div');
         track.className = 'printer-maint-track';
+        track.style.width = '100%';
         const fill = document.createElement('div');
         fill.className = 'printer-maint-fill' + (mInfo.due ? ' due' : mInfo.soon ? ' soon' : '');
         fill.style.width = `${mInfo.pct}%`;
         track.appendChild(fill);
-        mRow.appendChild(track);
+        maintBox.appendChild(track);
       }
 
-      const editInt = document.createElement('label');
-      editInt.className = 'printer-inline-edit';
-      editInt.textContent = 'Ogni';
-      const inpInt = document.createElement('input');
-      inpInt.type = 'number';
-      inpInt.min = '0';
-      inpInt.step = '10';
-      inpInt.className = 'form-control';
-      inpInt.value = String(mInfo.intervalHours);
-      inpInt.title = 'Intervallo promemoria manutenzione in ore (0 = disattivato)';
-      inpInt.addEventListener('change', async () => {
-        const v = Math.max(0, parseInt(inpInt.value || '0', 10) || 0);
-        pr.maintenanceIntervalHours = v;
-        pr.updatedAt = new Date().toISOString();
-        state.maintBannerDismissed = false;
-        await savePrintersToStorage(true);
-        showToast(v > 0 ? `Promemoria ${pr.name} impostato ogni ${v} ore.` : `Promemoria ${pr.name} disattivato.`, 'info');
-      });
-      const hUnit1 = document.createElement('span');
-      hUnit1.textContent = 'h';
-      editInt.append(inpInt, hUnit1);
-
-      const editHrs = document.createElement('label');
-      editHrs.className = 'printer-inline-edit';
-      editHrs.textContent = 'Ore dal reset:';
-      const inpHrs = document.createElement('input');
-      inpHrs.type = 'number';
-      inpHrs.min = '0';
-      inpHrs.step = '1';
-      inpHrs.className = 'form-control';
-      inpHrs.value = String(Math.round(mInfo.sinceHours));
-      inpHrs.title = 'Ore di stampa accumulate dal reset manutenzione';
-      inpHrs.addEventListener('change', async () => {
-        const hVal = Math.max(0, parseFloat(inpHrs.value || '0') || 0);
-        pr.totalPrintMinutes = (Number(pr.lastMaintenanceMinutes) || 0) + Math.round(hVal * 60);
-        pr.updatedAt = new Date().toISOString();
-        state.maintBannerDismissed = false;
-        await savePrintersToStorage(true);
-      });
-      const hUnit2 = document.createElement('span');
-      hUnit2.textContent = 'h';
-      editHrs.append(inpHrs, hUnit2);
-
-      mRow.append(editInt, editHrs);
-
-      // Build plate inline editor row (Preset + X × Y × Z mm)
-      const bedRow = document.createElement('div');
-      bedRow.className = 'printer-bed-inline-row';
-
-      const bedLbl = document.createElement('span');
-      bedLbl.className = 'printer-bed-inline-lbl';
-      bedLbl.textContent = 'Piatto:';
-
-      const bedPresSel = document.createElement('select');
-      bedPresSel.className = 'form-control printer-bed-preset-sel';
-      bedPresSel.setAttribute('aria-label', `Preset piatto ${pr.name}`);
-      for (const ps of PRINTER_BED_PRESETS) {
-        const op = document.createElement('option');
-        op.value = ps.key;
-        op.textContent = `${ps.x}×${ps.y}×${ps.z}`;
-        bedPresSel.appendChild(op);
+      // Optional notes line
+      let noteEl = null;
+      if (pr.notes) {
+        noteEl = document.createElement('div');
+        noteEl.className = 'q2-note';
+        noteEl.textContent = pr.notes;
       }
-      const opCust = document.createElement('option');
-      opCust.value = 'custom';
-      opCust.textContent = 'Custom';
-      bedPresSel.appendChild(opCust);
-      bedPresSel.value = findBedPresetKey(bed.x, bed.y, bed.z);
 
-      const makeDimInput = (axis, val) => {
-        const wrap = document.createElement('label');
-        wrap.className = 'printer-inline-edit printer-bed-dim';
-        wrap.textContent = axis;
-        const inp = document.createElement('input');
-        inp.type = 'number';
-        inp.min = '50';
-        inp.max = '1500';
-        inp.step = '1';
-        inp.className = 'form-control';
-        inp.value = String(val);
-        inp.setAttribute('aria-label', `${axis} piatto ${pr.name} in mm`);
-        wrap.appendChild(inp);
-        return { wrap, inp };
-      };
+      // Card Footer (Rule of 2+1)
+      const foot = document.createElement('div');
+      foot.className = 'prn-card-foot';
 
-      const dX = makeDimInput('X', bed.x);
-      const dY = makeDimInput('Y', bed.y);
-      const dZ = makeDimInput('Z', bed.z);
-      const mmUnit = document.createElement('span');
-      mmUnit.className = 'printer-bed-unit';
-      mmUnit.textContent = 'mm';
+      const bCfg = document.createElement('button');
+      bCfg.type = 'button';
+      bCfg.className = 'btn btn-xs btn-primary';
+      bCfg.textContent = 'Configura';
+      bCfg.addEventListener('click', (ev) => { ev.stopPropagation(); openPrinterModal(pr.id, 'general'); });
 
-      const saveBedChange = async () => {
-        pr.bedX = Math.max(50, Math.min(1500, Math.round(Number(dX.inp.value) || 256)));
-        pr.bedY = Math.max(50, Math.min(1500, Math.round(Number(dY.inp.value) || 256)));
-        pr.bedZ = Math.max(50, Math.min(1500, Math.round(Number(dZ.inp.value) || 256)));
-        pr.updatedAt = new Date().toISOString();
-        await savePrintersToStorage(true);
-        showToast(`Piatto ${pr.name} aggiornato: ${pr.bedX} × ${pr.bedY} × ${pr.bedZ} mm.`, 'success');
-      };
+      const bLan = document.createElement('button');
+      bLan.type = 'button';
+      bLan.className = 'btn btn-xs';
+      bLan.textContent = pr.bambuEnabled ? 'Bambu LAN' : 'Collega LAN';
+      bLan.addEventListener('click', (ev) => { ev.stopPropagation(); openPrinterModal(pr.id, 'bambu'); });
 
-      bedPresSel.addEventListener('change', async () => {
-        const hit = PRINTER_BED_PRESETS.find((p) => p.key === bedPresSel.value);
-        if (!hit) return;
-        dX.inp.value = String(hit.x);
-        dY.inp.value = String(hit.y);
-        dZ.inp.value = String(hit.z);
-        await saveBedChange();
-      });
-      [dX.inp, dY.inp, dZ.inp].forEach((inp) => inp.addEventListener('change', saveBedChange));
+      // ⋯ Popover Menu
+      const pop = document.createElement('div');
+      pop.className = 'pv-popover-anchor q-card-more';
+      const bMore = document.createElement('button');
+      bMore.type = 'button';
+      bMore.className = 'btn btn-xs pv-more-trigger q-more-btn';
+      bMore.textContent = '⋯';
+      const menu = document.createElement('div');
+      menu.className = 'pv-popover-menu hidden';
 
-      bedRow.append(bedLbl, bedPresSel, dX.wrap, dY.wrap, dZ.wrap, mmUnit);
-      col.append(info, bedRow, mRow);
-
-      const acts = document.createElement('div');
-      acts.style.display = 'flex';
-      acts.style.gap = '6px';
-      acts.style.flexWrap = 'wrap';
-
-      if (mInfo.intervalHours > 0) {
-        const bMaint = document.createElement('button');
-        bMaint.type = 'button';
-        bMaint.className = mInfo.due ? 'btn btn-xs btn-copper' : 'btn btn-xs';
-        bMaint.textContent = 'Manutenzione Eseguita';
-        bMaint.title = 'Azzera il contatore ore per il prossimo promemoria ugello/cinghie';
-        bMaint.addEventListener('click', async () => {
-          pr.lastMaintenanceMinutes = Number(pr.totalPrintMinutes) || 0;
-          pr.updatedAt = new Date().toISOString();
-          await savePrintersToStorage(true);
-          showToast(`Contatore manutenzione azzerato per "${pr.name}".`, 'success');
+      const addMenuItem = (txt, fn, cls = '') => {
+        const it = document.createElement('button');
+        it.type = 'button';
+        it.className = 'pv-popover-item' + (cls ? ' ' + cls : '');
+        it.textContent = txt;
+        it.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          menu.classList.add('hidden');
+          card.classList.remove('is-popover-open');
+          fn();
         });
-        acts.appendChild(bMaint);
-      }
+        menu.appendChild(it);
+      };
 
       if (!pr.isDefault) {
-        const bDef = document.createElement('button');
-        bDef.type = 'button';
-        bDef.className = 'btn btn-xs';
-        bDef.textContent = 'Imposta Predefinita';
-        bDef.addEventListener('click', async () => {
+        addMenuItem('Imposta come predefinita', async () => {
           const now = new Date().toISOString();
-          for (const p of state.printers) {
-            if (!p.deleted) {
-              p.isDefault = (p.id === pr.id);
-              p.updatedAt = now;
-            }
-          }
+          state.printers.forEach((x) => { if (x && !x.deleted) { x.isDefault = (x.id === pr.id); x.updatedAt = now; } });
           await savePrintersToStorage(true);
           showToast(`"${pr.name}" impostata come stampante predefinita.`, 'success');
         });
-        acts.appendChild(bDef);
       }
-
-      const bDel = document.createElement('button');
-      bDel.type = 'button';
-      bDel.className = 'btn btn-xs btn-danger';
-      bDel.textContent = 'Elimina';
-      bDel.addEventListener('click', async () => {
-        const ok = await showConfirm({
-          title: `Elimina stampante "${pr.name}"`,
-          message: 'Rimuovere questo profilo stampante? Le schede già salvate mantengono i propri costi.',
-          okText: 'Elimina',
-          danger: true
+      addMenuItem('Manutenzione & ore', () => openPrinterModal(pr.id, 'maint'));
+      if (isDesk && pr.bambuEnabled) {
+        addMenuItem('↻ Riconnetti Bambu LAN', async () => {
+          await window.PVBambuBridge.reconnectPrinter(pr.id);
+          showToast(`Riconnessione LAN avviata per ${pr.name}.`, 'info');
         });
-        if (!ok) return;
-        pr.deleted = true;
-        pr.isDefault = false;
-        pr.updatedAt = new Date().toISOString();
-        const rem = getActivePrinters();
-        if (rem.length > 0 && !rem.some((x) => x.isDefault)) rem[0].isDefault = true;
-        await savePrintersToStorage(true);
-        showToast(`Profilo "${pr.name}" eliminato.`, 'info');
-      });
-      acts.appendChild(bDel);
-
-      // v9.3.14: Collegamento Bambu Lab LAN (sola lettura MQTT — Bambu Handy resta attivo!)
-      const bDetails = document.createElement('details');
-      bDetails.className = 'pv-bambu-prn-cfg';
-      if (pr.bambuEnabled) bDetails.open = true;
-
-      const bSum = document.createElement('summary');
-      const bTitle = document.createElement('span');
-      bTitle.textContent = 'Collegamento Bambu Lab LAN (Bambu Handy attivo)';
-      const bBadge = document.createElement('span');
-      bBadge.className = 'pill-mini';
-      bBadge.dataset.bambuStatusBadge = pr.id;
-      const curSnap = window.PVBambuBridge ? window.PVBambuBridge.getSnapshot(pr.id) : null;
-      if (window.PVBambuBridge && window.PVBambuBridge.isDesktop()) {
-        if (curSnap && curSnap.connected) { bBadge.textContent = curSnap.statusText || 'Connessa'; bBadge.className = 'pill-mini pill-ok'; }
-        else if (pr.bambuEnabled) { bBadge.textContent = (curSnap && curSnap.lastError) || 'In attesa LAN'; bBadge.className = 'pill-mini pill-warn'; }
-        else { bBadge.textContent = 'Disattivo'; }
-      } else {
-        bBadge.textContent = pr.bambuEnabled ? 'Configurata (usa su App Desktop)' : 'App Desktop';
       }
-      bSum.append(bTitle, bBadge);
-      bDetails.appendChild(bSum);
-
-      const bBody = document.createElement('div');
-      bBody.className = 'pv-bambu-prn-cfg-body';
-
-      const bRow1 = document.createElement('div');
-      bRow1.className = 'form-grid-3';
-
-      const mkField = (lblTxt, type, val, ph, isSecret) => {
-        const g = document.createElement('div');
-        g.className = 'form-group';
-        const l = document.createElement('label');
-        l.textContent = lblTxt;
-        const inp = document.createElement('input');
-        inp.type = type;
-        inp.className = 'form-control';
-        inp.value = val || '';
-        inp.placeholder = ph;
-        inp.autocomplete = isSecret ? 'new-password' : 'off';
-        inp.setAttribute('data-lpignore', 'true');
-        inp.setAttribute('data-1p-ignore', 'true');
-        g.append(l, inp);
-        return { g, inp };
-      };
-
-      const fIp = mkField('IP locale stampante', 'text', pr.bambuIp, 'Es. 192.168.1.50', false);
-      const fSer = mkField('Numero di serie (SN)', 'text', pr.bambuSerial, 'Es. 01P00A450100123', false);
-      const curAc = window.PVBambuBridge ? window.PVBambuBridge.getAccessCode(pr.id) : '';
-      const fAc = mkField('Access Code (8 cifre · salvato solo qui)', 'password', curAc, '••••••••', true);
-      bRow1.append(fIp.g, fSer.g, fAc.g);
-
-      const bRow2 = document.createElement('div');
-      bRow2.className = 'pv-bambu-cfg-opts';
-
-      const mkChk = (txt, checked) => {
-        const lb = document.createElement('label');
-        lb.className = 'pv-bambu-chk';
-        const cb = document.createElement('input');
-        cb.type = 'checkbox';
-        cb.checked = !!checked;
-        lb.append(cb, document.createTextNode(' ' + txt));
-        return { lb, cb };
-      };
-
-      const cEn = mkChk('Attiva monitoraggio LAN', !!pr.bambuEnabled);
-      const cAuto = mkChk('Avanza e chiudi coda a fine stampa', pr.bambuAutoComplete !== false);
-      const cStk = mkChk('Carica in stock (+qty)', pr.bambuAutoToStock !== false);
-
-      const bSaveBtn = document.createElement('button');
-      bSaveBtn.type = 'button';
-      bSaveBtn.className = 'btn btn-xs btn-primary';
-      bSaveBtn.textContent = 'Salva e connetti';
-      bSaveBtn.addEventListener('click', async () => {
-        pr.bambuIp = fIp.inp.value.trim();
-        pr.bambuSerial = fSer.inp.value.trim().toUpperCase();
-        pr.bambuEnabled = !!cEn.cb.checked;
-        pr.bambuAutoComplete = !!cAuto.cb.checked;
-        pr.bambuAutoToStock = !!cStk.cb.checked;
-        pr.updatedAt = new Date().toISOString();
-        if (window.PVBambuBridge) {
-          window.PVBambuBridge.setAccessCode(pr.id, fAc.inp.value.trim());
-        }
+      addMenuItem('Duplica profilo', async () => {
+        const now = new Date().toISOString();
+        const copy = Object.assign({}, pr, {
+          id: randomFileId('prn'),
+          name: `${pr.name} (Copia)`,
+          isDefault: false,
+          bambuEnabled: false,
+          bambuIp: '',
+          bambuSerial: '',
+          totalPrintMinutes: 0,
+          lastMaintenanceMinutes: 0,
+          updatedAt: now
+        });
+        state.printers.push(copy);
         await savePrintersToStorage(true);
-        if (window.PVBambuBridge && window.PVBambuBridge.isDesktop()) {
-          await window.PVBambuBridge.syncPrintersToBackend();
-          showToast(`Configurazione Bambu Lab salvata per ${pr.name}.`, 'success');
-        } else {
-          showToast(`Dati LAN salvati per ${pr.name} (si collegheranno automaticamente nell'App Desktop).`, 'info');
+        showToast(`Profilo "${copy.name}" duplicato.`, 'success');
+      });
+      addMenuItem('Elimina stampante', () => deletePrinterById(pr.id), 'is-danger');
+
+      bMore.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        const willOpen = menu.classList.contains('hidden');
+        document.querySelectorAll('.pv-popover-menu:not(.hidden)').forEach((m) => m.classList.add('hidden'));
+        document.querySelectorAll('.is-popover-open').forEach((el) => el.classList.remove('is-popover-open'));
+        if (willOpen) {
+          menu.classList.remove('hidden');
+          card.classList.add('is-popover-open');
         }
       });
 
-      bRow2.append(cEn.lb, cAuto.lb, cStk.lb, bSaveBtn);
-      bBody.append(bRow1, bRow2);
-      bDetails.appendChild(bBody);
-      col.appendChild(bDetails);
+      pop.append(bMore, menu);
+      foot.append(bCfg, bLan, pop);
 
-      row.append(col, acts);
-      box.appendChild(row);
+      card.append(top, specs, maintBox);
+      if (noteEl) card.appendChild(noteEl);
+      card.appendChild(foot);
+      box.appendChild(card);
     }
   }
 
-  async function addPrinterFromSettings() {
-    const name = $('s-prn-name').value.trim();
-    const watts = parseFloat($('s-prn-watts').value);
-    const wear = parseFloat($('s-prn-wear').value);
-    const maintHours = Math.max(0, parseInt($('s-prn-maint-hours').value || '0', 10) || 0);
-    const bedX = Math.max(50, Math.min(1500, Math.round(parseFloat($('s-prn-bed-x').value) || 256)));
-    const bedY = Math.max(50, Math.min(1500, Math.round(parseFloat($('s-prn-bed-y').value) || 256)));
-    const bedZ = Math.max(50, Math.min(1500, Math.round(parseFloat($('s-prn-bed-z').value) || 256)));
+  async function resetPrinterMaintenance(prnId) {
+    const pr = findPrinterById(prnId);
+    if (!pr) return;
+    const now = new Date().toISOString();
+    pr.lastMaintenanceMinutes = Number(pr.totalPrintMinutes) || 0;
+    pr.lastMaintenanceDate = now.slice(0, 10);
+    pr.updatedAt = now;
+    state.maintBannerDismissed = false;
+    await savePrintersToStorage(true);
+    if (state.editingPrinterId === prnId) refreshPrinterModalMaintPreview(pr);
+    showToast(`Manutenzione registrata per "${pr.name}". Contatore azzerato!`, 'success');
+  }
+
+  async function deletePrinterById(prnId) {
+    const pr = findPrinterById(prnId);
+    if (!pr) return;
+    const ok = await showConfirm({
+      title: `Elimina stampante "${pr.name}"`,
+      message: 'Rimuovere questo profilo stampante? Le schede già salvate mantengono i propri costi.',
+      okText: 'Elimina',
+      danger: true
+    });
+    if (!ok) return;
+    pr.deleted = true;
+    pr.isDefault = false;
+    pr.updatedAt = new Date().toISOString();
+    const rem = getActivePrinters();
+    if (rem.length > 0 && !rem.some((x) => x.isDefault)) rem[0].isDefault = true;
+    if (state.editingPrinterId === prnId) closeModal('printer-modal');
+    await savePrintersToStorage(true);
+    if (window.PVBambuBridge && window.PVBambuBridge.isDesktop()) {
+      window.PVBambuBridge.syncPrintersToBackend();
+    }
+    showToast(`Profilo "${pr.name}" eliminato.`, 'info');
+  }
+
+  function switchPrinterModalTab(tabName) {
+    const t = ['general', 'maint', 'bambu'].includes(tabName) ? tabName : 'general';
+    if ($('prnm-tabs')) {
+      $('prnm-tabs').querySelectorAll('[data-pmtab]').forEach((b) => {
+        const act = b.dataset.pmtab === t;
+        b.classList.toggle('active', act);
+        b.setAttribute('aria-selected', act ? 'true' : 'false');
+      });
+    }
+    document.querySelectorAll('#printer-form [data-pmpane]').forEach((p) => {
+      p.classList.toggle('hidden', p.dataset.pmpane !== t);
+    });
+  }
+
+  function refreshPrinterModalMaintPreview(pr) {
+    const interval = Math.max(0, parseInt(($('pm-maint-interval') && $('pm-maint-interval').value) || '0', 10) || 0);
+    const since = Math.max(0, parseFloat(($('pm-maint-since') && $('pm-maint-since').value) || '0') || 0);
+    const totalH = pr ? getPrinterMaintenanceInfo(pr).totalHours : since;
+    const pct = interval > 0 ? Math.min(100, Math.round((since / interval) * 100)) : 0;
+    const due = interval > 0 && since >= interval;
+    const soon = interval > 0 && !due && since >= interval * 0.85;
+
+    const pill = $('pm-maint-status-pill');
+    if (pill) {
+      pill.className = 'maint-pill ' + (due ? 'due' : soon ? 'soon' : 'ok');
+      pill.textContent = interval > 0
+        ? (due ? `Manutenzione richiesta (${since} / ${interval} h)` : `${since} / ${interval} h dal tagliando`)
+        : 'Promemoria disattivato';
+    }
+    if ($('pm-maint-total-lbl')) $('pm-maint-total-lbl').textContent = `${totalH} h totali`;
+    if ($('pm-maint-bar')) {
+      $('pm-maint-bar').style.width = `${pct}%`;
+      $('pm-maint-bar').className = 'printer-maint-fill' + (due ? ' due' : soon ? ' soon' : '');
+    }
+    if ($('pm-maint-last-date')) {
+      $('pm-maint-last-date').textContent = (pr && pr.lastMaintenanceDate)
+        ? `Ultimo tagliando: ${pr.lastMaintenanceDate}`
+        : 'Nessun tagliando registrato';
+    }
+  }
+
+  function openPrinterModal(prnId = null, initialTab = 'general') {
+    state.editingPrinterId = prnId || null;
+    const pr = prnId ? findPrinterById(prnId) : null;
+
+    if ($('pm-bed-preset') && $('pm-bed-preset').options.length <= 1) {
+      populatePrinterPresetSelect($('pm-bed-preset'), { includeCustom: true, placeholder: '— Seleziona modello stampante (opzionale) —' });
+    }
+
+    if (!pr) {
+      $('prnm-title').textContent = 'Nuova Stampante';
+      $('prnm-default-pill').classList.add('hidden');
+      $('btn-pm-delete').classList.add('hidden');
+      $('btn-pm-save').textContent = 'Aggiungi stampante';
+      if ($('pm-bed-preset')) $('pm-bed-preset').value = '';
+      $('pm-name').value = '';
+      $('pm-nozzle').value = '0.4';
+      $('pm-watts').value = '150';
+      $('pm-wear').value = '1.20';
+      $('pm-bed-x').value = '256';
+      $('pm-bed-y').value = '256';
+      $('pm-bed-z').value = '256';
+      $('pm-is-default').checked = getActivePrinters().length === 0;
+      $('pm-notes').value = '';
+      $('pm-maint-interval').value = '300';
+      $('pm-maint-since').value = '0';
+      document.querySelectorAll('#pm-maint-checklist input[type="checkbox"]').forEach((c) => { c.checked = false; });
+      $('pm-bambu-enabled').checked = false;
+      $('pm-bambu-ip').value = '';
+      $('pm-bambu-serial').value = '';
+      $('pm-bambu-code').value = '';
+      $('pm-bambu-auto').checked = true;
+      $('pm-bambu-stock').checked = true;
+      if ($('pm-bambu-status-pill')) {
+        $('pm-bambu-status-pill').dataset.bambuStatusBadge = '';
+        $('pm-bambu-status-pill').className = 'pill-mini';
+        $('pm-bambu-status-pill').textContent = 'Salva prima per collegare';
+      }
+      refreshPrinterModalMaintPreview(null);
+    } else {
+      const bed = normalizePrinterBed(pr);
+      const mInfo = getPrinterMaintenanceInfo(pr);
+      $('prnm-title').textContent = pr.name || 'Configura Stampante';
+      $('prnm-default-pill').classList.toggle('hidden', !pr.isDefault);
+      $('btn-pm-delete').classList.remove('hidden');
+      $('btn-pm-save').textContent = 'Salva modifiche';
+      if ($('pm-bed-preset')) $('pm-bed-preset').value = findBedPresetKey(bed.x, bed.y, bed.z);
+      $('pm-name').value = pr.name || '';
+      $('pm-nozzle').value = String(pr.nozzleMm || '0.4');
+      $('pm-watts').value = String(pr.watts ?? 150);
+      $('pm-wear').value = String(pr.wearCost ?? 1.2);
+      $('pm-bed-x').value = String(bed.x);
+      $('pm-bed-y').value = String(bed.y);
+      $('pm-bed-z').value = String(bed.z);
+      $('pm-is-default').checked = !!pr.isDefault;
+      $('pm-notes').value = pr.notes || '';
+      $('pm-maint-interval').value = String(mInfo.intervalHours);
+      $('pm-maint-since').value = String(Math.round(mInfo.sinceHours));
+      const chkState = pr.maintChecklist || {};
+      document.querySelectorAll('#pm-maint-checklist input[type="checkbox"]').forEach((c) => {
+        c.checked = !!chkState[c.dataset.mchk];
+      });
+      $('pm-bambu-enabled').checked = !!pr.bambuEnabled;
+      $('pm-bambu-ip').value = pr.bambuIp || '';
+      $('pm-bambu-serial').value = pr.bambuSerial || '';
+      $('pm-bambu-code').value = window.PVBambuBridge ? window.PVBambuBridge.getAccessCode(pr.id) : '';
+      $('pm-bambu-auto').checked = pr.bambuAutoComplete !== false;
+      $('pm-bambu-stock').checked = pr.bambuAutoToStock !== false;
+
+      const sPill = $('pm-bambu-status-pill');
+      if (sPill) {
+        sPill.dataset.bambuStatusBadge = pr.id;
+        const isDesk = !!(window.PVBambuBridge && window.PVBambuBridge.isDesktop());
+        const sn = window.PVBambuBridge ? window.PVBambuBridge.getSnapshot(pr.id) : null;
+        if (!isDesk) { sPill.className = 'pill-mini'; sPill.textContent = 'Attivo solo su App Desktop'; }
+        else if (sn && sn.connected) { sPill.className = 'pill-mini pill-ok'; sPill.textContent = sn.statusText || 'Connessa LAN'; }
+        else if (pr.bambuEnabled) { sPill.className = 'pill-mini pill-warn'; sPill.textContent = (sn && sn.lastError) || 'In attesa LAN'; }
+        else { sPill.className = 'pill-mini'; sPill.textContent = 'Non collegata'; }
+      }
+      refreshPrinterModalMaintPreview(pr);
+    }
+
+    switchPrinterModalTab(initialTab);
+    openModal('printer-modal');
+    if (initialTab === 'general') setTimeout(() => { if ($('pm-name')) $('pm-name').focus(); }, 40);
+  }
+
+  async function savePrinterModalForm(e) {
+    if (e) e.preventDefault();
+    const name = ($('pm-name').value || '').trim();
+    const watts = parseFloat($('pm-watts').value);
+    const wear = parseFloat($('pm-wear').value);
     if (!name || isNaN(watts) || watts < 0 || isNaN(wear) || wear < 0) {
+      switchPrinterModalTab('general');
       showToast('Compila Nome, Potenza (W) e Usura (€/stampa) della stampante.', 'error');
       return;
     }
-    const now = new Date().toISOString();
-    const isFirst = getActivePrinters().length === 0;
-    state.printers.push({
-      id: randomFileId('prn'),
-      name,
-      watts: Math.round(watts),
-      wearCost: Number(wear.toFixed(2)),
-      bedX,
-      bedY,
-      bedZ,
-      totalPrintMinutes: 0,
-      maintenanceIntervalHours: maintHours,
-      lastMaintenanceMinutes: 0,
-      isDefault: isFirst,
-      deleted: false,
-      updatedAt: now
+
+    const bedX = Math.max(50, Math.min(1500, Math.round(parseFloat($('pm-bed-x').value) || 256)));
+    const bedY = Math.max(50, Math.min(1500, Math.round(parseFloat($('pm-bed-y').value) || 256)));
+    const bedZ = Math.max(50, Math.min(1500, Math.round(parseFloat($('pm-bed-z').value) || 256)));
+    const nozzleMm = ($('pm-nozzle') && $('pm-nozzle').value) || '0.4';
+    const notes = ($('pm-notes') && $('pm-notes').value || '').trim();
+    const makeDefault = !!($('pm-is-default') && $('pm-is-default').checked);
+
+    const maintInterval = Math.max(0, parseInt($('pm-maint-interval').value || '0', 10) || 0);
+    const maintSinceHours = Math.max(0, parseFloat($('pm-maint-since').value || '0') || 0);
+    const maintChecklist = {};
+    document.querySelectorAll('#pm-maint-checklist input[type="checkbox"]').forEach((c) => {
+      if (c.dataset.mchk) maintChecklist[c.dataset.mchk] = !!c.checked;
     });
-    $('s-prn-name').value = '';
-    $('s-prn-watts').value = '';
-    $('s-prn-wear').value = '';
-    $('s-prn-maint-hours').value = '300';
-    if ($('s-prn-bed-preset')) $('s-prn-bed-preset').value = '256x256x256';
-    if ($('s-prn-bed-x')) $('s-prn-bed-x').value = '256';
-    if ($('s-prn-bed-y')) $('s-prn-bed-y').value = '256';
-    if ($('s-prn-bed-z')) $('s-prn-bed-z').value = '256';
+
+    const bambuEnabled = !!$('pm-bambu-enabled').checked;
+    const bambuIp = ($('pm-bambu-ip').value || '').trim();
+    const bambuSerial = ($('pm-bambu-serial').value || '').trim().toUpperCase();
+    const bambuCode = ($('pm-bambu-code').value || '').trim();
+    const bambuAutoComplete = !!$('pm-bambu-auto').checked;
+    const bambuAutoToStock = !!$('pm-bambu-stock').checked;
+
+    const now = new Date().toISOString();
+    let savedId = state.editingPrinterId;
+
+    if (makeDefault) {
+      state.printers.forEach((x) => { if (x && !x.deleted) { x.isDefault = false; x.updatedAt = now; } });
+    }
+
+    if (savedId) {
+      const pr = findPrinterById(savedId);
+      if (pr) {
+        pr.name = name;
+        pr.watts = Math.round(watts);
+        pr.wearCost = Number(wear.toFixed(2));
+        pr.nozzleMm = nozzleMm;
+        pr.notes = notes;
+        pr.bedX = bedX;
+        pr.bedY = bedY;
+        pr.bedZ = bedZ;
+        pr.maintenanceIntervalHours = maintInterval;
+        pr.totalPrintMinutes = (Number(pr.lastMaintenanceMinutes) || 0) + Math.round(maintSinceHours * 60);
+        pr.maintChecklist = maintChecklist;
+        pr.bambuEnabled = bambuEnabled;
+        pr.bambuIp = bambuIp;
+        pr.bambuSerial = bambuSerial;
+        pr.bambuAutoComplete = bambuAutoComplete;
+        pr.bambuAutoToStock = bambuAutoToStock;
+        pr.isDefault = makeDefault || (getActivePrinters().length === 1);
+        pr.updatedAt = now;
+      }
+    } else {
+      savedId = randomFileId('prn');
+      const isFirst = getActivePrinters().length === 0;
+      state.printers.push({
+        id: savedId,
+        name,
+        watts: Math.round(watts),
+        wearCost: Number(wear.toFixed(2)),
+        nozzleMm,
+        notes,
+        bedX,
+        bedY,
+        bedZ,
+        totalPrintMinutes: Math.round(maintSinceHours * 60),
+        maintenanceIntervalHours: maintInterval,
+        lastMaintenanceMinutes: 0,
+        maintChecklist,
+        bambuEnabled,
+        bambuIp,
+        bambuSerial,
+        bambuAutoComplete,
+        bambuAutoToStock,
+        isDefault: makeDefault || isFirst,
+        deleted: false,
+        updatedAt: now
+      });
+    }
+
+    // Ensure at least one default printer exists
+    const activeAfter = getActivePrinters();
+    if (activeAfter.length > 0 && !activeAfter.some((x) => x.isDefault)) {
+      activeAfter[0].isDefault = true;
+    }
+
+    if (window.PVBambuBridge && savedId) {
+      window.PVBambuBridge.setAccessCode(savedId, bambuCode);
+    }
+
+    state.maintBannerDismissed = false;
     await savePrintersToStorage(true);
-    showToast(`Stampante "${name}" aggiunta (Piatto ${bedX}×${bedY}×${bedZ} mm · ${Math.round(watts)}W · ${formatMoney(wear)}).`, 'success');
+    closeModal('printer-modal');
+
+    if (window.PVBambuBridge && window.PVBambuBridge.isDesktop()) {
+      await window.PVBambuBridge.syncPrintersToBackend();
+    }
+    showToast(`Stampante "${name}" salvata!`, 'success');
   }
 
-  // ---------- Print Job Queue Storage & Helpers ----------
   function getActiveQueueJobs() {
     return (state.printQueue || []).filter((j) => j && !j.deleted);
   }
@@ -1421,6 +1585,12 @@
   async function loadPrintQueue() {
     const saved = await Platform.getStorage('printQueue_v1', []);
     state.printQueue = Array.isArray(saved) ? saved : [];
+    const savedTpls = await Platform.getStorage('kitTemplates_v1', []);
+    state.kitTemplates = Array.isArray(savedTpls) ? savedTpls : [];
+  }
+
+  async function saveKitTemplatesToStorage() {
+    await Platform.setStorage('kitTemplates_v1', state.kitTemplates);
   }
 
   async function savePrintQueueToStorage(triggerSync = true) {
@@ -4840,6 +5010,7 @@
   }
 
   function getJobEstimatedMinutes(job) {
+    if (job && job.fromStock) return 0;
     const part = state.parts.find((p) => p.id === job.partId);
     const unitMins = part ? (parseInt(part.printTimeMinutes || 0, 10) || 0) : (parseInt(job.unitMinutes || 0, 10) || 0);
     const qty = Math.max(1, parseInt(job.qty || 1, 10) || 1);
@@ -4896,10 +5067,35 @@
   }
 
   function getJobWeightGrams(job) {
+    if (job && job.fromStock) return 0;
     const part = state.parts.find((p) => p.id === job.partId);
     const unitW = part && part.weight !== '' && part.weight !== null && !isNaN(Number(part.weight)) ? Number(part.weight) : 0;
     const qty = Math.max(1, parseInt(job.qty || 1, 10) || 1);
     return Math.round(unitW * qty * 10) / 10;
+  }
+
+  function computeJobsTotalValueEuro(jobsList) {
+    const seenBundles = new Set();
+    let total = 0;
+    for (const j of jobsList) {
+      if (j.bundleId && j.bundlePrice !== undefined && j.bundlePrice !== '' && !isNaN(Number(j.bundlePrice))) {
+        if (!seenBundles.has(j.bundleId)) {
+          seenBundles.add(j.bundleId);
+          total += Number(j.bundlePrice);
+        }
+      } else {
+        total += getJobValueEuro(j);
+      }
+    }
+    return Number(total.toFixed(2));
+  }
+
+  function getBundleAggregateStatus(bundleJobs) {
+    if (!bundleJobs || bundleJobs.length === 0) return 'In coda';
+    if (bundleJobs.every((j) => j.status === 'Completato')) return 'Completato';
+    if (bundleJobs.every((j) => j.status === 'Pronto' || j.status === 'Completato')) return 'Pronto';
+    if (bundleJobs.some((j) => j.status === 'In stampa')) return 'In stampa';
+    return 'In coda';
   }
 
   function getJobValueEuro(job) {
@@ -5179,7 +5375,7 @@
     const printAndQueueJobs = allJobs.filter((j) => j.status === 'In coda' || j.status === 'In stampa');
     const activeEstMins = printAndQueueJobs.reduce((acc, j) => acc + getJobEstimatedMinutes(j), 0);
     const activeGrams = printAndQueueJobs.reduce((acc, j) => acc + getJobWeightGrams(j), 0);
-    const activeValue = activeJobs.reduce((acc, j) => acc + getJobValueEuro(j), 0);
+    const activeValue = computeJobsTotalValueEuro(activeJobs);
 
     if ($('q-stat-urgent')) {
       $('q-stat-urgent').textContent = cntUrgent;
@@ -5761,8 +5957,280 @@
       listEl.classList.add(cols.length === 3 ? 'queue-mode-board-3' : 'queue-mode-board-4');
       const boardFrag = document.createDocumentFragment();
 
+      // Group bundled jobs into unified Kit cards on the Kanban board
+      const bundleGroupsMap = new Map();
+      const standaloneJobs = [];
+      for (const j of filtered) {
+        if (j.bundleId) {
+          if (!bundleGroupsMap.has(j.bundleId)) bundleGroupsMap.set(j.bundleId, []);
+          bundleGroupsMap.get(j.bundleId).push(j);
+        } else {
+          standaloneJobs.push(j);
+        }
+      }
+      const bundleEntries = Array.from(bundleGroupsMap.entries()).map(([bid, bJobs]) => ({
+        bundleId: bid,
+        jobs: bJobs,
+        status: getBundleAggregateStatus(bJobs)
+      }));
+
+      const buildBundleCard = (bEntry) => {
+        const bJobs = bEntry.jobs;
+        const first = bJobs[0];
+        const bid = bEntry.bundleId;
+        const aggStatus = bEntry.status;
+        const prio = normalizeJobPriority(first.priority);
+        const due = formatJobDueMeta(first.dueDate, aggStatus);
+        const readyCnt = bJobs.filter((j) => j.status === 'Pronto' || j.status === 'Completato').length;
+        const pct = bJobs.length > 0 ? Math.round((readyCnt / bJobs.length) * 100) : 0;
+        const totMins = bJobs.reduce((s, j) => s + getJobEstimatedMinutes(j), 0);
+        const totGrams = bJobs.reduce((s, j) => s + getJobWeightGrams(j), 0);
+        const totVal = computeJobsTotalValueEuro(bJobs);
+        const kitQty = Math.max(1, parseInt(first.bundleQty || 1, 10) || 1);
+        const isExpanded = state.expandedBundles[bid] !== false;
+
+        const card = document.createElement('article');
+        card.className = 'queue-card q-card-v2 q-bundle-card ' + jobCardStatusClass(aggStatus) + (prio !== 'normale' ? ` q-prio-${prio}` : '');
+        card.dataset.bundleId = bid;
+
+        // Top row: Stacked mini-thumbs + Kit Title + xN Kit badge
+        const top = document.createElement('div');
+        top.className = 'q2-top qbm-card-top';
+
+        const stack = document.createElement('div');
+        stack.className = 'q-kit-thumb-stack';
+        bJobs.slice(0, 3).forEach((bj, idxImg) => {
+          const p = state.parts.find((x) => x.id === bj.partId);
+          const cov = p ? getCoverPhotoRef(p) : null;
+          if (cov) {
+            const im = document.createElement('img');
+            im.className = 'q-kit-mini-thumb';
+            im.style.zIndex = String(3 - idxImg);
+            im.alt = bj.partName || '';
+            stack.appendChild(im);
+            getPhotoUrl(cov.id).then((u) => { if (u && im.isConnected) im.src = u; });
+          } else {
+            const ph = document.createElement('div');
+            ph.className = 'q-kit-mini-thumb is-ph';
+            ph.style.zIndex = String(3 - idxImg);
+            ph.textContent = (bj.partId || '3D').slice(0, 4);
+            stack.appendChild(ph);
+          }
+        });
+
+        const headInfo = document.createElement('div');
+        headInfo.className = 'q2-head-info';
+        const title = document.createElement('h3');
+        title.className = 'queue-title q2-title';
+        title.textContent = first.bundleName || 'Ordine Kit';
+
+        const subLine = document.createElement('div');
+        subLine.className = 'q2-sub-line';
+        const kitBadge = document.createElement('span');
+        kitBadge.className = 'q-kit-badge';
+        kitBadge.textContent = `KIT · ${bJobs.length} pz`;
+        subLine.appendChild(kitBadge);
+        if (prio === 'urgente') {
+          const pChip = document.createElement('span');
+          pChip.className = 'q-prio-chip is-urgente';
+          pChip.textContent = 'Urgente';
+          subLine.appendChild(pChip);
+        } else if (prio === 'alta') {
+          const pChip = document.createElement('span');
+          pChip.className = 'q-prio-chip is-alta';
+          pChip.textContent = 'Alta';
+          subLine.appendChild(pChip);
+        }
+        headInfo.append(title, subLine);
+
+        const qtyBadge = document.createElement('div');
+        qtyBadge.className = 'q2-qty-badge q-kit-qty-badge';
+        qtyBadge.textContent = `×${kitQty}`;
+        qtyBadge.title = `${kitQty} ${kitQty === 1 ? 'Kit' : 'Kit completi'}`;
+        top.append(stack, headInfo, qtyBadge);
+
+        // Meta row: client + due + grams
+        const metaRow = document.createElement('div');
+        metaRow.className = 'queue-meta-row q2-meta';
+        if (first.client) {
+          const cl = document.createElement('span');
+          cl.className = 'q-chip q-chip-client';
+          cl.textContent = first.client;
+          metaRow.appendChild(cl);
+        }
+        if (due) {
+          const dChip = document.createElement('span');
+          dChip.className = 'q-chip q-chip-due ' + due.cls;
+          dChip.textContent = due.text;
+          metaRow.appendChild(dChip);
+        }
+        if (totGrams > 0) {
+          const gChip = document.createElement('span');
+          gChip.className = 'q-chip';
+          gChip.textContent = formatGramsShort(totGrams);
+          metaRow.appendChild(gChip);
+        }
+
+        // Progress strip + toggle components
+        const progWrap = document.createElement('div');
+        progWrap.className = 'q-kit-prog-wrap';
+        const progHead = document.createElement('button');
+        progHead.type = 'button';
+        progHead.className = 'q-kit-prog-btn';
+        progHead.innerHTML = `<span><strong>${readyCnt}/${bJobs.length}</strong> componenti pronti</span><span>${isExpanded ? 'Nascondi ▴' : 'Dettagli ▾'}</span>`;
+        progHead.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          state.expandedBundles[bid] = !isExpanded;
+          renderQueueView();
+        });
+        const progBar = document.createElement('div');
+        progBar.className = 'q-kit-prog-bar';
+        progBar.innerHTML = `<i style="width:${pct}%"></i>`;
+        progWrap.append(progHead, progBar);
+
+        // Inline Component Checklist
+        const itemsBox = document.createElement('div');
+        itemsBox.className = 'q-kit-items' + (isExpanded ? '' : ' hidden');
+        for (const bj of bJobs) {
+          const part = state.parts.find((p) => p.id === bj.partId);
+          const row = document.createElement('div');
+          row.className = 'q-kit-item-row is-' + (bj.status === 'Completato' ? 'done' : bj.status === 'Pronto' ? 'ready' : bj.status === 'In stampa' ? 'printing' : 'queued');
+          const dot = document.createElement('span');
+          dot.className = 'q-kit-dot';
+          const lbl = document.createElement('span');
+          lbl.className = 'q-kit-item-lbl';
+          lbl.textContent = `${bj.qty}× ${(part && part.name) || bj.partName || bj.partId}`;
+          lbl.title = 'Clicca per modificare questo componente';
+          lbl.addEventListener('click', (ev) => { ev.stopPropagation(); openQueueModal(bj.id); });
+
+          const right = document.createElement('div');
+          right.className = 'q-kit-item-right';
+          if (bj.fromStock) {
+            const stTag = document.createElement('span');
+            stTag.className = 'q-kit-stock-tag';
+            stTag.textContent = 'Da stock';
+            right.appendChild(stTag);
+          } else if (bj.status === 'In coda') {
+            const bGo = document.createElement('button');
+            bGo.type = 'button';
+            bGo.className = 'btn btn-xs q-kit-mini-btn';
+            bGo.textContent = '▶';
+            bGo.title = 'Avvia stampa componente';
+            bGo.addEventListener('click', (ev) => { ev.stopPropagation(); updateJobStatus(bj.id, 'In stampa'); });
+            right.appendChild(bGo);
+          } else if (bj.status === 'In stampa') {
+            const bOk = document.createElement('button');
+            bOk.type = 'button';
+            bOk.className = 'btn btn-xs btn-primary q-kit-mini-btn';
+            bOk.textContent = '✓';
+            bOk.title = 'Segna componente Pronto';
+            bOk.addEventListener('click', (ev) => { ev.stopPropagation(); updateJobStatus(bj.id, 'Pronto'); });
+            right.appendChild(bOk);
+          } else if (bj.status === 'Pronto') {
+            const okIco = document.createElement('span');
+            okIco.className = 'q-kit-ok-ico';
+            okIco.textContent = '✓';
+            right.appendChild(okIco);
+          }
+
+          row.append(dot, lbl, right);
+          itemsBox.appendChild(row);
+        }
+
+        // Footer: metrics + primary bundle action + ⋯ menu
+        const foot = document.createElement('div');
+        foot.className = 'q2-foot';
+        const kpis = document.createElement('div');
+        kpis.className = 'q2-metrics';
+        kpis.textContent = [totMins > 0 ? formatPrintTime(totMins) : '', totVal > 0 ? formatMoney(totVal) : ''].filter(Boolean).join(' · ') || '—';
+
+        const acts = document.createElement('div');
+        acts.className = 'queue-actions q2-actions';
+
+        const queuedParts = bJobs.filter((j) => j.status === 'In coda');
+        if (aggStatus === 'Pronto') {
+          const bDeliv = document.createElement('button');
+          bDeliv.type = 'button';
+          bDeliv.className = 'btn btn-xs btn-primary';
+          bDeliv.textContent = '✓ Consegna Kit';
+          bDeliv.addEventListener('click', (ev) => { ev.stopPropagation(); completeBundleOrder(bid); });
+          acts.appendChild(bDeliv);
+        } else if (queuedParts.length > 0 && aggStatus !== 'Completato') {
+          const bStartAll = document.createElement('button');
+          bStartAll.type = 'button';
+          bStartAll.className = 'btn btn-xs btn-primary';
+          bStartAll.textContent = `▶ Avvia (${queuedParts.length})`;
+          bStartAll.addEventListener('click', async (ev) => {
+            ev.stopPropagation();
+            const now = new Date().toISOString();
+            for (const qj of queuedParts) { qj.status = 'In stampa'; qj.updatedAt = now; }
+            await savePrintQueueToStorage(true);
+            renderQueueView();
+            showToast(`Avviati ${queuedParts.length} componenti di "${first.bundleName || 'Kit'}".`, 'success');
+          });
+          acts.appendChild(bStartAll);
+        }
+
+        // Bundle ⋯ popover
+        const bPop = document.createElement('div');
+        bPop.className = 'pv-popover-anchor q-card-more';
+        const bMore = document.createElement('button');
+        bMore.type = 'button';
+        bMore.className = 'btn btn-xs pv-more-trigger q-more-btn';
+        bMore.textContent = '⋯';
+        const bMenu = document.createElement('div');
+        bMenu.className = 'pv-popover-menu hidden';
+        const addBItem = (txt, fn, cls = '') => {
+          const it = document.createElement('button');
+          it.type = 'button';
+          it.className = 'pv-popover-item' + (cls ? ' ' + cls : '');
+          it.textContent = txt;
+          it.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            bMenu.classList.add('hidden');
+            card.classList.remove('is-popover-open');
+            fn();
+          });
+          bMenu.appendChild(it);
+        };
+        addBItem('Copia stato per WhatsApp', () => {
+          const stTxt = aggStatus === 'Pronto' ? 'Pronto per il ritiro/spedizione' : aggStatus === 'Completato' ? 'Consegnato' : `In lavorazione (${readyCnt}/${bJobs.length} componenti pronti)`;
+          const lines = [
+            `Aggiornamento ${first.bundleName || 'Kit'}${kitQty > 1 ? ' (×' + kitQty + ')' : ''}${first.client ? ' — ' + first.client : ''}:`,
+            `• Stato: ${stTxt}`
+          ];
+          if (first.dueDate) lines.push(`• Consegna prevista: ${first.dueDate}`);
+          navigator.clipboard.writeText(lines.join('\n')).then(
+            () => showToast('Stato Kit copiato per WhatsApp!', 'success'),
+            () => showToast('Impossibile copiare automaticamente.', 'error')
+          );
+        });
+        addBItem('Salva come modello Kit', () => saveBundleAsTemplate(bid));
+        addBItem('Elimina intero Kit', () => deleteBundleOrder(bid), 'is-danger');
+
+        bMore.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          const willOpen = bMenu.classList.contains('hidden');
+          document.querySelectorAll('.pv-popover-menu:not(.hidden)').forEach((m) => m.classList.add('hidden'));
+          document.querySelectorAll('.is-popover-open').forEach((el) => el.classList.remove('is-popover-open'));
+          if (willOpen) {
+            bMenu.classList.remove('hidden');
+            card.classList.add('is-popover-open');
+          }
+        });
+        bPop.append(bMore, bMenu);
+        acts.appendChild(bPop);
+
+        foot.append(kpis, acts);
+        card.append(top, metaRow, progWrap, itemsBox, foot);
+        return card;
+      };
+
       for (const colDef of cols) {
-        const colJobs = filtered.filter((j) => j.status === colDef.status);
+        const colStandalone = standaloneJobs.filter((j) => j.status === colDef.status);
+        const colBundles = bundleEntries.filter((b) => b.status === colDef.status);
+        const colJobs = colStandalone.concat(...colBundles.map((b) => b.jobs));
+        const colCardCount = colStandalone.length + colBundles.length;
         const colMins = colJobs.reduce((s, j) => s + getJobEstimatedMinutes(j), 0);
         const colGrams = colJobs.reduce((s, j) => s + getJobWeightGrams(j), 0);
 
@@ -5801,7 +6269,7 @@
         colLbl.textContent = colDef.label;
         const colCnt = document.createElement('span');
         colCnt.className = 'queue-col-count';
-        colCnt.textContent = String(colJobs.length);
+        colCnt.textContent = String(colCardCount);
         colTitleWrap.append(colLbl, colCnt);
 
         const colMeta = document.createElement('div');
@@ -5826,13 +6294,16 @@
         const colBody = document.createElement('div');
         colBody.className = 'queue-col-body';
 
-        if (colJobs.length === 0) {
+        if (colCardCount === 0) {
           const emptyCol = document.createElement('div');
           emptyCol.className = 'queue-col-empty';
           emptyCol.textContent = colDef.status === 'In coda' ? 'Trascina qui o premi +' : 'Trascina qui un ordine';
           colBody.appendChild(emptyCol);
         } else {
-          for (const job of colJobs) {
+          for (const bEntry of colBundles) {
+            colBody.appendChild(buildBundleCard(bEntry));
+          }
+          for (const job of colStandalone) {
             colBody.appendChild(buildQueueCard(job, { hideStatusBadge: true }));
           }
         }
@@ -6358,6 +6829,309 @@
     await savePrintQueueToStorage(true);
     renderQueueView();
     showToast(`${doneJobs.length} ordini completati archiviati.`, 'success');
+  }
+
+
+  // ---------- KIT / BUNDLE ORDER COMPOSER & ACTIONS (v9.3.19) ----------
+  async function completeBundleOrder(bundleId) {
+    const bJobs = state.printQueue.filter((j) => j && !j.deleted && j.bundleId === bundleId && j.status !== 'Completato');
+    if (bJobs.length === 0) return;
+    const now = new Date().toISOString();
+    let stockPulled = 0;
+
+    for (const job of bJobs) {
+      if (job.fromStock) {
+        const part = job.partId ? await PartDB.getPart(job.partId) : null;
+        if (part) {
+          const qty = Math.max(1, parseInt(job.qty || 1, 10) || 1);
+          const curStock = parseInt(part.stock || 0, 10) || 0;
+          part.stock = Math.max(0, curStock - qty);
+          part.stockUpdatedAt = now;
+          part.updatedAt = now;
+          part.updatedBy = state.settings.operatorName || 'Operatore';
+          await PartDB.savePart(part);
+          stockPulled += qty;
+        }
+        job.status = 'Completato';
+        job.closedResolution = 'Prelevato da stock · Consegnato';
+        job.completedAt = now;
+        job.updatedAt = now;
+      } else {
+        await completeJobOrder(job.id, false);
+      }
+    }
+    await savePrintQueueToStorage(true);
+    await reloadData();
+    const bName = (bJobs[0] && bJobs[0].bundleName) || 'Kit';
+    showToast(
+      stockPulled > 0
+        ? `Kit "${bName}" consegnato! (${stockPulled} pz scalati dallo stock + filamenti aggiornati)`
+        : `Kit "${bName}" consegnato e chiuso!`,
+      'success'
+    );
+  }
+
+  async function deleteBundleOrder(bundleId) {
+    const bJobs = state.printQueue.filter((j) => j && !j.deleted && j.bundleId === bundleId);
+    if (bJobs.length === 0) return;
+    const bName = bJobs[0].bundleName || 'Kit';
+    const ok = await showConfirm({
+      title: `Elimina Kit "${bName}"`,
+      message: `Rimuovere tutti i ${bJobs.length} componenti di questo Kit dalla coda ordini?`,
+      okText: 'Elimina Kit',
+      danger: true
+    });
+    if (!ok) return;
+    const now = new Date().toISOString();
+    for (const j of bJobs) { j.deleted = true; j.updatedAt = now; }
+    await savePrintQueueToStorage(true);
+    renderQueueView();
+    showToast(`Kit "${bName}" eliminato.`, 'info');
+  }
+
+  async function saveBundleAsTemplate(bundleId) {
+    const bJobs = state.printQueue.filter((j) => j && !j.deleted && j.bundleId === bundleId);
+    if (bJobs.length === 0) return;
+    const first = bJobs[0];
+    const kitQty = Math.max(1, parseInt(first.bundleQty || 1, 10) || 1);
+    const name = first.bundleName || 'Nuovo Kit';
+    const tpl = {
+      id: randomFileId('kit'),
+      name,
+      defaultPrice: first.bundlePrice !== undefined && first.bundlePrice !== '' ? Number((Number(first.bundlePrice) / kitQty).toFixed(2)) : '',
+      notes: first.notes || '',
+      items: bJobs.map((j) => ({
+        partId: j.partId,
+        qtyPerKit: Math.max(1, Math.round((parseInt(j.qty || 1, 10) || 1) / kitQty)),
+        filamentId: j.filamentId || '',
+        printerId: j.printerId || ''
+      }))
+    };
+    const existingIdx = state.kitTemplates.findIndex((t) => t.name.toLowerCase() === name.toLowerCase());
+    if (existingIdx >= 0) state.kitTemplates[existingIdx] = tpl;
+    else state.kitTemplates.push(tpl);
+    await saveKitTemplatesToStorage();
+    showToast(`Modello Kit "${name}" salvato!`, 'success');
+  }
+
+  function syncBundlePriorityUI(val) {
+    const p = normalizeJobPriority(val);
+    if ($('qbm-priority')) $('qbm-priority').value = p;
+    if ($('qbm-priority-seg')) {
+      $('qbm-priority-seg').querySelectorAll('[data-bprio]').forEach((b) => {
+        b.classList.toggle('active', b.dataset.bprio === p);
+      });
+    }
+  }
+
+  function refreshBundleTemplatePicker() {
+    const sel = $('qbm-tpl-select');
+    if (!sel) return;
+    const prev = sel.value;
+    sel.innerHTML = '<option value="">— Componi nuovo Kit da zero —</option>';
+    for (const t of state.kitTemplates || []) {
+      const o = document.createElement('option');
+      o.value = t.id;
+      o.textContent = `${t.name} (${(t.items || []).length} ricambi${t.defaultPrice ? ' · ' + formatMoney(t.defaultPrice) : ''})`;
+      sel.appendChild(o);
+    }
+    sel.value = (state.kitTemplates || []).some((t) => t.id === prev) ? prev : '';
+    if ($('btn-qbm-del-tpl')) $('btn-qbm-del-tpl').classList.toggle('hidden', !sel.value);
+  }
+
+  function renderBundleDraftItems() {
+    const box = $('qbm-items-list');
+    if (!box) return;
+    const kitQty = Math.max(1, parseInt(($('qbm-kit-qty') && $('qbm-kit-qty').value) || '1', 10) || 1);
+    box.innerHTML = '';
+
+    if (state.bundleDraftItems.length === 0) {
+      box.innerHTML = '<div class="qbm-empty-items">Aggiungi almeno 2 ricambi dal menu qui sopra per comporre il Kit.</div>';
+    } else {
+      for (let i = 0; i < state.bundleDraftItems.length; i++) {
+        const it = state.bundleDraftItems[i];
+        const part = state.parts.find((p) => p.id === it.partId);
+        if (!part) continue;
+        const totQty = Math.max(1, (parseInt(it.qtyPerKit || 1, 10) || 1) * kitQty);
+        const curStock = parseInt(part.stock || 0, 10) || 0;
+        const canStock = curStock >= totQty;
+
+        const row = document.createElement('div');
+        row.className = 'qbm-item-row' + (it.fromStock ? ' is-from-stock' : '');
+
+        const left = document.createElement('div');
+        left.className = 'qbm-item-info';
+        left.innerHTML = `<strong>${escapeHtml(part.name)}</strong><small class="mono">${escapeHtml(part.id)} · Stock: ${curStock} pz</small>`;
+
+        const qtyInp = document.createElement('input');
+        qtyInp.type = 'number';
+        qtyInp.min = '1';
+        qtyInp.step = '1';
+        qtyInp.className = 'form-control qbm-item-qty';
+        qtyInp.value = String(it.qtyPerKit || 1);
+        qtyInp.title = 'Quantità per singolo Kit';
+        qtyInp.addEventListener('input', () => {
+          it.qtyPerKit = Math.max(1, parseInt(qtyInp.value || '1', 10) || 1);
+          updateBundleModalSummary();
+        });
+
+        const totLbl = document.createElement('span');
+        totLbl.className = 'qbm-item-tot mono';
+        totLbl.textContent = `×${totQty}`;
+
+        const modeBtn = document.createElement('button');
+        modeBtn.type = 'button';
+        modeBtn.className = 'btn btn-xs ' + (it.fromStock ? 'btn-copper' : '');
+        modeBtn.textContent = it.fromStock ? 'Da stock' : 'Stampa';
+        modeBtn.title = canStock ? 'Alterna tra Stampa e Prelievo da stock' : 'Stock inferiore alla quantità richiesta';
+        modeBtn.addEventListener('click', () => {
+          it.fromStock = !it.fromStock;
+          renderBundleDraftItems();
+        });
+
+        const delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = 'btn btn-xs btn-ghost';
+        delBtn.textContent = '×';
+        delBtn.title = 'Rimuovi dal Kit';
+        delBtn.addEventListener('click', () => {
+          state.bundleDraftItems.splice(i, 1);
+          renderBundleDraftItems();
+        });
+
+        row.append(left, qtyInp, totLbl, modeBtn, delBtn);
+        box.appendChild(row);
+      }
+    }
+    updateBundleModalSummary();
+  }
+
+  function updateBundleModalSummary() {
+    const kitQty = Math.max(1, parseInt(($('qbm-kit-qty') && $('qbm-kit-qty').value) || '1', 10) || 1);
+    let totMins = 0, totGrams = 0, autoPrice = 0, stockCnt = 0, printCnt = 0;
+    for (const it of state.bundleDraftItems) {
+      const part = state.parts.find((p) => p.id === it.partId);
+      if (!part) continue;
+      const q = Math.max(1, (parseInt(it.qtyPerKit || 1, 10) || 1) * kitQty);
+      const uP = part.price !== '' && part.price !== null && !isNaN(Number(part.price)) ? Number(part.price) : 0;
+      autoPrice += uP * q;
+      if (it.fromStock) {
+        stockCnt += q;
+      } else {
+        printCnt += q;
+        totMins += (parseInt(part.printTimeMinutes || 0, 10) || 0) * q;
+        const uW = part.weight !== '' && part.weight !== null && !isNaN(Number(part.weight)) ? Number(part.weight) : 0;
+        totGrams += uW * q;
+      }
+    }
+    if ($('qbm-est-time')) $('qbm-est-time').textContent = totMins > 0 ? formatPrintTime(totMins) : (stockCnt > 0 ? 'Tutto da stock' : '—');
+    if ($('qbm-est-mat')) {
+      const bits = [];
+      if (totGrams > 0) bits.push(formatGramsShort(totGrams));
+      if (stockCnt > 0) bits.push(`${stockCnt} pz stock`);
+      $('qbm-est-mat').textContent = bits.join(' · ') || '—';
+    }
+    if ($('qbm-est-value')) {
+      const customP = $('qbm-price') && $('qbm-price').value !== '' ? parseFloat($('qbm-price').value) : NaN;
+      const showP = !isNaN(customP) && customP >= 0 ? customP : autoPrice;
+      $('qbm-est-value').textContent = showP > 0 ? formatMoney(showP) : '—';
+    }
+  }
+
+  function openBundleModal() {
+    if (state.parts.length === 0) {
+      showToast('Crea prima almeno una scheda pezzo in Progetti.', 'info');
+      return;
+    }
+    refreshQueueClientDatalist();
+    refreshBundleTemplatePicker();
+
+    const pSel = $('qbm-add-part');
+    if (pSel) {
+      pSel.innerHTML = '<option value="">— Seleziona ricambio da aggiungere —</option>';
+      const sortedParts = state.parts.slice().sort((a, b) => (a.id || '').localeCompare(b.id || '', 'it'));
+      for (const p of sortedParts) {
+        const o = document.createElement('option');
+        o.value = p.id;
+        const st = parseInt(p.stock || 0, 10) || 0;
+        o.textContent = `[${p.id}] ${p.name}${st > 0 ? ' (Stock: ' + st + ')' : ''}`;
+        pSel.appendChild(o);
+      }
+    }
+
+    state.bundleDraftItems = [];
+    if ($('qbm-tpl-select')) $('qbm-tpl-select').value = '';
+    if ($('btn-qbm-del-tpl')) $('btn-qbm-del-tpl').classList.add('hidden');
+    if ($('qbm-name')) $('qbm-name').value = '';
+    if ($('qbm-client')) $('qbm-client').value = '';
+    if ($('qbm-kit-qty')) $('qbm-kit-qty').value = '1';
+    if ($('qbm-price')) $('qbm-price').value = '';
+    if ($('qbm-due-date')) $('qbm-due-date').value = '';
+    if ($('qbm-notes')) $('qbm-notes').value = '';
+    if ($('qbm-save-tpl')) $('qbm-save-tpl').checked = false;
+    syncBundlePriorityUI('normale');
+    renderBundleDraftItems();
+    openModal('bundle-modal');
+    setTimeout(() => { if ($('qbm-name')) $('qbm-name').focus(); }, 40);
+  }
+
+  async function saveBundleForm(e) {
+    if (e) e.preventDefault();
+    const name = ($('qbm-name') && $('qbm-name').value || '').trim();
+    if (!name) { showToast('Inserisci un nome per il Kit.', 'error'); return; }
+    if (state.bundleDraftItems.length === 0) { showToast('Aggiungi almeno un ricambio al Kit.', 'error'); return; }
+
+    const client = ($('qbm-client') && $('qbm-client').value || '').trim();
+    const kitQty = Math.max(1, parseInt(($('qbm-kit-qty') && $('qbm-kit-qty').value) || '1', 10) || 1);
+    const customPriceRaw = $('qbm-price') ? $('qbm-price').value.trim() : '';
+    const bundlePrice = customPriceRaw !== '' && !isNaN(Number(customPriceRaw)) ? Number(customPriceRaw) : '';
+    const priority = normalizeJobPriority($('qbm-priority') ? $('qbm-priority').value : 'normale');
+    const dueDate = ($('qbm-due-date') && $('qbm-due-date').value || '').trim();
+    const notes = ($('qbm-notes') && $('qbm-notes').value || '').trim();
+    const defPrn = getDefaultPrinter();
+    const now = new Date().toISOString();
+    const bundleId = randomFileId('bnd');
+
+    for (const it of state.bundleDraftItems) {
+      const part = state.parts.find((p) => p.id === it.partId);
+      if (!part) continue;
+      const qty = Math.max(1, (parseInt(it.qtyPerKit || 1, 10) || 1) * kitQty);
+      const unitPrice = part.price !== '' && part.price !== null && !isNaN(Number(part.price)) ? Number(part.price) : '';
+      state.printQueue.push({
+        id: randomFileId('job'),
+        bundleId,
+        bundleName: name,
+        bundleQty: kitQty,
+        bundlePrice,
+        fromStock: !!it.fromStock,
+        partId: part.id,
+        partName: part.name,
+        unitMinutes: part.printTimeMinutes || 0,
+        unitPrice,
+        client,
+        orderRef: name.slice(0, 24),
+        qty,
+        filamentId: it.filamentId || part.filamentId || '',
+        printerId: it.printerId || part.printerId || (defPrn ? defPrn.id : ''),
+        status: it.fromStock ? 'Pronto' : 'In coda',
+        priority,
+        dueDate,
+        notes,
+        createdAt: now,
+        updatedAt: now,
+        createdBy: state.settings.operatorName || 'Operatore',
+        deleted: false
+      });
+    }
+
+    if ($('qbm-save-tpl') && $('qbm-save-tpl').checked) {
+      await saveBundleAsTemplate(bundleId);
+    }
+
+    await savePrintQueueToStorage(true);
+    closeModal('bundle-modal');
+    renderQueueView();
+    showToast(`Kit "${name}" (${state.bundleDraftItems.length} ricambi) aggiunto in coda!`, 'success');
   }
 
   async function sendQuoteDraftToPrintQueue() {
@@ -11619,7 +12393,7 @@
       };
       const manifest = {
         app: 'PartVault',
-        version: '9.3.18',
+        version: '9.3.20',
         format: 'zip-v1',
         exportedAt: new Date().toISOString(),
         studioPrefs,
@@ -12356,6 +13130,74 @@
 
     // Print Job Queue View & Modal Controls
     $('btn-new-job').addEventListener('click', () => openQueueModal(null, null));
+    if ($('btn-new-bundle')) $('btn-new-bundle').addEventListener('click', openBundleModal);
+    if ($('bundle-form')) $('bundle-form').addEventListener('submit', saveBundleForm);
+    if ($('bundle-modal')) $('bundle-modal').addEventListener('click', (e) => { if (e.target === $('bundle-modal')) closeModal('bundle-modal'); });
+    if ($('btn-qbm-qty-dec')) $('btn-qbm-qty-dec').addEventListener('click', () => {
+      $('qbm-kit-qty').value = String(Math.max(1, (parseInt($('qbm-kit-qty').value || '1', 10) || 1) - 1));
+      renderBundleDraftItems();
+    });
+    if ($('btn-qbm-qty-inc')) $('btn-qbm-qty-inc').addEventListener('click', () => {
+      $('qbm-kit-qty').value = String(Math.max(1, (parseInt($('qbm-kit-qty').value || '1', 10) || 1) + 1));
+      renderBundleDraftItems();
+    });
+    if ($('qbm-kit-qty')) $('qbm-kit-qty').addEventListener('input', renderBundleDraftItems);
+    if ($('qbm-price')) $('qbm-price').addEventListener('input', updateBundleModalSummary);
+    if ($('qbm-priority-seg')) $('qbm-priority-seg').addEventListener('click', (e) => {
+      const b = e.target.closest('button[data-bprio]');
+      if (b) syncBundlePriorityUI(b.dataset.bprio);
+    });
+    if ($('btn-qbm-add-part')) $('btn-qbm-add-part').addEventListener('click', () => {
+      const pid = $('qbm-add-part') ? $('qbm-add-part').value : '';
+      if (!pid) return;
+      const existing = state.bundleDraftItems.find((x) => x.partId === pid);
+      if (existing) {
+        existing.qtyPerKit = (existing.qtyPerKit || 1) + 1;
+      } else {
+        const part = state.parts.find((p) => p.id === pid);
+        const curStock = part ? (parseInt(part.stock || 0, 10) || 0) : 0;
+        const kitQty = Math.max(1, parseInt(($('qbm-kit-qty') && $('qbm-kit-qty').value) || '1', 10) || 1);
+        state.bundleDraftItems.push({
+          partId: pid,
+          qtyPerKit: 1,
+          fromStock: curStock >= kitQty,
+          filamentId: (part && part.filamentId) || '',
+          printerId: (part && part.printerId) || ''
+        });
+      }
+      $('qbm-add-part').value = '';
+      renderBundleDraftItems();
+    });
+    if ($('qbm-tpl-select')) $('qbm-tpl-select').addEventListener('change', () => {
+      const tid = $('qbm-tpl-select').value;
+      if ($('btn-qbm-del-tpl')) $('btn-qbm-del-tpl').classList.toggle('hidden', !tid);
+      const tpl = (state.kitTemplates || []).find((t) => t.id === tid);
+      if (!tpl) return;
+      $('qbm-name').value = tpl.name || '';
+      $('qbm-price').value = tpl.defaultPrice !== undefined && tpl.defaultPrice !== '' ? String(tpl.defaultPrice) : '';
+      $('qbm-notes').value = tpl.notes || '';
+      const kitQty = Math.max(1, parseInt($('qbm-kit-qty').value || '1', 10) || 1);
+      state.bundleDraftItems = (tpl.items || []).map((it) => {
+        const part = state.parts.find((p) => p.id === it.partId);
+        const curStock = part ? (parseInt(part.stock || 0, 10) || 0) : 0;
+        return {
+          partId: it.partId,
+          qtyPerKit: it.qtyPerKit || 1,
+          fromStock: curStock >= (it.qtyPerKit || 1) * kitQty,
+          filamentId: it.filamentId || (part && part.filamentId) || '',
+          printerId: it.printerId || (part && part.printerId) || ''
+        };
+      });
+      renderBundleDraftItems();
+    });
+    if ($('btn-qbm-del-tpl')) $('btn-qbm-del-tpl').addEventListener('click', async () => {
+      const tid = $('qbm-tpl-select').value;
+      if (!tid) return;
+      state.kitTemplates = state.kitTemplates.filter((t) => t.id !== tid);
+      await saveKitTemplatesToStorage();
+      refreshBundleTemplatePicker();
+      showToast('Modello Kit eliminato.', 'info');
+    });
     $('btn-queue-empty-new').addEventListener('click', () => openQueueModal(null, null));
     $('btn-queue-empty-reset').addEventListener('click', resetActiveFilters);
     $('queue-kpi-row').addEventListener('click', (e) => {
@@ -12466,26 +13308,87 @@
     $('btn-jq-delete').addEventListener('click', deleteCurrentJob);
     $('queue-modal').addEventListener('click', (e) => { if (e.target === $('queue-modal')) closeModal('queue-modal'); });
 
-    // Multi-Printer Profiles & Build Plate Controls (Settings + Editor + Queue + 3D Viewer)
-    if ($('s-prn-bed-preset')) {
-      populatePrinterPresetSelect($('s-prn-bed-preset'), { includeCustom: true, placeholder: '— Seleziona stampante (opzionale) —' });
-      $('s-prn-bed-preset').addEventListener('change', (e) => {
+    // Multi-Printer Fleet & 3-Tab Configuration Modal (v9.3.20)
+    if ($('btn-add-printer')) {
+      $('btn-add-printer').addEventListener('click', () => openPrinterModal(null, 'general'));
+    }
+    if ($('printer-form')) {
+      $('printer-form').addEventListener('submit', savePrinterModalForm);
+    }
+    if ($('printer-modal')) {
+      $('printer-modal').addEventListener('click', (e) => { if (e.target === $('printer-modal')) closeModal('printer-modal'); });
+    }
+    if ($('prnm-tabs')) {
+      $('prnm-tabs').addEventListener('click', (e) => {
+        const b = e.target.closest('button[data-pmtab]');
+        if (b) switchPrinterModalTab(b.dataset.pmtab);
+      });
+    }
+    if ($('pm-bed-preset')) {
+      populatePrinterPresetSelect($('pm-bed-preset'), { includeCustom: true, placeholder: '— Seleziona modello stampante (opzionale) —' });
+      $('pm-bed-preset').addEventListener('change', (e) => {
         const ps = PRINTER_BED_PRESETS.find((p) => p.key === e.target.value);
         if (!ps) return;
-        $('s-prn-bed-x').value = String(ps.x);
-        $('s-prn-bed-y').value = String(ps.y);
-        $('s-prn-bed-z').value = String(ps.z);
-        if ($('s-prn-name') && !$('s-prn-name').value.trim()) {
-          $('s-prn-name').value = ps.name;
+        $('pm-bed-x').value = String(ps.x);
+        $('pm-bed-y').value = String(ps.y);
+        $('pm-bed-z').value = String(ps.z);
+        if ($('pm-name') && !$('pm-name').value.trim()) $('pm-name').value = ps.name;
+        if (!state.editingPrinterId) {
+          const defPW = inferPrinterDefaultPowerAndWear(ps.key);
+          $('pm-watts').value = String(defPW.watts);
+          $('pm-wear').value = defPW.wear.toFixed(2);
         }
       });
-      ['s-prn-bed-x', 's-prn-bed-y', 's-prn-bed-z'].forEach((id) => {
+      ['pm-bed-x', 'pm-bed-y', 'pm-bed-z'].forEach((id) => {
         const el = $(id);
         if (el) {
           el.addEventListener('input', () => {
-            $('s-prn-bed-preset').value = findBedPresetKey($('s-prn-bed-x').value, $('s-prn-bed-y').value, $('s-prn-bed-z').value);
+            $('pm-bed-preset').value = findBedPresetKey($('pm-bed-x').value, $('pm-bed-y').value, $('pm-bed-z').value);
           });
         }
+      });
+    }
+    if ($('pm-maint-presets')) {
+      $('pm-maint-presets').addEventListener('click', (e) => {
+        const b = e.target.closest('button[data-mhours]');
+        if (!b) return;
+        $('pm-maint-interval').value = b.dataset.mhours;
+        refreshPrinterModalMaintPreview(state.editingPrinterId ? findPrinterById(state.editingPrinterId) : null);
+      });
+    }
+    ['pm-maint-interval', 'pm-maint-since'].forEach((id) => {
+      if ($(id)) $(id).addEventListener('input', () => {
+        refreshPrinterModalMaintPreview(state.editingPrinterId ? findPrinterById(state.editingPrinterId) : null);
+      });
+    });
+    if ($('btn-pm-reset-maint')) {
+      $('btn-pm-reset-maint').addEventListener('click', async () => {
+        if (state.editingPrinterId) {
+          await resetPrinterMaintenance(state.editingPrinterId);
+          $('pm-maint-since').value = '0';
+        } else {
+          $('pm-maint-since').value = '0';
+          refreshPrinterModalMaintPreview(null);
+        }
+      });
+    }
+    if ($('btn-pm-test-lan')) {
+      $('btn-pm-test-lan').addEventListener('click', async () => {
+        if (!window.PVBambuBridge || !window.PVBambuBridge.isDesktop()) {
+          showToast("La connessione LAN live è attiva nell'App Desktop PartVault.", "info");
+          return;
+        }
+        if (!state.editingPrinterId) {
+          showToast('Salva prima la stampante per avviare la connessione LAN.', 'info');
+          return;
+        }
+        await window.PVBambuBridge.reconnectPrinter(state.editingPrinterId);
+        showToast('Riconnessione MQTT LAN avviata...', 'info');
+      });
+    }
+    if ($('btn-pm-delete')) {
+      $('btn-pm-delete').addEventListener('click', () => {
+        if (state.editingPrinterId) deletePrinterById(state.editingPrinterId);
       });
     }
     if ($('f-dimensions')) {
@@ -12497,7 +13400,6 @@
     if ($('v3d-printer-plate')) {
       $('v3d-printer-plate').addEventListener('change', (e) => applyViewer3DBuildPlate(e.target.value));
     }
-    $('btn-add-printer').addEventListener('click', addPrinterFromSettings);
     $('f-printer-id').addEventListener('change', (e) => applySelectedPrinterToEditor(e.target.value, true));
     $('btn-open-printer-settings').addEventListener('click', async () => {
       await requestCloseEditor();

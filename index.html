@@ -26,8 +26,8 @@
   <link rel="preload" href="fonts/FiraSans-Regular.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="fonts/FiraSans-SemiBold.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="fonts/FiraSans-Bold.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="app.css?v=9.3.18">
-  <link rel="stylesheet" href="print.css?v=9.3.18" media="print">
+  <link rel="stylesheet" href="app.css?v=9.3.20">
+  <link rel="stylesheet" href="print.css?v=9.3.20" media="print">
 </head>
 <body class="is-pwa">
 
@@ -63,7 +63,7 @@
         <div class="sidebar-brand-text" style="min-width:0; flex:1;">
           <div class="brand-name" id="brand-name-display">PartVault Studio</div>
           <div class="brand-meta">
-            <span class="ver-pill">v9.3.18</span>
+            <span class="ver-pill">v9.3.20</span>
             <span id="sidebar-operator-label" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">Operatore</span>
           </div>
         </div>
@@ -356,6 +356,7 @@
           </div>
           <div class="q-header-actions">
             <button type="button" id="btn-clear-done-jobs" class="btn btn-sm" disabled>Archivia completati</button>
+            <button type="button" id="btn-new-bundle" class="btn btn-copper btn-sm">+ Nuovo Kit / Bundle</button>
             <button type="button" id="btn-new-job" class="btn btn-primary btn-sm">+ Nuovo ordine</button>
           </div>
         </div>
@@ -1158,57 +1159,21 @@
           </div>
 
           <!-- MULTI-PRINTER PROFILES -->
-          <div class="studio-panel hidden" data-settings-panel="printers" style="grid-column: 1 / -1;">
-            <div class="panel-heading">
-              <span class="panel-step"><span class="step-num">PRN</span>Profili stampante multipli, piatto di stampa &amp; manutenzione</span>
-              <span class="panel-heading-sub">Volume piatto (X × Y × Z mm), potenza (W), usura (€/stampa) e promemoria manutenzione ugello/cinghie</span>
-            </div>
-
-            <div id="printers-settings-list" class="printers-list"></div>
-
-            <div class="printer-add-card">
-              <div class="form-grid-4" style="align-items:end;">
-                <div class="form-group">
-                  <label for="s-prn-name">Nome stampante *</label>
-                  <input id="s-prn-name" class="form-control" type="text" placeholder="Es. Bambu Lab X1C / Prusa MK4">
+          <div class="studio-panel hidden prn-fleet-panel" data-settings-panel="printers" style="grid-column: 1 / -1;">
+            <div class="prn-fleet-head">
+              <div>
+                <div class="panel-heading" style="margin-bottom:4px;">
+                  <span class="panel-step"><span class="step-num">PRN</span>Parco Macchine &amp; Stampanti</span>
                 </div>
-                <div class="form-group">
-                  <label for="s-prn-watts">Potenza (W) *</label>
-                  <input id="s-prn-watts" class="form-control" type="number" inputmode="numeric" step="5" min="0" placeholder="150">
-                </div>
-                <div class="form-group">
-                  <label for="s-prn-wear">Usura (€/stampa) *</label>
-                  <input id="s-prn-wear" class="form-control" type="number" inputmode="decimal" step="0.05" min="0" placeholder="1.20">
-                </div>
-                <div class="form-group">
-                  <label for="s-prn-maint-hours">Promemoria ogni (h) <span class="opt">0 = off</span></label>
-                  <input id="s-prn-maint-hours" class="form-control" type="number" inputmode="numeric" step="10" min="0" value="300" placeholder="300">
-                </div>
+                <p class="prn-fleet-sub">Gestisci profili macchina, piatto di stampa, diametro ugello, manutenzione e telemetria live Bambu Lab LAN.</p>
               </div>
-              <div class="printer-bed-add-row">
-                <div class="form-group">
-                  <label for="s-prn-bed-preset">Piatto di stampa (preset)</label>
-                  <select id="s-prn-bed-preset" class="form-control">
-                    <option value="">— Seleziona stampante (opzionale) —</option>
-                  </select>
-                </div>
-                <div class="form-group">
-                  <label for="s-prn-bed-x">Larghezza X (mm)</label>
-                  <input id="s-prn-bed-x" class="form-control" type="number" inputmode="numeric" min="50" max="1500" step="1" value="256">
-                </div>
-                <div class="form-group">
-                  <label for="s-prn-bed-y">Profondità Y (mm)</label>
-                  <input id="s-prn-bed-y" class="form-control" type="number" inputmode="numeric" min="50" max="1500" step="1" value="256">
-                </div>
-                <div class="form-group">
-                  <label for="s-prn-bed-z">Altezza Z (mm)</label>
-                  <input id="s-prn-bed-z" class="form-control" type="number" inputmode="numeric" min="50" max="1500" step="1" value="256">
-                </div>
-                <div class="form-group">
-                  <button type="button" id="btn-add-printer" class="btn btn-primary btn-sm" style="width:100%;">+ Aggiungi stampante</button>
-                </div>
+              <div class="prn-fleet-actions">
+                <button type="button" id="btn-add-printer" class="btn btn-primary btn-sm">+ Aggiungi stampante</button>
               </div>
             </div>
+
+            <div id="printers-fleet-summary" class="prn-fleet-summary"></div>
+            <div id="printers-settings-list" class="prn-fleet-grid"></div>
           </div>
 
         </div>
@@ -2597,6 +2562,294 @@
   </div>
 
   <!-- =========================================================
+       PRINTER CONFIGURATION MODAL (3 TABS — v9.3.20)
+  ========================================================== -->
+  <div id="printer-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" style="z-index:187;">
+    <div class="modal prnm-modal-sheet">
+      <div class="modal-header">
+        <h3 class="modal-title">
+          <span id="prnm-title">Configura Stampante</span>
+          <span id="prnm-default-pill" class="micro-tag sync-ok hidden">PREDEFINITA</span>
+        </h3>
+        <button type="button" class="btn btn-sm" data-close-modal="printer-modal">Chiudi</button>
+      </div>
+
+      <div class="prnm-tabs-wrap">
+        <div class="segmented prnm-tabs" id="prnm-tabs" role="tablist" aria-label="Sezioni configurazione stampante">
+          <button type="button" class="seg-btn active" role="tab" aria-selected="true" data-pmtab="general">Generale &amp; Piatto</button>
+          <button type="button" class="seg-btn" role="tab" aria-selected="false" data-pmtab="maint">Manutenzione</button>
+          <button type="button" class="seg-btn" role="tab" aria-selected="false" data-pmtab="bambu">Bambu Lab LAN</button>
+        </div>
+      </div>
+
+      <form id="printer-form" class="modal-body" autocomplete="off">
+        <!-- TAB 1: GENERALE & PIATTO -->
+        <div class="prnm-tab-pane" data-pmpane="general">
+          <div class="form-grid qm-form-grid">
+            <div class="form-group full">
+              <label for="pm-bed-preset">Modello rapido (preset) <span class="opt">(compila piatto, W e usura)</span></label>
+              <select id="pm-bed-preset" class="form-control">
+                <option value="">— Seleziona modello stampante (opzionale) —</option>
+              </select>
+            </div>
+
+            <div class="form-group full">
+              <label for="pm-name">Nome stampante *</label>
+              <input id="pm-name" class="form-control" type="text" required placeholder="Es. Bambu Lab X1C #1 / Prusa CORE One">
+            </div>
+
+            <div class="form-group">
+              <label for="pm-nozzle">Ugello montato (mm)</label>
+              <select id="pm-nozzle" class="form-control">
+                <option value="0.2">Ø 0.2 mm (dettaglio)</option>
+                <option value="0.4" selected>Ø 0.4 mm (standard)</option>
+                <option value="0.6">Ø 0.6 mm (tecnico / CF)</option>
+                <option value="0.8">Ø 0.8 mm (rapido)</option>
+              </select>
+            </div>
+
+            <div class="form-group">
+              <label for="pm-watts">Potenza media (W) *</label>
+              <input id="pm-watts" class="form-control" type="number" inputmode="numeric" step="5" min="0" value="150" required>
+            </div>
+
+            <div class="form-group">
+              <label for="pm-wear">Usura / ammortamento (€/stampa) *</label>
+              <input id="pm-wear" class="form-control" type="number" inputmode="decimal" step="0.05" min="0" value="1.20" required>
+            </div>
+
+            <div class="form-group" style="display:flex; align-items:flex-end;">
+              <label class="pv-bambu-chk" style="padding:8px 0;">
+                <input type="checkbox" id="pm-is-default"> Imposta come predefinita
+              </label>
+            </div>
+
+            <div class="form-group full">
+              <label>Volume di stampa (mm)</label>
+              <div class="prnm-bed-grid">
+                <div>
+                  <span class="prnm-axis-lbl">X (Largh.)</span>
+                  <input id="pm-bed-x" class="form-control" type="number" inputmode="numeric" min="50" max="1500" step="1" value="256">
+                </div>
+                <div>
+                  <span class="prnm-axis-lbl">Y (Prof.)</span>
+                  <input id="pm-bed-y" class="form-control" type="number" inputmode="numeric" min="50" max="1500" step="1" value="256">
+                </div>
+                <div>
+                  <span class="prnm-axis-lbl">Z (Alt.)</span>
+                  <input id="pm-bed-z" class="form-control" type="number" inputmode="numeric" min="50" max="1500" step="1" value="256">
+                </div>
+              </div>
+            </div>
+
+            <div class="form-group full">
+              <label for="pm-notes">Note macchina <span class="opt">(opz. — piatto PEI, filtri, AMS)</span></label>
+              <textarea id="pm-notes" class="form-control" style="min-height:48px;" placeholder="Es. Piatto Textured PEI · ugello acciaio temprato · AMS 4 slot..."></textarea>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 2: MANUTENZIONE -->
+        <div class="prnm-tab-pane hidden" data-pmpane="maint">
+          <div class="prnm-maint-hero" id="pm-maint-hero">
+            <div class="prnm-maint-hero-top">
+              <span id="pm-maint-status-pill" class="maint-pill ok">Manutenzione OK</span>
+              <span id="pm-maint-total-lbl" class="mono" style="font-size:12px; color:var(--text-muted);">0 h totali</span>
+            </div>
+            <div class="printer-maint-track" style="height:8px; width:100%;">
+              <div id="pm-maint-bar" class="printer-maint-fill" style="width:0%;"></div>
+            </div>
+            <div class="prnm-maint-hero-foot">
+              <span id="pm-maint-last-date" style="font-size:12px; color:var(--text-muted);">Nessun tagliando registrato</span>
+              <button type="button" id="btn-pm-reset-maint" class="btn btn-xs btn-copper">✓ Segna manutenzione eseguita</button>
+            </div>
+          </div>
+
+          <div class="form-grid qm-form-grid" style="margin-top:12px;">
+            <div class="form-group">
+              <label for="pm-maint-interval">Promemoria ogni (ore) <span class="opt">0 = off</span></label>
+              <input id="pm-maint-interval" class="form-control" type="number" inputmode="numeric" step="10" min="0" value="300">
+              <div class="qm-due-chips" id="pm-maint-presets" style="margin-top:6px;">
+                <button type="button" class="btn btn-xs" data-mhours="150">150 h</button>
+                <button type="button" class="btn btn-xs" data-mhours="300">300 h</button>
+                <button type="button" class="btn btn-xs" data-mhours="500">500 h</button>
+                <button type="button" class="btn btn-xs btn-ghost" data-mhours="0">Off</button>
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label for="pm-maint-since">Ore dal reset <span class="opt">(modificabile)</span></label>
+              <input id="pm-maint-since" class="form-control" type="number" inputmode="decimal" step="1" min="0" value="0">
+            </div>
+
+            <div class="form-group full">
+              <label>Checklist controlli tagliando</label>
+              <div class="prnm-checklist" id="pm-maint-checklist">
+                <label class="pv-bambu-chk"><input type="checkbox" data-mchk="nozzle"> Controllo usura ugello &amp; ingranaggi estrusore</label>
+                <label class="pv-bambu-chk"><input type="checkbox" data-mchk="belts"> Tensione cinghie XY e pulizia aste in carbonio</label>
+                <label class="pv-bambu-chk"><input type="checkbox" data-mchk="lube"> Lubrificazione viti Z e guide lineari</label>
+                <label class="pv-bambu-chk"><input type="checkbox" data-mchk="plate"> Pulizia sensori Lidar / telecamera e piatto</label>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 3: BAMBU LAB LAN -->
+        <div class="prnm-tab-pane hidden" data-pmpane="bambu">
+          <div class="prnm-bambu-status-box">
+            <div>
+              <strong>Telemetria live MQTT/TLS (porta 8883)</strong>
+              <p class="prnm-bambu-hint">Lettura diretta in rete locale senza attivare la Modalità Solo LAN: <strong>Bambu Handy resta attivo al 100%</strong>.</p>
+            </div>
+            <div class="prnm-bambu-status-right">
+              <span id="pm-bambu-status-pill" class="pill-mini" data-bambu-status-badge="">Non collegata</span>
+              <button type="button" id="btn-pm-test-lan" class="btn btn-xs btn-ghost">↻ Riconnetti</button>
+            </div>
+          </div>
+
+          <div class="form-grid qm-form-grid" style="margin-top:12px;">
+            <div class="form-group full">
+              <label class="pv-bambu-chk" style="font-weight:700; color:var(--text);">
+                <input type="checkbox" id="pm-bambu-enabled"> Attiva monitoraggio LAN Bambu Lab per questa stampante
+              </label>
+            </div>
+
+            <div class="form-group">
+              <label for="pm-bambu-ip">Indirizzo IP locale</label>
+              <input id="pm-bambu-ip" class="form-control" type="text" autocomplete="off" placeholder="Es. 192.168.1.50">
+            </div>
+
+            <div class="form-group">
+              <label for="pm-bambu-serial">Numero di serie (SN)</label>
+              <input id="pm-bambu-serial" class="form-control" type="text" autocomplete="off" placeholder="Es. 01P00A450100123">
+            </div>
+
+            <div class="form-group full">
+              <label for="pm-bambu-code">Access Code (8 cifre) <span class="opt">(salvato solo su questo dispositivo, mai su Drive)</span></label>
+              <input id="pm-bambu-code" class="form-control pv-secret-input" type="text" autocomplete="off" spellcheck="false" autocapitalize="off" autocorrect="off" data-lpignore="true" data-1p-ignore="true" placeholder="••••••••">
+            </div>
+
+            <div class="form-group full prnm-bambu-toggles">
+              <label class="pv-bambu-chk"><input type="checkbox" id="pm-bambu-auto" checked> Avanza e chiudi automaticamente l'ordine in coda a fine stampa</label>
+              <label class="pv-bambu-chk"><input type="checkbox" id="pm-bambu-stock" checked> Alla chiusura automatica aggiungi i pezzi allo stock (+qty)</label>
+            </div>
+          </div>
+        </div>
+      </form>
+
+      <div class="modal-footer qm-modal-footer">
+        <div class="qm-footer-left">
+          <button type="button" id="btn-pm-delete" class="btn btn-sm btn-danger hidden">Elimina</button>
+        </div>
+        <div class="qm-footer-right">
+          <button type="button" class="btn btn-sm" data-close-modal="printer-modal">Annulla</button>
+          <button type="submit" form="printer-form" class="btn btn-sm btn-primary" id="btn-pm-save">Salva stampante</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================================================
+       KIT / BUNDLE ORDER COMPOSER MODAL (v9.3.19)
+  ========================================================== -->
+  <div id="bundle-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" style="z-index:186;">
+    <div class="modal qbm-modal-sheet">
+      <div class="modal-header">
+        <h3 class="modal-title">
+          <span id="qbm-title">Nuovo Ordine Kit / Bundle</span>
+          <span class="q-kit-badge">KIT</span>
+        </h3>
+        <button type="button" class="btn btn-sm" data-close-modal="bundle-modal">Chiudi</button>
+      </div>
+      <form id="bundle-form" class="modal-body" autocomplete="off">
+        <div class="qbm-tpl-bar" id="qbm-tpl-bar">
+          <label for="qbm-tpl-select">Modello Kit rapido:</label>
+          <select id="qbm-tpl-select" class="form-control">
+            <option value="">— Componi nuovo Kit da zero —</option>
+          </select>
+          <button type="button" id="btn-qbm-del-tpl" class="btn btn-xs btn-danger hidden" title="Elimina modello selezionato">Elimina modello</button>
+        </div>
+
+        <div class="qm-summary-strip qbm-summary-strip">
+          <div class="qm-sum-cell">
+            <span class="qm-sum-lbl">Da stampare</span>
+            <strong id="qbm-est-time" class="qm-sum-val">—</strong>
+          </div>
+          <div class="qm-sum-cell">
+            <span class="qm-sum-lbl">Filamento / Stock</span>
+            <strong id="qbm-est-mat" class="qm-sum-val">—</strong>
+          </div>
+          <div class="qm-sum-cell">
+            <span class="qm-sum-lbl">Prezzo Kit</span>
+            <strong id="qbm-est-value" class="qm-sum-val">—</strong>
+          </div>
+        </div>
+
+        <div class="form-grid qm-form-grid">
+          <div class="form-group full">
+            <label for="qbm-name">Nome Kit / Bundle *</label>
+            <input id="qbm-name" class="form-control" type="text" required placeholder="Es. Kit Revisione Boccole + Staffe Panatta">
+          </div>
+          <div class="form-group">
+            <label for="qbm-client">Cliente / Commessa</label>
+            <input id="qbm-client" class="form-control" type="text" list="jq-client-datalist" placeholder="Es. Palestra Rossi">
+          </div>
+          <div class="form-group">
+            <label for="qbm-kit-qty">Numero di Kit *</label>
+            <div class="qm-qty-stepper">
+              <button type="button" id="btn-qbm-qty-dec" class="stock-step-btn" aria-label="Riduci numero kit">−</button>
+              <input id="qbm-kit-qty" class="form-control" type="number" inputmode="numeric" min="1" step="1" value="1" required>
+              <button type="button" id="btn-qbm-qty-inc" class="stock-step-btn" aria-label="Aumenta numero kit">+</button>
+            </div>
+          </div>
+          <div class="form-group">
+            <label for="qbm-price">Prezzo totale Kit (€) <span class="opt">(opz. — vuoto = somma pezzi)</span></label>
+            <input id="qbm-price" class="form-control" type="number" inputmode="decimal" step="0.50" min="0" placeholder="Auto">
+          </div>
+          <div class="form-group">
+            <label for="qbm-due-date">Data consegna <span class="opt">(opz.)</span></label>
+            <input id="qbm-due-date" class="form-control" type="date">
+          </div>
+          <div class="form-group full">
+            <label>Priorità</label>
+            <div class="segmented qm-priority-seg" id="qbm-priority-seg" role="radiogroup" aria-label="Priorità kit">
+              <button type="button" class="seg-btn active" data-bprio="normale">Normale</button>
+              <button type="button" class="seg-btn" data-bprio="alta">Alta</button>
+              <button type="button" class="seg-btn is-urgent" data-bprio="urgente">Urgente</button>
+            </div>
+            <input type="hidden" id="qbm-priority" value="normale">
+          </div>
+
+          <div class="form-group full qbm-parts-box">
+            <label>Ricambi inclusi nel Kit *</label>
+            <div class="qbm-add-row">
+              <select id="qbm-add-part" class="form-control">
+                <option value="">— Seleziona ricambio da aggiungere —</option>
+              </select>
+              <button type="button" id="btn-qbm-add-part" class="btn btn-sm btn-primary">+ Aggiungi</button>
+            </div>
+            <div id="qbm-items-list" class="qbm-items-list"></div>
+          </div>
+
+          <div class="form-group full">
+            <label for="qbm-notes">Note Kit <span class="opt">(opz. — imballaggio, istruzioni)</span></label>
+            <textarea id="qbm-notes" class="form-control" style="min-height:46px;" placeholder="Es. Imbustare insieme con viti M5..."></textarea>
+          </div>
+        </div>
+      </form>
+      <div class="modal-footer qm-modal-footer">
+        <label class="pv-bambu-chk qbm-save-tpl-chk">
+          <input type="checkbox" id="qbm-save-tpl"> Salva come modello Kit riutilizzabile
+        </label>
+        <div class="qm-footer-right">
+          <button type="button" class="btn btn-sm" data-close-modal="bundle-modal">Annulla</button>
+          <button type="submit" form="bundle-form" class="btn btn-sm btn-primary" id="btn-qbm-save">Crea Kit in coda</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================================================
        MULTI-PAGE COMMERCIAL CATALOG PDF GENERATOR MODAL
   ========================================================== -->
   <div id="catalog-pdf-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" style="z-index:190;">
@@ -2731,24 +2984,24 @@
   <div id="toast-container" class="toast-container"></div>
 
   <!-- External MV3 Scripts -->
-  <script src="platform.js?v=9.3.18"></script>
-  <script src="db.js?v=9.3.18"></script>
-  <script src="combobox.js?v=9.3.18"></script>
-  <script src="parser3mf.js?v=9.3.18"></script>
-  <script src="viewer3d.js?v=9.3.18"></script>
-  <script src="qrcode.js?v=9.3.18"></script>
-  <script src="fuzzy_search.js?v=9.3.18"></script>
-  <script src="sync_merge.js?v=9.3.18"></script>
-  <script src="drive_sync.js?v=9.3.18"></script>
-  <script src="spoolmandb.js?v=9.3.18"></script>
-  <script src="team_config.js?v=9.3.18"></script>
-  <script src="app.js?v=9.3.18"></script>
+  <script src="platform.js?v=9.3.20"></script>
+  <script src="db.js?v=9.3.20"></script>
+  <script src="combobox.js?v=9.3.20"></script>
+  <script src="parser3mf.js?v=9.3.20"></script>
+  <script src="viewer3d.js?v=9.3.20"></script>
+  <script src="qrcode.js?v=9.3.20"></script>
+  <script src="fuzzy_search.js?v=9.3.20"></script>
+  <script src="sync_merge.js?v=9.3.20"></script>
+  <script src="drive_sync.js?v=9.3.20"></script>
+  <script src="spoolmandb.js?v=9.3.20"></script>
+  <script src="team_config.js?v=9.3.20"></script>
+  <script src="app.js?v=9.3.20"></script>
   <!-- v9.3.13 Instant App: qr_decoder, barcode1d, color_matcher, spool_recognizer, client_card_share caricati on-demand da PVLazy -->
-  <script src="pwa.js?v=9.3.18"></script>
-  <script src="layout_v8.js?v=9.3.18"></script>
-  <script src="bambu_bridge.js?v=9.3.18"></script>
-  <script src="updater.js?v=9.3.18"></script>
-  <script src="dashboard.js?v=9.3.18"></script>
-  <script src="showroom.js?v=9.3.18"></script>
+  <script src="pwa.js?v=9.3.20"></script>
+  <script src="layout_v8.js?v=9.3.20"></script>
+  <script src="bambu_bridge.js?v=9.3.20"></script>
+  <script src="updater.js?v=9.3.20"></script>
+  <script src="dashboard.js?v=9.3.20"></script>
+  <script src="showroom.js?v=9.3.20"></script>
 </body>
 </html>

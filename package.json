@@ -1,6 +1,6 @@
 {
   "name": "partvault-studio-desktop",
-  "version": "9.3.18",
+  "version": "9.3.20",
   "private": true,
   "description": "PartVault Studio Desktop (Tauri v2) con bridge live Bambu Lab LAN MQTT/TLS",
   "scripts": {

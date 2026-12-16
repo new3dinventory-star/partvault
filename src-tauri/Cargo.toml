@@ -1,6 +1,6 @@
 [package]
 name = "partvault-studio"
-version = "9.3.18"
+version = "9.3.20"
 description = "PartVault Studio — Officina 3D Desktop con monitoraggio live Bambu Lab LAN"
 authors = ["PartVault Studio"]
 edition = "2021"

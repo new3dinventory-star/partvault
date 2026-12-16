@@ -1,3 +1,18 @@
+# PartVault Studio v9.3.20 — Parco Macchine & Ordini in Kit / Bundle
+
+## Novità v9.3.20 — Redesign *Impostazioni → Stampanti* ("Parco Macchine")
+- **Card "Parco Macchine" pulite:** al posto della vecchia lista grezza con input sparsi e form fisso in fondo, ogni stampante ora è una card pulita con pallino di stato live LAN, specifiche (piatto, diametro ugello, W, usura, IP), barra manutenzione con reset rapido e azioni ordinate (**Configura**, **Bambu LAN**, menu **⋯** con *Predefinita*, *Duplica*, *Riconnetti LAN*, *Elimina*).
+- **Riepilogo Parco Macchine in testata:** numero stampanti, macchine collegate in LAN, ore stampate totali e stato manutenzione a colpo d'occhio.
+- **Modale di configurazione a 3 schede (`#printer-modal`):**
+  - **Generale & Piatto:** selezione modello rapido con compilazione automatica di volume X/Y/Z, potenza (W) e usura (€/stampa), più diametro ugello montato (`0.2` / `0.4` / `0.6` / `0.8 mm`) e note macchina.
+  - **Manutenzione:** barra avanzamento, preset rapidi intervallo (`150h` / `300h` / `500h` / `Off`), ore dal reset, data ultimo tagliando e checklist interattiva dei controlli.
+  - **Bambu Lab LAN:** IP, Seriale, Access Code mascherato senza trigger del gestore password di Chrome (`pv-secret-input`), stato connessione live, tasto **Riconnetti** e toggle automazioni coda.
+
+## Novità v9.3.19 — Ordini in Kit / Bundle
+- **Card Kit aggregata nella Bacheca Ordini** con mini-anteprime sovrapposte, barra componenti pronti, checklist interattiva interna, prezzo unico del Kit, modelli Kit salvabili e prelievo intelligente **Da stock** per i ricambi già a scaffale.
+
+---
+
 # PartVault Studio v9.3.18 — Filamenti "Scaffale"
 
 ## Novità v9.3.18 — Filamenti "Scaffale" (Bridge invariato `v9.3.13`)

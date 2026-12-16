@@ -331,9 +331,21 @@ window.PVBambuBridge = (() => {
       const next = tmp.firstElementChild;
       if (next) root.replaceWith(next);
     }
-    // 2) Patch Settings printer live status badges if visible
+    // 2) Patch Settings printer live status dots & badges if visible
+    document.querySelectorAll('[data-bambu-dot]').forEach((dot) => {
+      const pid = dot.dataset.bambuDot;
+      const s = liveMap.get(pid);
+      dot.classList.remove('is-online', 'is-running', 'is-pause', 'is-offline');
+      if (isDesktop() && s && s.connected) {
+        const gs = String(s.gcodeState || '').toUpperCase();
+        dot.classList.add(gs === 'RUNNING' || gs === 'PREPARE' ? 'is-running' : gs === 'PAUSE' ? 'is-pause' : 'is-online');
+      } else if (s) {
+        dot.classList.add('is-offline');
+      }
+    });
     document.querySelectorAll('[data-bambu-status-badge]').forEach((el) => {
       const pid = el.dataset.bambuStatusBadge;
+      if (!pid) return;
       const s = liveMap.get(pid);
       if (!isDesktop()) {
         el.textContent = 'Attivo solo su App Desktop';
