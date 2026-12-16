@@ -5418,3 +5418,138 @@ html body.is-pwa .queue-card.q-card-v2.is-dragging {
 /* v9.3.17 — PIN e chiavi mascherati senza type="password" (niente avvisi del gestore password di Chrome) */
 input.pv-secret-input{-webkit-text-security:disc;text-security:disc}
 input.pv-secret-input::placeholder{-webkit-text-security:none}
+
+/* =========================================================================
+   v9.3.17 — Correzioni di visualizzazione (verifica grafica su 4 larghezze × 2 temi)
+   ========================================================================= */
+
+/* 1) Il banner "Installa PartVault" (fisso in basso a destra su schermi larghi) stava SOPRA
+      finestre e schede (z-index 350 contro 120-150) e copriva "Salva ricambio", "Salva ordine",
+      "Salva filamento" e i pulsanti della scheda articolo. Ora resta sotto finestre e schede. */
+@media (min-width: 1181px){
+  .pwa-install-banner{z-index:100}
+  /* con una scheda o finestra aperta (anche la scheda articolo agganciata a destra) il banner si toglie di mezzo */
+  html body.pv-modal-open .pwa-install-banner{display:none}
+  /* spazio in fondo alla pagina: l'ultimo contenuto può sempre uscire da sotto il banner */
+  html body:has(#pwa-install-banner) .workspace.view-section{padding-bottom:120px}
+  /* 2a) Avvisi (toast) e banner occupavano lo stesso angolo: gli avvisi salgono sopra il banner */
+  html body:has(#pwa-install-banner) .toast-container{bottom:calc(18px + 96px)}
+}
+
+/* 2b) Telefono: l'avviso finiva sotto il pulsante tondo "Scansiona" della barra in basso */
+@media (max-width: 760px){
+  html body.is-pwa{--pv-toast-bottom:calc(var(--pv-nav-h) + 40px + env(safe-area-inset-bottom))}
+  html body.is-pwa.client-mode{--pv-toast-bottom:16px}
+}
+
+/* 4) Bacheca Ordini: un nome cliente lungo usciva dalla card e invadeva la colonna accanto */
+.queue-card .q2-meta{width:100%;min-width:0;max-width:100%}
+.queue-card .q-chip{min-width:0}
+.q-chip-client{display:block}
+
+/* 5) Dashboard: i nomi lunghi in "Sotto scorta" / "Da consegnare" uscivano dalla card */
+.pv-dash-row-main > strong,.pv-dash-row-main > small{max-width:100%}
+
+/* 7) Telefono: nell'editor il titolo restava "N…" — il codice è già nel campo "Codice ricambio" */
+@media (max-width: 520px){
+  body.is-pwa .drawer-title-group .id-chip{display:none}
+  body.is-pwa #btn-editor-mode-toggle{padding:0 10px;font-size:12.5px;white-space:nowrap;flex:0 0 auto}
+}
+
+/* 9) Impostazioni → Stampanti: sotto ~1100 px la colonna dati era schiacciata dai pulsanti
+      (Z a capo, barra manutenzione compressa): ora i pulsanti vanno sotto */
+.printer-item-col{min-width:min(100%, 520px)}
+
+/* 10) Contrasto testo/sfondo sotto la soglia di leggibilità */
+html[data-theme="dark"] .qm-priority-seg .seg-btn.is-urgent.active{background:#C2362F !important;border-color:#C2362F !important;color:#fff !important}
+.pv-search-filter-pill{color:var(--text)}
+html[data-theme="light"] body.is-pwa .btn-restock-link.urgent,html:not([data-theme="dark"]) .btn-restock-link.urgent{color:#8A3D0A}
+html[data-theme="dark"] body .btn-restock-link.urgent{color:#F7A472}
+html[data-theme="dark"] .printer-bed-inline-lbl,html[data-theme="dark"] .printer-bed-unit,html[data-theme="dark"] .printer-inline-edit{color:var(--text-secondary)}
+
+/* =========================================================================
+   v9.3.18 — Filamenti: una card per FILAMENTO con le sue bobine
+   ========================================================================= */
+.filaments-grid.fg-list:not(.hidden){display:flex !important;flex-direction:column;gap:10px;grid-template-columns:none}
+.fil-material-chips{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px}
+#fil-kpi-row.kpi-collapsed + #fil-reliability-panel{display:none !important}
+@media (min-width: 761px){
+  #view-filaments .toolbar:not(.fil-show-more) .toolbar-controls > select:not(#fil-sort-select){display:none}
+}
+@media (max-width: 760px){ .fil-more-filters-btn{display:none} }
+
+.fg-card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-card, 12px);overflow:hidden}
+.fg-card.lvl-warn{border-color:rgb(194 90 18 / .35)}
+.fg-card.lvl-err{border-color:rgb(185 48 42 / .4)}
+.fg-head{all:unset;box-sizing:border-box;width:100%;display:flex;align-items:center;gap:14px;padding:14px 16px 10px;cursor:pointer}
+.fg-head:focus-visible{outline:2px solid var(--primary-ring, var(--primary));outline-offset:-2px;border-radius:var(--radius-card, 12px)}
+.fg-swatch{flex:0 0 44px;width:44px;height:44px;border-radius:50%;background:conic-gradient(var(--c) var(--p), rgba(127,127,127,.22) 0);display:grid;place-items:center}
+.fg-swatch::after{content:"";width:30px;height:30px;border-radius:50%;background:var(--c);box-shadow:0 0 0 3px var(--surface), inset 0 0 0 1px rgba(0,0,0,.12)}
+.fg-title{flex:1 1 auto;min-width:0;display:flex;flex-direction:column}
+.fg-title strong{font-size:15.5px;font-weight:700;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fg-title small{font-size:12.5px;color:var(--text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fg-badges{display:flex;gap:6px;flex:0 0 auto}
+.fg-badge{font-size:11.5px;font-weight:700;padding:2px 8px;border-radius:999px;white-space:nowrap}
+.fg-badge.is-warn{background:var(--warning-soft);color:var(--warning)}
+.fg-badge.is-err{background:var(--danger-soft);color:var(--danger)}
+.fg-badge.is-info{background:var(--violet-soft);color:var(--violet)}
+.fg-total{flex:0 0 auto;display:flex;flex-direction:column;align-items:flex-end;text-align:right}
+.fg-total strong{font-size:17px;font-weight:800;color:var(--text);font-variant-numeric:tabular-nums}
+.fg-total small{font-size:12px;color:var(--text-muted);white-space:nowrap}
+.fg-caret{flex:0 0 28px;width:28px;height:28px;border-radius:8px;display:grid;place-items:center;color:var(--text-muted);background:var(--surface-2);transition:transform .2s var(--ease, ease)}
+.fg-caret::before{content:"";width:7px;height:7px;margin-top:-4px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(45deg)}
+.fg-card.is-open .fg-caret{transform:rotate(180deg)}
+.fg-bar{display:flex;align-items:center;gap:10px;padding:0 16px 12px 74px;font-size:12.5px;color:var(--text-secondary)}
+.fg-info{flex:1 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fg-acts{display:flex;align-items:center;gap:6px;flex:0 0 auto}
+.fg-body{container-type:inline-size;display:none;border-top:1px solid var(--border);padding:10px 16px 14px;background:var(--surface-2);gap:6px;flex-direction:column}
+.fg-card.is-open .fg-body{display:flex}
+.fg-hint{font-size:12.5px;color:var(--text-secondary);padding:2px 2px 6px}
+.fg-spool{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:8px 10px}
+.fg-spool.is-in-uso{border-color:rgb(var(--primary-rgb) / .55);box-shadow:inset 3px 0 0 var(--primary)}
+.fg-spool.is-esaurita{background:var(--surface-2)}
+.fg-spool.is-esaurita .fg-spool-track{opacity:.5}
+.fg-spool.is-esaurita .fg-spool-state{color:var(--text-secondary)}
+.fg-spool-main{display:grid;grid-template-columns:150px 150px minmax(60px, 1fr) 104px auto;grid-template-areas:"code state track g acts";align-items:center;gap:12px}
+.fg-spool-code{grid-area:code}.fg-spool-state{grid-area:state}.fg-spool-track{grid-area:track}.fg-spool-g{grid-area:g}.fg-spool-acts{grid-area:acts}
+@container (max-width: 860px){
+  .fg-spool-main{grid-template-columns:150px minmax(0, 1fr) auto;grid-template-areas:"code state g" "track track acts";gap:8px 12px}
+}
+@container (max-width: 520px){
+  .fg-spool-main{grid-template-columns:minmax(0, 1fr) auto;grid-template-areas:"code g" "state state" "track track" "acts acts";gap:6px 10px}
+  .fg-spool-acts{flex-wrap:wrap}
+  .fg-spool-acts .btn{flex:1 1 auto;min-height:36px}
+}
+.fg-spool-code{justify-self:start;max-width:100%;font:600 11.5px/1.5 var(--mono);padding:2px 8px;border-radius:6px;background:var(--surface-3);color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fg-spool.is-in-uso .fg-spool-code{background:var(--primary-soft);color:var(--text);box-shadow:inset 0 0 0 1px var(--primary)}
+.fg-spool-state{font-size:12.5px;font-weight:600;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fg-spool.is-in-uso .fg-spool-state{color:var(--primary)}
+.fg-spool-track{height:7px;border-radius:999px;background:var(--surface-3);overflow:hidden}
+.fg-spool-fill{display:block;height:100%;border-radius:inherit;background:var(--success)}
+.fg-spool-fill.warn{background:var(--warning)}
+.fg-spool-fill.err{background:var(--danger)}
+.fg-spool-g{font:600 12px/1 var(--mono);color:var(--text-secondary);text-align:right;white-space:nowrap}
+.fg-spool-acts{display:flex;gap:4px}
+.fg-spool-buy{margin-top:6px;padding-top:6px;border-top:1px dashed var(--border);font-size:12px;color:var(--text-secondary)}
+.fil-buy-head{margin-top:4px;margin-bottom:-6px}
+.fil-buy-head label{font-weight:700}
+.fil-field-hint{display:block;margin-top:4px;font-size:12px;color:var(--text-muted)}
+@media (max-width: 760px){
+  .fg-head{flex-wrap:wrap;gap:10px 12px;padding:12px 12px 8px}
+  .fg-swatch{flex-basis:38px;width:38px;height:38px}
+  .fg-swatch::after{width:26px;height:26px}
+  .fg-title{flex:1 1 0}
+  .fg-caret{order:2}
+  .fg-total{order:3;flex:1 1 100%;flex-direction:row;align-items:baseline;gap:8px;padding-left:50px;text-align:left}
+  .fg-badges{order:4;flex-basis:100%;padding-left:50px}
+  .fg-badges:empty{display:none}
+  .fg-bar{padding:0 12px 10px 12px;flex-wrap:wrap}
+  .fg-info{flex-basis:100%;order:3;white-space:normal}
+  .fg-acts{margin-left:auto}
+  .fg-body{padding:8px 10px 12px}
+}
+
+#fil-material-chips .fil-color-chip.active{color:var(--text);border-color:var(--primary)}
+#fil-material-chips .fil-color-chip.active .chip-cnt{color:var(--text)}
+.fg-swatch{box-shadow:0 0 0 1px var(--border)}
+html[data-theme="dark"] .fg-swatch::after{box-shadow:0 0 0 3px var(--surface), inset 0 0 0 1px rgba(255,255,255,.22)}

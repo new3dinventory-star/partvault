@@ -461,31 +461,27 @@
   function renderFilamentAvailabilityAlert(el, filId) {
     if (!el) return;
     const f = findFilamentById(filId);
-    if (!f) {
+    const g = f ? getFilamentGroupOf(filId) : null;
+    if (!f || !g || (g.level === 'ok' && !g.ordered)) {
       el.classList.add('hidden');
       el.innerHTML = '';
       return;
     }
-    const st = normalizeFilamentAvailability(f.availability);
-    if (st === 'Disponibile') {
-      el.classList.add('hidden');
-      el.innerHTML = '';
-      return;
-    }
-    const cls = st === 'Esaurito' ? 'err' : st === 'In esaurimento' ? 'warn' : 'info';
+    const cls = g.level === 'err' ? 'err' : g.level === 'warn' ? 'warn' : 'info';
     el.className = 'fil-avail-alert ' + cls;
     el.innerHTML = '';
 
     const msg = document.createElement('span');
-    msg.textContent = st === 'Esaurito'
-      ? `Attenzione: filamento ${f.code} attualmente ESAURITO.`
-      : st === 'In esaurimento'
-        ? `Scorta ridotta: filamento ${f.code} in esaurimento.`
-        : `Filamento ${f.code} attualmente in ordine (in arrivo).`;
+    const nSp = g.active > 1 ? ` su ${g.active} bobine` : '';
+    msg.textContent = g.level === 'err'
+      ? `Attenzione: filamento ${g.code} FINITO (nessuna bobina con filamento residuo).`
+      : g.level === 'warn'
+        ? `Scorta ridotta: filamento ${g.code}, restano ${Math.round(g.remaining)} g${nSp}.`
+        : `Filamento ${g.code}: bobine in ordine (in arrivo).`;
     el.appendChild(msg);
 
-    const safeUrl = sanitizeExternalUrl(f.purchaseUrl);
-    if (safeUrl) {
+    const safeUrl = g.purchaseUrl || sanitizeExternalUrl(f.purchaseUrl);
+    if (safeUrl && g.level !== 'ok') {
       const a = document.createElement('a');
       a.href = safeUrl;
       a.target = '_blank';
@@ -518,6 +514,149 @@
     const pct = Math.max(0, Math.min(100, Math.round((remaining / initial) * 100)));
     const level = remaining <= 0 ? 'err' : (remaining <= threshold ? 'warn' : 'ok');
     return { initial, remaining: Math.round(remaining * 10) / 10, threshold, tare, pct, level };
+  }
+
+  // ---------- v9.3.18 Filamenti raggruppati: FILAMENTO (marca + materiale + colore) → BOBINE ----------
+  // Ogni record di state.filaments resta una bobina fisica (dati, sync, QR, pesata, barcode e
+  // riconoscimento invariati). Il "filamento" si ricava raggruppando le bobine uguali: così
+  // dispositivi non aggiornati continuano a funzionare e non serve migrare i dati.
+  function normFilKeyPart(v) {
+    return String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+  }
+
+  function filamentGroupKey(f) {
+    if (!f) return '';
+    return [normFilKeyPart(f.model), normFilKeyPart(f.type), normFilKeyPart(f.colorName) || normFilKeyPart(f.colorHex)].join('|');
+  }
+
+  function filamentBaseCode(code) {
+    return String(code || '').replace(/-\d{2}$/, '');
+  }
+
+  const SPOOL_STATE_RANK = { 'in-uso': 0, 'aperta': 1, 'sigillata': 2, 'esaurita': 3 };
+  const SPOOL_STATE_LABEL = { 'in-uso': 'In uso', 'aperta': 'Aperta', 'sigillata': 'Sigillata', 'esaurita': 'Finita' };
+
+  function filamentSpoolState(f, m = null) {
+    const met = m || getFilamentSpoolMetrics(f);
+    if (met.remaining <= 0) return 'esaurita';
+    if (f.inUse) return 'in-uso';
+    if (met.remaining < met.initial - 0.5) return 'aperta';
+    return 'sigillata';
+  }
+
+  function buildFilamentGroups(spools) {
+    const map = new Map();
+    for (const f of spools || []) {
+      if (!f) continue;
+      const k = filamentGroupKey(f);
+      if (!map.has(k)) map.set(k, []);
+      map.get(k).push(f);
+    }
+    const groups = [];
+    for (const [key, list] of map) {
+      const rows = list.map((f) => {
+        const m = getFilamentSpoolMetrics(f);
+        return { f, m, state: filamentSpoolState(f, m) };
+      });
+      rows.sort((a, b) => (SPOOL_STATE_RANK[a.state] - SPOOL_STATE_RANK[b.state])
+        || (a.state === 'aperta' ? a.m.remaining - b.m.remaining : 0)
+        || String(a.f.code || '').localeCompare(String(b.f.code || ''), 'it'));
+      const rep = (rows.find((r) => r.state !== 'esaurita') || rows[0]).f;
+      let remaining = 0, initial = 0, threshold = 0, value = 0, priceW = 0, priceSum = 0;
+      let sealed = 0, open = 0, empty = 0, ordered = 0;
+      const locations = [];
+      let purchaseUrl = '';
+      for (const r of rows) {
+        remaining += r.m.remaining;
+        initial += r.m.initial;
+        threshold = Math.max(threshold, r.m.threshold);
+        const pk = r.f.pricePerKg !== '' && r.f.pricePerKg !== null && r.f.pricePerKg !== undefined && !isNaN(Number(r.f.pricePerKg)) ? Number(r.f.pricePerKg) : null;
+        if (pk !== null) {
+          value += (r.m.remaining / 1000) * pk;
+          priceSum += pk * r.m.initial;
+          priceW += r.m.initial;
+        }
+        if (r.state === 'esaurita') empty++;
+        else if (r.state === 'sigillata') sealed++;
+        else open++;
+        if (normalizeFilamentAvailability(r.f.availability) === 'In ordine') ordered++;
+        const loc = String(r.f.location || '').trim();
+        if (loc && r.state !== 'esaurita' && !locations.includes(loc)) locations.push(loc);
+        if (!purchaseUrl) purchaseUrl = sanitizeExternalUrl(r.f.purchaseUrl) || '';
+      }
+      remaining = Math.round(remaining * 10) / 10;
+      const level = remaining <= 0 ? 'err' : (remaining <= threshold ? 'warn' : 'ok');
+      const codes = rows.map((r) => String(r.f.code || '')).filter(Boolean).sort((a, b) => a.length - b.length || a.localeCompare(b));
+      groups.push({
+        key, rows, rep,
+        code: filamentBaseCode(codes[0] || rep.code),
+        model: rep.model || '', type: rep.type || '', colorName: rep.colorName || '', colorHex: rep.colorHex || '#6b7280',
+        remaining, initial, threshold, level,
+        pct: initial > 0 ? Math.max(0, Math.min(100, Math.round((remaining / initial) * 100))) : 0,
+        count: rows.length, active: rows.length - empty, sealed, open, empty, ordered,
+        inUse: (rows.find((r) => r.state === 'in-uso') || null),
+        value: Math.round(value * 100) / 100,
+        pricePerKg: priceW > 0 ? Math.round((priceSum / priceW) * 100) / 100 : null,
+        purchaseUrl, locations,
+        grade: normalizeReliabilityGrade(rep.reliabilityGrade)
+      });
+    }
+    return groups;
+  }
+
+  function getFilamentGroups() {
+    return buildFilamentGroups(getActiveFilaments());
+  }
+
+  // Gruppo a cui appartiene una bobina (anche se quella bobina è stata eliminata: conta il suo filamento)
+  function getFilamentGroupOf(filId) {
+    if (!filId) return null;
+    const f = (state.filaments || []).find((x) => x && x.id === filId);
+    if (!f) return null;
+    const key = filamentGroupKey(f);
+    const spools = getActiveFilaments().filter((x) => filamentGroupKey(x) === key);
+    return spools.length ? buildFilamentGroups(spools)[0] : null;
+  }
+
+  // Come getFilamentSpoolMetrics, ma sommando tutte le bobine dello stesso filamento
+  function getFilamentGroupMetrics(fil) {
+    const g = fil ? getFilamentGroupOf(fil.id) : null;
+    if (!g) return Object.assign({ code: fil ? fil.code : '', count: 1 }, getFilamentSpoolMetrics(fil));
+    return { initial: g.initial, remaining: g.remaining, threshold: g.threshold, tare: null, pct: g.pct, level: g.level, code: g.code, count: g.active || g.count };
+  }
+
+  // Ordine di consumo: prima la bobina "in uso" scelta dall'operatore, poi quella collegata,
+  // poi le aperte (dalla più vuota) e infine le sigillate. Le bobine finite si saltano.
+  function resolveConsumptionOrder(filId) {
+    const g = getFilamentGroupOf(filId);
+    const own = (state.filaments || []).find((x) => x && x.id === filId && !x.deleted) || null;
+    if (!g) return own ? [own] : [];
+    const usable = g.rows.filter((r) => r.state !== 'esaurita').map((r) => r.f);
+    const out = [];
+    const inUse = usable.find((f) => f.inUse);
+    if (inUse) out.push(inUse);
+    if (own && usable.includes(own) && !out.includes(own)) out.push(own);
+    for (const f of usable) if (!out.includes(f)) out.push(f);
+    if (!out.length && own) out.push(own);
+    return out;
+  }
+
+  async function setFilamentSpoolInUse(filId) {
+    const f = findFilamentById(filId);
+    if (!f) return;
+    const key = filamentGroupKey(f);
+    const now = new Date().toISOString();
+    for (const x of getActiveFilaments()) {
+      if (filamentGroupKey(x) !== key) continue;
+      const want = x.id === filId;
+      if (!!x.inUse !== want) {
+        x.inUse = want;
+        x.updatedAt = now;
+      }
+    }
+    await saveFilamentsToStorage(true);
+    if (state.activeView === 'filaments') renderFilamentsView();
+    showToast(`Bobina ${f.code} impostata come "in uso".`, 'success');
   }
 
   async function loadFilaments() {
@@ -5247,7 +5386,7 @@
         metaRow.appendChild(pt);
       }
       if (fil) {
-        const spM = getFilamentSpoolMetrics(fil);
+        const spM = getFilamentGroupMetrics(fil);
         const lowForJob = totalGrams > 0 && spM.remaining < totalGrams;
         const fc = document.createElement('span');
         fc.className = 'filament-chip q-chip-fil' + (lowForJob ? ' is-short' : '');
@@ -5256,9 +5395,9 @@
         sw.style.background = fil.colorHex || '#6b7280';
         const tx = document.createElement('span');
         tx.textContent = lowForJob
-          ? `${fil.code} · ${Math.round(spM.remaining)}/${Math.round(totalGrams)}g!`
-          : `${fil.code}${totalGrams > 0 ? ' · ' + Math.round(totalGrams) + 'g' : ''}`;
-        fc.title = `${fil.model || ''} ${fil.type || ''} ${fil.colorName || ''} — residuo ${Math.round(spM.remaining)} g (${fil.location || 'n.d.'})`;
+          ? `${spM.code} · ${Math.round(spM.remaining)}/${Math.round(totalGrams)}g!`
+          : `${spM.code}${totalGrams > 0 ? ' · ' + Math.round(totalGrams) + 'g' : ''}`;
+        fc.title = `${fil.model || ''} ${fil.type || ''} ${fil.colorName || ''} — residuo ${Math.round(spM.remaining)} g${spM.count > 1 ? ' su ' + spM.count + ' bobine' : ''} (${fil.location || 'n.d.'})`;
         fc.append(sw, tx);
         metaRow.appendChild(fc);
       } else if (part && getPartMaterial(part)) {
@@ -5545,9 +5684,9 @@
 
         const tdFil = document.createElement('td');
         if (fil) {
-          const spM = getFilamentSpoolMetrics(fil);
+          const spM = getFilamentGroupMetrics(fil);
           const short = totalGrams > 0 && spM.remaining < totalGrams;
-          tdFil.innerHTML = `<span class="filament-chip q-chip-fil${short ? ' is-short' : ''}"><span class="spool-swatch-sm" style="background:${escapeHtml(fil.colorHex || '#6b7280')}"></span><span>${escapeHtml(fil.code)}${totalGrams > 0 ? ' · ' + Math.round(totalGrams) + 'g' : ''}</span></span>`;
+          tdFil.innerHTML = `<span class="filament-chip q-chip-fil${short ? ' is-short' : ''}"><span class="spool-swatch-sm" style="background:${escapeHtml(fil.colorHex || '#6b7280')}"></span><span>${escapeHtml(spM.code || fil.code)}${totalGrams > 0 ? ' · ' + Math.round(totalGrams) + 'g' : ''}</span></span>`;
         } else {
           tdFil.textContent = part ? (getPartMaterial(part) || '—') : '—';
         }
@@ -5719,14 +5858,14 @@
     const unitWeight = part && part.weight !== '' && part.weight !== null && !isNaN(Number(part.weight)) ? Number(part.weight) : 0;
     const neededG = Math.round(qty * unitWeight * 10) / 10;
     if (filId) {
-      const fil = findFilamentById(filId);
+      const fil = findFilamentById(filId) || (state.filaments || []).find((x) => x && x.id === filId) || null;
       if (fil) {
-        const sp = getFilamentSpoolMetrics(fil);
-        const av = normalizeFilamentAvailability(fil.availability);
-        if (av === 'Esaurito' || sp.remaining <= 0) {
-          warnings.push(`• Bobina ${fil.code} (${fil.model} ${fil.colorName}) risulta ESAURITA (0 g residui).`);
-        } else if (neededG > 0 && sp.remaining < neededG) {
-          warnings.push(`• Filamento insufficiente su ${fil.code}: servono ~${neededG} g (${qty}×${unitWeight} g), restano ${Math.round(sp.remaining)} g.`);
+        const gm = getFilamentGroupMetrics(fil);
+        const nSp = gm.count > 1 ? ` su ${gm.count} bobine` : '';
+        if (gm.remaining <= 0) {
+          warnings.push(`• Filamento ${gm.code} (${fil.model} ${fil.colorName}) FINITO: nessuna bobina con filamento residuo.`);
+        } else if (neededG > 0 && gm.remaining < neededG) {
+          warnings.push(`• Filamento insufficiente (${gm.code}): servono ~${neededG} g (${qty}×${unitWeight} g), restano ${Math.round(gm.remaining)} g${nSp}.`);
         }
       }
     }
@@ -5806,31 +5945,44 @@
 
     const notesExtra = [];
 
-    // 1) Auto-deduct real filament consumption (qty x part weight) from assigned spool
+    // 1) Scala il filamento consumato (qty × peso pezzo). v9.3.18: dalla bobina "in uso" del
+    //    filamento; se finisce, il resto passa alla bobina successiva dello stesso filamento.
     const targetFilId = job.filamentId || (part && part.filamentId) || '';
     const unitWeight = part && part.weight !== '' && part.weight !== null && !isNaN(Number(part.weight)) ? Number(part.weight) : 0;
     const consumedGrams = Math.round(qty * unitWeight * 10) / 10;
     if (targetFilId && consumedGrams > 0 && !job.filamentDeductedGrams) {
-      const fil = findFilamentById(targetFilId);
-      if (fil) {
-        const sp = getFilamentSpoolMetrics(fil);
-        const nextRem = Math.max(0, Math.round((sp.remaining - consumedGrams) * 10) / 10);
-        fil.initialGrams = sp.initial;
-        fil.lowThresholdGrams = sp.threshold;
-        fil.remainingGrams = nextRem;
-        let stateNote = '';
-        if (nextRem <= 0) {
-          fil.availability = 'Esaurito';
-          stateNote = ' -> ESAURITO';
-        } else if (nextRem <= sp.threshold && normalizeFilamentAvailability(fil.availability) === 'Disponibile') {
-          fil.availability = 'In esaurimento';
-          stateNote = ' -> In esaurimento';
+      const order = resolveConsumptionOrder(targetFilId);
+      if (order.length) {
+        let left = consumedGrams;
+        const deds = [];
+        const opName = state.settings.operatorName || 'Operatore';
+        for (let i = 0; i < order.length && left > 0; i++) {
+          const fil = order[i];
+          const sp = getFilamentSpoolMetrics(fil);
+          const isLast = i === order.length - 1;
+          const take = isLast ? left : Math.min(left, sp.remaining);
+          if (take <= 0) continue;
+          const nextRem = Math.max(0, Math.round((sp.remaining - take) * 10) / 10);
+          const wasInUse = !!fil.inUse;
+          fil.initialGrams = sp.initial;
+          fil.lowThresholdGrams = sp.threshold;
+          fil.remainingGrams = nextRem;
+          if (nextRem <= 0) {
+            fil.availability = 'Esaurito';
+            fil.inUse = false;
+          } else if (nextRem <= sp.threshold && normalizeFilamentAvailability(fil.availability) === 'Disponibile') {
+            fil.availability = 'In esaurimento';
+          }
+          fil.updatedAt = now;
+          fil.updatedBy = opName;
+          const realTake = Math.round((sp.remaining - nextRem) * 10) / 10;
+          deds.push({ id: fil.id, g: realTake, wasInUse });
+          notesExtra.push(`Bobina ${fil.code}: -${realTake} g (residui ${nextRem} g${nextRem <= 0 ? ' -> FINITA' : ''})`);
+          left = Math.round((left - take) * 10) / 10;
         }
-        fil.updatedAt = now;
-        fil.updatedBy = state.settings.operatorName || 'Operatore';
         job.filamentDeductedGrams = consumedGrams;
+        job.filamentDeductions = deds.map((d) => ({ id: d.id, g: d.g, wasInUse: d.wasInUse }));
         await saveFilamentsToStorage(false);
-        notesExtra.push(`Bobina ${fil.code}: -${consumedGrams} g (residui ${nextRem} g${stateNote})`);
       }
     }
 
@@ -5879,16 +6031,22 @@
           }
         }
         if (!prevHadFil && job.filamentDeductedGrams && targetFilId) {
-          const fil = findFilamentById(targetFilId);
-          if (fil) {
+          const deds = Array.isArray(job.filamentDeductions) && job.filamentDeductions.length
+            ? job.filamentDeductions
+            : [{ id: targetFilId, g: job.filamentDeductedGrams, wasInUse: false }];
+          for (const d of deds) {
+            const fil = (state.filaments || []).find((x) => x && x.id === d.id);
+            if (!fil) continue;
             const sp = getFilamentSpoolMetrics(fil);
-            fil.remainingGrams = Math.round((sp.remaining + job.filamentDeductedGrams) * 10) / 10;
+            fil.remainingGrams = Math.round((sp.remaining + (Number(d.g) || 0)) * 10) / 10;
             if (fil.remainingGrams > sp.threshold) fil.availability = 'Disponibile';
             else if (fil.remainingGrams > 0) fil.availability = 'In esaurimento';
+            if (d.wasInUse) fil.inUse = true;
             fil.updatedAt = undoNow;
-            await saveFilamentsToStorage(false);
           }
+          await saveFilamentsToStorage(false);
           delete job.filamentDeductedGrams;
+          delete job.filamentDeductions;
         }
         if (!prevHadPrn && job.printerMinutesLogged && targetPrnId) {
           const prn = findPrinterById(targetPrnId);
@@ -5948,7 +6106,7 @@
       const reqG = Math.round(unitW * qty * 10) / 10;
       const fil = findFilamentById($('jq-filament-id') ? $('jq-filament-id').value : '');
       if (reqG > 0 && fil) {
-        const spM = getFilamentSpoolMetrics(fil);
+        const spM = getFilamentGroupMetrics(fil);
         const short = spM.remaining < reqG;
         wEl.textContent = `${formatGramsShort(reqG)} / ${Math.round(spM.remaining)}g`;
         wEl.classList.toggle('is-warn', short);
@@ -5996,8 +6154,9 @@
       : allActive;
 
     const activeColorObj = colors.find((c) => c.key === state.queueFilColorFilter);
+    const nGroups = buildFilamentGroups(filtered).length;
     const placeholder = activeColorObj
-      ? `— Solo colore ${activeColorObj.label} (${filtered.length} ${filtered.length === 1 ? 'bobina' : 'bobine'}) —`
+      ? `— Solo colore ${activeColorObj.label} (${nGroups} ${nGroups === 1 ? 'filamento' : 'filamenti'}) —`
       : '— Nessun filamento specificato —';
 
     fSel.innerHTML = '';
@@ -6006,21 +6165,11 @@
     ph.textContent = placeholder;
     fSel.appendChild(ph);
 
-    for (const f of filtered) {
-      const o = document.createElement('option');
-      o.value = f.id;
-      const st = normalizeFilamentAvailability(f.availability);
-      const tPart = f.type ? ` · ${f.type}` : '';
-      const stPart = st !== 'Disponibile' ? ` [${st.toUpperCase()}]` : '';
-      const spOpt = getFilamentSpoolMetrics(f);
-      o.textContent = `[${f.code}] ${f.model}${tPart} — ${f.colorName} (${spOpt.remaining}g) · ${f.location}${stPart}`;
-      fSel.appendChild(o);
-    }
-
-    if (filtered.some((f) => f.id === prev)) {
+    const groups = fillFilamentGroupOptions(fSel, filtered, prev);
+    if (groups.some((g) => g.rows.some((r) => r.f.id === prev))) {
       fSel.value = prev;
-    } else if (autoSelectSingle && state.queueFilColorFilter && filtered.length === 1) {
-      fSel.value = filtered[0].id;
+    } else if (autoSelectSingle && state.queueFilColorFilter && groups.length === 1) {
+      fSel.value = groups[0].rep.id;
     } else {
       fSel.value = '';
     }
@@ -6506,13 +6655,17 @@
   function getUniqueFilamentColors() {
     const active = getActiveFilaments();
     const map = new Map();
+    const seenGroups = new Set();
     for (const f of active) {
       const label = String(f.colorName || '').trim();
       if (!label) continue;
       const key = normalizeColorKey(label);
+      const gk = filamentGroupKey(f);
       if (!map.has(key)) {
         map.set(key, { key, label, hex: f.colorHex || '#6b7280', count: 1 });
-      } else {
+        seenGroups.add(gk);
+      } else if (!seenGroups.has(gk)) {
+        seenGroups.add(gk);
         map.get(key).count++;
       }
     }
@@ -6562,6 +6715,23 @@
     containerEl.appendChild(frag);
   }
 
+  // v9.3.18: i selettori elencano un FILAMENTO per riga (non ogni bobina). Il valore resta l'id di
+  // una bobina del gruppo: quella già collegata se c'è, altrimenti la bobina di riferimento.
+  function fillFilamentGroupOptions(selectEl, spools, prevId) {
+    const groups = buildFilamentGroups(spools).sort((a, b) => a.code.localeCompare(b.code, 'it'));
+    for (const g of groups) {
+      const opt = document.createElement('option');
+      const hasPrev = prevId && g.rows.some((r) => r.f.id === prevId);
+      opt.value = hasPrev ? prevId : g.rep.id;
+      const tPart = g.type ? ` · ${g.type}` : '';
+      const nPart = g.active > 1 ? ` · ${g.active} bobine` : '';
+      const stPart = g.level === 'err' ? ' [FINITO]' : g.level === 'warn' ? ' [SOTTO SCORTA]' : (g.ordered ? ' [IN ORDINE]' : '');
+      opt.textContent = `[${g.code}] ${g.model}${tPart} — ${g.colorName} (${Math.round(g.remaining)} g${nPart})${stPart}`;
+      selectEl.appendChild(opt);
+    }
+    return groups;
+  }
+
   function refreshFilamentPickerOptions(selectedId = null, { autoSelectSingle = false } = {}) {
     const sel = $('f-filament-id');
     if (!sel) return;
@@ -6578,8 +6748,9 @@
       : allActive;
 
     const activeColorObj = colors.find((c) => c.key === state.editorFilColorFilter);
+    const nGroups = buildFilamentGroups(filtered).length;
     const placeholder = activeColorObj
-      ? `— Solo colore ${activeColorObj.label} (${filtered.length} ${filtered.length === 1 ? 'bobina' : 'bobine'}) —`
+      ? `— Solo colore ${activeColorObj.label} (${nGroups} ${nGroups === 1 ? 'filamento' : 'filamenti'}) —`
       : '— Nessun filamento specifico collegato —';
 
     sel.innerHTML = '';
@@ -6588,22 +6759,14 @@
     phOpt.textContent = placeholder;
     sel.appendChild(phOpt);
 
-    for (const f of filtered) {
-      const opt = document.createElement('option');
-      opt.value = f.id;
-      const st = normalizeFilamentAvailability(f.availability);
-      const tPart = f.type ? ` · ${f.type}` : '';
-      const stPart = st !== 'Disponibile' ? ` [${st.toUpperCase()}]` : '';
-      const spOpt = getFilamentSpoolMetrics(f);
-      opt.textContent = `[${f.code}] ${f.model}${tPart} — ${f.colorName} (${spOpt.remaining}g) · ${f.location}${stPart}`;
-      sel.appendChild(opt);
-    }
+    const groups = fillFilamentGroupOptions(sel, filtered, prev);
+    const prevGroup = groups.find((g) => g.rows.some((r) => r.f.id === prev));
 
-    if (filtered.some((f) => f.id === prev)) {
+    if (prevGroup) {
       sel.value = prev;
-    } else if (autoSelectSingle && state.editorFilColorFilter && filtered.length === 1) {
-      sel.value = filtered[0].id;
-      applySelectedFilamentToEditor(filtered[0].id);
+    } else if (autoSelectSingle && state.editorFilColorFilter && groups.length === 1) {
+      sel.value = groups[0].rep.id;
+      applySelectedFilamentToEditor(groups[0].rep.id);
     } else {
       sel.value = '';
     }
@@ -6630,9 +6793,9 @@
     const dot = document.createElement('span');
     dot.className = 'spool-swatch-sm';
     dot.style.background = f.colorHex || '#6b7280';
-    const st = normalizeFilamentAvailability(f.availability);
+    const gm = getFilamentGroupMetrics(f);
     const txt = document.createElement('span');
-    txt.textContent = `${f.colorName} · ${f.location} · ${st}`;
+    txt.textContent = `${f.colorName} · ${Math.round(gm.remaining)} g${gm.count > 1 ? ' su ' + gm.count + ' bobine' : ''}${f.location ? ' · ' + f.location : ''}`;
     badge.append(dot, txt);
     badge.classList.remove('hidden');
   }
@@ -6703,9 +6866,14 @@
     const pvSearch = window.PVSearch || null;
     const scoreMap = q ? new Map() : null;
     const active = getActiveFilaments();
+    const reorderKeys = state.filAvailabilityFilter === 'reorder'
+      ? new Set(buildFilamentGroups(active).filter((g) => g.level !== 'ok').map((g) => g.key))
+      : null;
     const list = active.filter((f) => {
       const st = normalizeFilamentAvailability(f.availability);
-      if (state.filAvailabilityFilter !== 'all' && st !== state.filAvailabilityFilter) return false;
+      if (reorderKeys) {
+        if (!reorderKeys.has(filamentGroupKey(f))) return false;
+      } else if (state.filAvailabilityFilter !== 'all' && st !== state.filAvailabilityFilter) return false;
       if (state.filTypeFilter && (f.type || '').trim() !== state.filTypeFilter) return false;
       if (state.filModelFilter && (f.model || '').trim() !== state.filModelFilter) return false;
       if (state.filColorFilter && normalizeColorKey(f.colorName) !== state.filColorFilter) return false;
@@ -6787,7 +6955,7 @@
     const chips = [];
     if (state.filAvailabilityFilter !== 'all') {
       chips.push({
-        label: `Stato: ${state.filAvailabilityFilter}`,
+        label: `Stato: ${state.filAvailabilityFilter === 'reorder' ? 'Da riordinare' : state.filAvailabilityFilter}`,
         clear: () => {
           state.filAvailabilityFilter = 'all';
           $('fil-availability-filters').querySelectorAll('.seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.favail === 'all'));
@@ -7020,6 +7188,227 @@
     grid.replaceChildren(frag);
   }
 
+  // ---------- v9.3.18 Card filamento con le sue bobine ----------
+  if (!state.filOpenGroups) state.filOpenGroups = new Set();
+
+  function fgEl(tag, cls, text) {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined && text !== null) e.textContent = text;
+    return e;
+  }
+
+  function formatFilamentGrams(g) {
+    const n = Math.max(0, Number(g) || 0);
+    return n >= 1000 ? `${(n / 1000).toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} kg` : `${Math.round(n)} g`;
+  }
+
+  function formatPurchaseDate(d) {
+    if (!d) return '';
+    const dt = new Date(String(d).length <= 10 ? `${d}T00:00:00` : d);
+    return isNaN(dt.getTime()) ? String(d) : dt.toLocaleDateString('it-IT');
+  }
+
+  function buildFilamentGroupCard(g, idx, autoOpen) {
+    const isOpen = autoOpen || state.filOpenGroups.has(g.key);
+    const card = fgEl('article', 'fg-card' + (isOpen ? ' is-open' : '') + (g.level !== 'ok' ? ' lvl-' + g.level : '') + (idx < 12 ? ' pv-card-enter' : ''));
+    if (idx < 12) card.style.setProperty('--stagger-i', String(idx));
+
+    // Testata (apre/chiude la card)
+    const head = fgEl('button', 'fg-head');
+    head.type = 'button';
+    head.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+    const sw = fgEl('span', 'fg-swatch');
+    sw.style.setProperty('--c', g.colorHex || '#6b7280');
+    sw.style.setProperty('--p', `${g.pct}%`);
+    sw.title = `${g.pct}% del filamento acquistato ancora disponibile`;
+    const tit = fgEl('span', 'fg-title');
+    tit.append(fgEl('strong', '', `${g.model}${g.type ? ' ' + g.type : ''}`), fgEl('small', '', `${g.colorName} · ${g.code}`));
+    const badges = fgEl('span', 'fg-badges');
+    if (g.level === 'err') badges.appendChild(fgEl('span', 'fg-badge is-err', 'Finito'));
+    else if (g.level === 'warn') badges.appendChild(fgEl('span', 'fg-badge is-warn', 'Sotto scorta'));
+    if (g.ordered) badges.appendChild(fgEl('span', 'fg-badge is-info', 'In ordine'));
+    const tot = fgEl('span', 'fg-total');
+    const parts = [`${g.active} ${g.active === 1 ? 'bobina' : 'bobine'}`];
+    if (g.sealed) parts.push(`${g.sealed} ${g.sealed === 1 ? 'sigillata' : 'sigillate'}`);
+    if (g.empty) parts.push(`${g.empty} ${g.empty === 1 ? 'finita' : 'finite'}`);
+    tot.append(fgEl('strong', '', formatFilamentGrams(g.remaining)), fgEl('small', '', parts.join(' · ')));
+    const caret = fgEl('span', 'fg-caret');
+    caret.setAttribute('aria-hidden', 'true');
+    head.append(sw, tit, badges, tot, caret);
+    head.addEventListener('click', () => {
+      if (state.filOpenGroups.has(g.key)) state.filOpenGroups.delete(g.key);
+      else state.filOpenGroups.add(g.key);
+      const open = !card.classList.contains('is-open');
+      card.classList.toggle('is-open', open);
+      head.setAttribute('aria-expanded', open ? 'true' : 'false');
+    });
+
+    // Barra azioni (sempre visibile)
+    const bar = fgEl('div', 'fg-bar');
+    const info = fgEl('span', 'fg-info');
+    const usedCount = state.parts.filter((p) => !p.deleted && p.filamentId && g.rows.some((r) => r.f.id === p.filamentId)).length;
+    const infoBits = [];
+    if (g.locations.length) infoBits.push(g.locations.join(' · '));
+    if (g.pricePerKg !== null) infoBits.push(`${formatMoney(g.pricePerKg)}/kg`);
+    infoBits.push(usedCount > 0 ? `${usedCount} ${usedCount === 1 ? 'ricambio' : 'ricambi'}` : 'Nessun ricambio collegato');
+    info.textContent = infoBits.join(' · ');
+    const gradeBtn = fgEl('button', 'grade-pill ' + (g.grade ? `grade-${g.grade}` : 'grade-none'), g.grade || '—');
+    gradeBtn.type = 'button';
+    gradeBtn.title = g.grade ? `Affidabilità Target ${g.grade} (${GRADE_META[g.grade].label}) — clicca per cambiare` : 'Clicca per assegnare affidabilità (A–F)';
+    gradeBtn.addEventListener('click', () => cycleFilamentGroupGrade(g.key));
+    const acts = fgEl('span', 'fg-acts');
+    if (g.purchaseUrl) {
+      const a = fgEl('a', 'btn-restock-link' + (g.level !== 'ok' ? ' urgent' : ''), g.level !== 'ok' ? 'Riordina ↗' : 'Acquista ↗');
+      a.href = g.purchaseUrl;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      acts.appendChild(a);
+    }
+    const addBtn = fgEl('button', 'btn btn-xs btn-primary', '+ Bobina');
+    addBtn.type = 'button';
+    addBtn.title = 'Registra una o più bobine nuove di questo filamento';
+    addBtn.addEventListener('click', () => openNewSpoolForGroup(g.key));
+    acts.appendChild(addBtn);
+    bar.append(gradeBtn, info, acts);
+
+    // Bobine
+    const body = fgEl('div', 'fg-body');
+    const needsInUse = g.active > 1 && !g.inUse;
+    if (needsInUse) body.appendChild(fgEl('div', 'fg-hint', 'Nessuna bobina "in uso": il consumo parte dalla bobina aperta più vuota. Scegli quella montata con "Usa".'));
+    for (const r of g.rows) body.appendChild(buildSpoolRow(g, r));
+    card.append(head, bar, body);
+    return card;
+  }
+
+  function buildSpoolRow(g, r) {
+    const f = r.f;
+    const row = fgEl('div', 'fg-spool is-' + r.state);
+    const main = fgEl('div', 'fg-spool-main');
+    const code = fgEl('span', 'fg-spool-code', f.code || '—');
+    code.title = f.code || '';
+    const st = fgEl('span', 'fg-spool-state', SPOOL_STATE_LABEL[r.state] + (f.location ? ` · ${f.location}` : ''));
+    const track = fgEl('span', 'fg-spool-track');
+    const fill = fgEl('span', 'fg-spool-fill' + (r.m.level !== 'ok' ? ' ' + r.m.level : ''));
+    fill.style.width = `${r.m.pct}%`;
+    track.appendChild(fill);
+    const grams = fgEl('span', 'fg-spool-g', `${Math.round(r.m.remaining)} / ${Math.round(r.m.initial)} g`);
+    const acts = fgEl('span', 'fg-spool-acts');
+    if (r.state !== 'in-uso' && r.state !== 'esaurita') {
+      const bUse = fgEl('button', 'btn btn-xs', 'Usa');
+      bUse.type = 'button';
+      bUse.title = 'Imposta come bobina montata in stampante: i consumi partono da qui';
+      bUse.addEventListener('click', () => setFilamentSpoolInUse(f.id));
+      acts.appendChild(bUse);
+    }
+    const bW = fgEl('button', 'btn btn-xs btn-copper', 'Pesa');
+    bW.type = 'button';
+    bW.title = 'Calcola i grammi residui pesando la bobina (peso lordo − tara)';
+    bW.addEventListener('click', () => openWeighSpoolModal({ mode: 'direct', filId: f.id }));
+    const bQ = fgEl('button', 'btn btn-xs', 'QR');
+    bQ.type = 'button';
+    bQ.title = 'Stampa etichetta QR di questa bobina';
+    bQ.addEventListener('click', () => printFilamentQrLabels([f]));
+    const bE = fgEl('button', 'btn btn-xs', 'Modifica');
+    bE.type = 'button';
+    bE.addEventListener('click', () => openFilamentModal(f.id, false));
+    acts.append(bW, bQ, bE);
+    main.append(code, st, track, grams, acts);
+    row.appendChild(main);
+
+    const paid = f.pricePaid !== '' && f.pricePaid !== null && f.pricePaid !== undefined && !isNaN(Number(f.pricePaid)) ? Number(f.pricePaid) : null;
+    if (f.purchaseDate || f.supplier || paid !== null) {
+      const buy = fgEl('div', 'fg-spool-buy');
+      const bits = [];
+      if (f.purchaseDate) bits.push(`Acquistata il ${formatPurchaseDate(f.purchaseDate)}`);
+      if (f.supplier) bits.push(String(f.supplier));
+      if (paid !== null) {
+        const kg = r.m.initial / 1000;
+        bits.push(`${formatMoney(paid)}${kg > 0 ? ` (${formatMoney(paid / kg)}/kg)` : ''}`);
+      }
+      if (f.purchaseBatchId) {
+        const mates = g.rows.filter((x) => x.f.purchaseBatchId === f.purchaseBatchId).length;
+        if (mates > 1) bits.push(`acquisto da ${mates} bobine`);
+      }
+      buy.textContent = bits.join(' · ');
+      row.appendChild(buy);
+    }
+    return row;
+  }
+
+  async function cycleFilamentGroupGrade(groupKey) {
+    const spools = getActiveFilaments().filter((x) => filamentGroupKey(x) === groupKey);
+    if (!spools.length) return;
+    const g = buildFilamentGroups(spools)[0];
+    const seq = ['', 'A', 'B', 'C', 'D', 'E', 'F'];
+    const next = seq[(seq.indexOf(g.grade || '') + 1) % seq.length];
+    const now = new Date().toISOString();
+    for (const f of spools) {
+      f.reliabilityGrade = next;
+      f.updatedAt = now;
+      f.updatedBy = state.settings.operatorName || 'Operatore';
+    }
+    await saveFilamentsToStorage(true);
+    renderFilamentsView();
+    showToast(next ? `Affidabilità ${g.code}: Target ${next} (${GRADE_META[next].label}).` : `Affidabilità ${g.code} rimossa.`, 'info');
+  }
+
+  function renderFilamentMaterialChips(allGroups) {
+    const box = $('fil-material-chips');
+    if (!box) return;
+    const counts = new Map();
+    for (const g of allGroups) {
+      const t = String(g.type || '').trim();
+      if (!t) continue;
+      counts.set(t, (counts.get(t) || 0) + 1);
+    }
+    box.replaceChildren();
+    if (counts.size < 2) { box.classList.add('hidden'); return; }
+    box.classList.remove('hidden');
+    const mk = (label, val, n) => {
+      const b = fgEl('button', 'fil-color-chip' + ((state.filTypeFilter || '') === val ? ' active' : ''));
+      b.type = 'button';
+      b.appendChild(fgEl('span', '', label));
+      if (n !== null) b.appendChild(fgEl('span', 'chip-cnt', String(n)));
+      b.addEventListener('click', () => {
+        state.filTypeFilter = (state.filTypeFilter || '') === val ? '' : val;
+        if ($('fil-type-filter')) $('fil-type-filter').value = state.filTypeFilter;
+        renderFilamentsView();
+      });
+      return b;
+    };
+    box.appendChild(mk('Tutti i materiali', '', null));
+    Array.from(counts.entries()).sort((a, b) => a[0].localeCompare(b[0], 'it')).forEach(([t, n]) => box.appendChild(mk(t, t, n)));
+  }
+
+  function openNewSpoolForGroup(groupKey) {
+    const spools = getActiveFilaments().filter((x) => filamentGroupKey(x) === groupKey);
+    if (!spools.length) return openFilamentModal(null, false);
+    const g = buildFilamentGroups(spools)[0];
+    const src = g.rep;
+    openFilamentModal(null, false);
+    state.filAddingToGroup = groupKey;
+    $('fm-title').textContent = `Nuova bobina · ${g.model} ${g.type} ${g.colorName}`;
+    $('fil-model').value = src.model || '';
+    $('fil-type').value = src.type || '';
+    $('fil-color-name').value = src.colorName || '';
+    $('fil-color-hex').value = src.colorHex || '#1a1d22';
+    syncFilamentGradeSelectorUI(src.reliabilityGrade || '');
+    const m = getFilamentSpoolMetrics(src);
+    $('fil-initial-g').value = String(m.initial);
+    $('fil-remaining-g').value = String(m.initial);
+    $('fil-tare-g').value = m.tare !== null ? String(m.tare) : '';
+    $('fil-low-threshold-g').value = String(m.threshold);
+    $('fil-location').value = src.location || '';
+    $('fil-price-kg').value = src.pricePerKg ?? '';
+    $('fil-purchase-url').value = src.purchaseUrl || '';
+    if ($('fil-supplier')) $('fil-supplier').value = src.supplier || '';
+    if ($('fil-purchase-date')) $('fil-purchase-date').value = new Date().toISOString().slice(0, 10);
+    syncFilamentColorPresetHighlight();
+    updateFilamentAutoCode(true);
+    setTimeout(() => { if ($('fil-qty')) $('fil-qty').focus(); }, 60);
+  }
+
   function renderFilamentsView() {
     updateResetFiltersVisibility();
     refreshFilamentFilterDropdowns();
@@ -7041,20 +7430,34 @@
     $('fil-stat-avail').classList.toggle('is-zero', cntAvail === 0);
     $('fil-stat-low').classList.toggle('is-zero', cntLow === 0);
     $('fil-stat-out').classList.toggle('is-zero', cntOut === 0);
+    const allGroups = buildFilamentGroups(active);
+    const groupByKey = new Map(allGroups.map((g) => [g.key, g]));
     if ($('fil-summary-text')) {
-      const bits = [`${active.length} ${active.length === 1 ? 'bobina' : 'bobine'}`];
-      if (cntLow > 0) bits.push(`<strong class="sum-warn">${cntLow} in esaurimento</strong>`);
-      if (cntOut > 0) bits.push(`<strong class="sum-danger">${cntOut} ${cntOut === 1 ? 'esaurita' : 'esaurite'}</strong>`);
-      if (cntLow === 0 && cntOut === 0 && cntAvail > 0) bits.push(`${cntAvail} disponibili`);
+      const totKg = allGroups.reduce((a, g) => a + g.remaining, 0) / 1000;
+      const totVal = allGroups.reduce((a, g) => a + g.value, 0);
+      const nReorder = allGroups.filter((g) => g.level !== 'ok').length;
+      const bits = [
+        `${allGroups.length} ${allGroups.length === 1 ? 'filamento' : 'filamenti'}`,
+        `${active.length} ${active.length === 1 ? 'bobina' : 'bobine'}`,
+        `${totKg.toLocaleString('it-IT', { maximumFractionDigits: 1 })} kg a scaffale`
+      ];
+      if (totVal > 0) bits.push(`valore ${formatMoney(totVal)}`);
+      if (nReorder > 0) bits.push(`<strong class="sum-warn">${nReorder} da riordinare</strong>`);
       $('fil-summary-text').innerHTML = bits.join(' · ');
     }
+    renderFilamentMaterialChips(allGroups);
     $('fil-stat-avgprice').textContent = prices.length > 0
       ? formatMoney(prices.reduce((a, b) => a + b, 0) / prices.length)
       : '—';
 
-    $('fil-results-count').textContent = list.length === active.length
-      ? `${list.length} ${list.length === 1 ? 'bobina' : 'bobine'}`
-      : `${list.length} / ${active.length} bobine`;
+    const shownKeys = [];
+    for (const f of list) {
+      const k = filamentGroupKey(f);
+      if (!shownKeys.includes(k)) shownKeys.push(k);
+    }
+    $('fil-results-count').textContent = state.filViewMode === 'grid'
+      ? `${shownKeys.length} ${shownKeys.length === 1 ? 'filamento' : 'filamenti'}`
+      : (list.length === active.length ? `${list.length} ${list.length === 1 ? 'bobina' : 'bobine'}` : `${list.length} / ${active.length} bobine`);
 
     const gridEl = $('filaments-grid');
     const tblWrap = $('filaments-table-wrap');
@@ -7082,193 +7485,13 @@
     if (state.filViewMode === 'grid') {
       gridEl.classList.remove('hidden');
       tblWrap.classList.add('hidden');
+      gridEl.classList.add('fg-list');
       const fFrag = document.createDocumentFragment();
-
-      let filIdx = 0;
-      for (const f of list) {
-        const usedCount = state.parts.filter((p) => p.filamentId === f.id).length;
-        const avail = normalizeFilamentAvailability(f.availability);
-        const safeBuyUrl = sanitizeExternalUrl(f.purchaseUrl);
-        const isUrgent = avail === 'Esaurito' || avail === 'In esaurimento';
-
-        const card = document.createElement('article');
-        card.className = 'filament-card' + (avail === 'Esaurito' ? ' is-out-of-stock' : avail === 'In esaurimento' ? ' is-low-stock' : '') + (filIdx < 12 ? ' pv-card-enter' : '');
-        if (filIdx < 12) card.style.setProperty('--stagger-i', String(filIdx));
-        filIdx++;
-        card.addEventListener('click', () => openFilamentModal(f.id, false));
-
-        const ribbon = document.createElement('div');
-        ribbon.className = 'filament-card-ribbon';
-        ribbon.style.background = f.colorHex || '#6b7280';
-
-        const body = document.createElement('div');
-        body.className = 'filament-card-body';
-
-        const top = document.createElement('div');
-        top.className = 'filament-card-top';
-
-        const codeChip = document.createElement('span');
-        codeChip.className = 'id-chip';
-        codeChip.textContent = f.code;
-        codeChip.title = 'Clicca per copiare il codice filamento';
-        codeChip.addEventListener('click', async (e) => {
-          e.stopPropagation();
-          try { await navigator.clipboard.writeText(f.code); showToast(`Codice ${f.code} copiato.`, 'success'); } catch { /* ignore */ }
-        });
-
-        const statusBtn = document.createElement('button');
-        statusBtn.type = 'button';
-        statusBtn.className = filamentAvailabilityBadgeClass(avail) + ' clickable-status';
-        statusBtn.textContent = avail;
-        statusBtn.title = 'Clicca per cambiare stato di disponibilità';
-        statusBtn.addEventListener('click', (e) => {
-          e.stopPropagation();
-          cycleFilamentAvailability(f.id);
-        });
-
-        const gVal = normalizeReliabilityGrade(f.reliabilityGrade);
-        const gradeBtn = document.createElement('button');
-        gradeBtn.type = 'button';
-        gradeBtn.className = 'grade-pill ' + (gVal ? `grade-${gVal}` : 'grade-none');
-        gradeBtn.textContent = gVal || '—';
-        gradeBtn.title = gVal ? `Affidabilità Target ${gVal} (${GRADE_META[gVal].label}) — clicca per cambiare` : 'Clicca per assegnare affidabilità (A–F)';
-        gradeBtn.addEventListener('click', (e) => {
-          e.stopPropagation();
-          cycleFilamentReliabilityGrade(f.id);
-        });
-
-        const topRight = document.createElement('div');
-        topRight.style.display = 'inline-flex';
-        topRight.style.alignItems = 'center';
-        topRight.style.gap = '5px';
-        topRight.append(gradeBtn, statusBtn);
-
-        top.append(codeChip, topRight);
-
-        const colorRow = document.createElement('div');
-        colorRow.className = 'filament-color-row';
-        const spRadial = getFilamentSpoolMetrics(f);
-        const swatch = document.createElement('span');
-        swatch.className = 'spool-swatch' + (spRadial.level !== 'ok' ? ' is-lvl-' + spRadial.level : '');
-        swatch.style.setProperty('--spool-color', f.colorHex || '#6b7280');
-        swatch.style.setProperty('--spool-pct', `${spRadial.pct}%`);
-        swatch.style.background = f.colorHex || '#6b7280';
-        swatch.dataset.pct = `${spRadial.pct}%`;
-        swatch.title = `${f.colorName} — ${spRadial.remaining} g residui (${spRadial.pct}%)`;
-        const colTxt = document.createElement('div');
-        colTxt.style.minWidth = '0';
-        const modTitle = document.createElement('h3');
-        modTitle.className = 'filament-model-title';
-        modTitle.textContent = f.model;
-        const colName = document.createElement('div');
-        colName.className = 'filament-color-name';
-        colName.textContent = f.colorName;
-        colTxt.append(modTitle, colName);
-        colorRow.append(swatch, colTxt);
-
-        const metaStrip = document.createElement('div');
-        metaStrip.className = 'filament-meta-strip';
-
-        if (f.type) {
-          const tp = document.createElement('span');
-          tp.className = 'filament-type-pill';
-          tp.textContent = f.type;
-          metaStrip.appendChild(tp);
-        }
-
-        const locPill = document.createElement('span');
-        locPill.className = 'filament-loc-pill';
-        locPill.textContent = 'Pos: ' + (f.location || 'Non assegnata');
-        metaStrip.appendChild(locPill);
-
-        if (f.pricePerKg !== '' && f.pricePerKg !== null && !isNaN(Number(f.pricePerKg))) {
-          const priceTag = document.createElement('span');
-          priceTag.className = 'spec-chip';
-          priceTag.textContent = `${formatMoney(f.pricePerKg)}/kg`;
-          metaStrip.appendChild(priceTag);
-        }
-
-        const sp = getFilamentSpoolMetrics(f);
-        const meterWrap = document.createElement('div');
-        meterWrap.className = 'spool-meter-wrap';
-        const mHead = document.createElement('div');
-        mHead.className = 'spool-meter-head';
-        const mLeft = document.createElement('span');
-        mLeft.textContent = `Residuo: ${sp.remaining} / ${sp.initial} g${sp.tare !== null ? ' · Tara ' + sp.tare + 'g' : ''}`;
-        const mPct = document.createElement('span');
-        mPct.className = 'spool-meter-pct' + (sp.level !== 'ok' ? ' ' + sp.level : '');
-        mPct.textContent = `${sp.pct}%`;
-        mHead.append(mLeft, mPct);
-        const mTrack = document.createElement('div');
-        mTrack.className = 'spool-meter-track';
-        const mFill = document.createElement('div');
-        mFill.className = 'spool-meter-fill' + (sp.level !== 'ok' ? ' ' + sp.level : '');
-        mFill.style.width = `${sp.pct}%`;
-        mTrack.appendChild(mFill);
-        meterWrap.append(mHead, mTrack);
-
-        body.append(top, colorRow, metaStrip, meterWrap);
-
-        if (f.notes) {
-          const nt = document.createElement('div');
-          nt.style.fontSize = '11.5px';
-          nt.style.color = 'var(--text-muted)';
-          nt.style.overflow = 'hidden';
-          nt.style.textOverflow = 'ellipsis';
-          nt.style.whiteSpace = 'nowrap';
-          nt.textContent = f.notes;
-          body.appendChild(nt);
-        }
-
-        const foot = document.createElement('div');
-        foot.className = 'filament-card-footer';
-        const usage = document.createElement('span');
-        usage.style.color = 'var(--text-muted)';
-        usage.textContent = usedCount > 0 ? `Collegato a ${usedCount} ${usedCount === 1 ? 'articolo' : 'articoli'}` : 'Non assegnato';
-
-        const acts = document.createElement('div');
-        acts.style.display = 'flex';
-        acts.style.gap = '4px';
-        acts.style.flexWrap = 'wrap';
-
-        if (safeBuyUrl) {
-          const aBuy = document.createElement('a');
-          aBuy.href = safeBuyUrl;
-          aBuy.target = '_blank';
-          aBuy.rel = 'noopener noreferrer';
-          aBuy.className = 'btn-restock-link' + (isUrgent ? ' urgent' : '');
-          aBuy.textContent = isUrgent ? 'Riordina ↗' : 'Acquista ↗';
-          aBuy.title = 'Apri pagina prodotto del fornitore';
-          aBuy.addEventListener('click', (e) => e.stopPropagation());
-          acts.appendChild(aBuy);
-        }
-
-        const bWeigh = document.createElement('button');
-        bWeigh.type = 'button';
-        bWeigh.className = 'btn btn-xs btn-copper';
-        bWeigh.textContent = 'Pesa';
-        bWeigh.title = 'Calcola i grammi residui pesando la bobina sulla bilancia (peso lordo − tara)';
-        bWeigh.addEventListener('click', (e) => { e.stopPropagation(); openWeighSpoolModal({ mode: 'direct', filId: f.id }); });
-
-        const bQr = document.createElement('button');
-        bQr.type = 'button';
-        bQr.className = 'btn btn-xs';
-        bQr.textContent = 'QR';
-        bQr.title = 'Stampa etichetta QR bobina';
-        bQr.addEventListener('click', (e) => { e.stopPropagation(); printFilamentQrLabels([f]); });
-
-        const bEd = document.createElement('button');
-        bEd.type = 'button';
-        bEd.className = 'btn btn-xs btn-primary';
-        bEd.textContent = 'Modifica';
-        bEd.addEventListener('click', (e) => { e.stopPropagation(); openFilamentModal(f.id, false); });
-
-        acts.append(bWeigh, bQr, bEd);
-        foot.append(usage, acts);
-        body.appendChild(foot);
-        card.append(ribbon, body);
-        fFrag.appendChild(card);
-      }
+      const autoOpen = !!state.search.trim();
+      shownKeys.forEach((k, idx) => {
+        const g = groupByKey.get(k);
+        if (g) fFrag.appendChild(buildFilamentGroupCard(g, idx, autoOpen));
+      });
       gridEl.replaceChildren(fFrag);
     } else {
       gridEl.classList.add('hidden');
@@ -7791,13 +8014,48 @@
     });
   }
 
+  function bindFilamentPurchaseFieldsOnce() {
+    if (state.filBuyFieldsBound) return;
+    state.filBuyFieldsBound = true;
+    const upd = () => {
+      const paid = parseFloat($('fil-price-paid') ? $('fil-price-paid').value : '');
+      const init = parseFloat($('fil-initial-g').value) || 1000;
+      const hint = $('fil-price-paid-hint');
+      if (!isNaN(paid) && paid > 0 && init > 0) {
+        const perKg = Math.round((paid / (init / 1000)) * 100) / 100;
+        $('fil-price-kg').value = perKg.toFixed(2);
+        if (hint) hint.textContent = `= ${formatMoney(perKg)}/kg`;
+      } else if (hint) {
+        hint.textContent = '';
+      }
+    };
+    if ($('fil-price-paid')) $('fil-price-paid').addEventListener('input', upd);
+    $('fil-initial-g').addEventListener('input', upd);
+  }
+
+  function fillSupplierDatalist() {
+    const dl = $('fil-supplier-datalist');
+    if (!dl) return;
+    const names = Array.from(new Set(getActiveFilaments().map((f) => String(f.supplier || '').trim()).filter(Boolean))).sort((a, b) => a.localeCompare(b, 'it'));
+    dl.replaceChildren(...names.map((n) => { const o = document.createElement('option'); o.value = n; return o; }));
+  }
+
   function openFilamentModal(filId = null, fromPartEditor = false) {
     state.editingFilamentId = filId;
     state.quickAddFilamentFromEditor = !!fromPartEditor;
+    state.filAddingToGroup = null;
+    bindFilamentPurchaseFieldsOnce();
+    fillSupplierDatalist();
+    if ($('fil-qty-group')) $('fil-qty-group').classList.toggle('hidden', !!filId);
+    if ($('fil-qty')) $('fil-qty').value = '1';
+    if ($('fil-price-paid-hint')) $('fil-price-paid-hint').textContent = '';
 
     if (!filId) {
       state.filCodeManuallyEdited = false;
-      $('fm-title').textContent = 'Nuovo Filamento';
+      $('fm-title').textContent = 'Nuova bobina';
+      if ($('fil-purchase-date')) $('fil-purchase-date').value = new Date().toISOString().slice(0, 10);
+      if ($('fil-supplier')) $('fil-supplier').value = '';
+      if ($('fil-price-paid')) $('fil-price-paid').value = '';
       $('fil-model').value = '';
       $('fil-type').value = '';
       $('fil-color-name').value = '';
@@ -7821,7 +8079,10 @@
       const f = findFilamentById(filId);
       if (!f) return;
       state.filCodeManuallyEdited = true;
-      $('fm-title').textContent = 'Modifica Filamento';
+      $('fm-title').textContent = 'Modifica bobina';
+      if ($('fil-purchase-date')) $('fil-purchase-date').value = f.purchaseDate || '';
+      if ($('fil-supplier')) $('fil-supplier').value = f.supplier || '';
+      if ($('fil-price-paid')) $('fil-price-paid').value = f.pricePaid ?? '';
       $('fm-code-badge').textContent = f.code;
       $('fil-code').value = f.code || '';
       $('fil-model').value = f.model || '';
@@ -7873,6 +8134,12 @@
     const barcode = $('fil-barcode') ? $('fil-barcode').value.trim() : '';
     const purchaseUrl = sanitizeExternalUrl($('fil-purchase-url').value);
     const notes = $('fil-notes').value.trim();
+    const purchaseDate = $('fil-purchase-date') ? $('fil-purchase-date').value : '';
+    const supplier = $('fil-supplier') ? $('fil-supplier').value.trim() : '';
+    const paidRaw = $('fil-price-paid') ? $('fil-price-paid').value : '';
+    const pricePaid = paidRaw !== '' && !isNaN(parseFloat(paidRaw)) ? Math.max(0, Math.round(parseFloat(paidRaw) * 100) / 100) : '';
+    const effPricePerKg = pricePaid !== '' && pricePaid > 0 ? Math.round((pricePaid / (initialGrams / 1000)) * 100) / 100 : pricePerKg;
+    const qty = state.editingFilamentId ? 1 : Math.max(1, Math.min(20, parseInt($('fil-qty') ? $('fil-qty').value : '1', 10) || 1));
     let code = $('fil-code').value.trim().toUpperCase();
 
     if (!model || !type || !colorName) {
@@ -7880,6 +8147,21 @@
       return;
     }
     if (!code) code = generateFilamentCode(model, type, colorName, state.editingFilamentId);
+
+    // v9.3.18: avviso se esiste già lo stesso filamento (la nuova bobina si aggiunge al suo gruppo)
+    if (!state.editingFilamentId && !state.filAddingToGroup) {
+      const key = filamentGroupKey({ model, type, colorName, colorHex });
+      const same = getActiveFilaments().filter((x) => filamentGroupKey(x) === key);
+      if (same.length) {
+        const g = buildFilamentGroups(same)[0];
+        const ok = await showConfirm({
+          title: 'Filamento già presente',
+          message: `Hai già ${g.active || g.count} ${(g.active || g.count) === 1 ? 'bobina' : 'bobine'} di ${g.model} ${g.type} ${g.colorName} (${formatFilamentGrams(g.remaining)} a scaffale).\n\n${qty > 1 ? 'Le nuove bobine verranno aggiunte' : 'La nuova bobina verrà aggiunta'} allo stesso filamento.`,
+          okText: qty > 1 ? `Aggiungi ${qty} bobine` : 'Aggiungi bobina'
+        });
+        if (!ok) return;
+      }
+    }
 
     const now = new Date().toISOString();
     const op = state.settings.operatorName || 'Operatore';
@@ -7889,16 +8171,24 @@
       const idx = state.filaments.findIndex((f) => f.id === savedId);
       if (idx >= 0) {
         state.filaments[idx] = Object.assign({}, state.filaments[idx], {
-          code, barcode, model, type, colorName, colorHex, availability, reliabilityGrade: normalizeReliabilityGrade(state.editingFilGrade), initialGrams, remainingGrams, lowThresholdGrams, tareGrams, location, pricePerKg, purchaseUrl, notes,
+          code, barcode, model, type, colorName, colorHex, availability, reliabilityGrade: normalizeReliabilityGrade(state.editingFilGrade), initialGrams, remainingGrams, lowThresholdGrams, tareGrams, location, pricePerKg: effPricePerKg, purchaseUrl, notes,
+          purchaseDate, supplier, pricePaid,
           updatedAt: now, updatedBy: op, deleted: false
         });
       }
     } else {
-      savedId = randomFileId('fil');
-      state.filaments.push({
-        id: savedId, code, barcode, model, type, colorName, colorHex, availability, reliabilityGrade: normalizeReliabilityGrade(state.editingFilGrade), initialGrams, remainingGrams, lowThresholdGrams, tareGrams, location, pricePerKg, purchaseUrl, notes,
-        createdAt: now, updatedAt: now, updatedBy: op, deleted: false
-      });
+      const batchId = qty > 1 ? randomFileId('buy') : '';
+      for (let n = 0; n < qty; n++) {
+        const id = randomFileId('fil');
+        if (n === 0) savedId = id;
+        const spoolCode = n === 0 ? code : generateFilamentCode(model, type, colorName, null);
+        state.filaments.push({
+          id, code: spoolCode, barcode, model, type, colorName, colorHex, availability, reliabilityGrade: normalizeReliabilityGrade(state.editingFilGrade), initialGrams, remainingGrams, lowThresholdGrams, tareGrams, location, pricePerKg: effPricePerKg, purchaseUrl, notes,
+          purchaseDate, supplier, pricePaid, purchaseBatchId: batchId,
+          createdAt: now, updatedAt: now, updatedBy: op, deleted: false
+        });
+      }
+      state.filOpenGroups.add(filamentGroupKey({ model, type, colorName, colorHex }));
     }
 
     await ensureBrandModelMaterialInTaxonomy('', '', type || model);
@@ -7914,7 +8204,10 @@
     if (state.activeView === 'filaments') renderFilamentsView();
     else if (state.activeView === 'catalog') await renderCatalog();
     else if (state.activeView === 'queue') renderQueueView();
-    showToast(`Filamento ${code} (${model} ${type} — ${colorName}) salvato.`, 'success');
+    state.filAddingToGroup = null;
+    showToast(qty > 1
+      ? `${qty} bobine ${model} ${type} — ${colorName} registrate.`
+      : `Bobina ${code} (${model} ${type} — ${colorName}) salvata.`, 'success');
   }
 
   async function deleteCurrentFilament() {
@@ -11104,7 +11397,7 @@
       };
       const manifest = {
         app: 'PartVault',
-        version: '9.3.17',
+        version: '9.3.18',
         format: 'zip-v1',
         exportedAt: new Date().toISOString(),
         studioPrefs,
@@ -12341,6 +12634,15 @@
       renderFilamentsView();
     });
     $('fil-type-filter').addEventListener('change', (e) => { state.filTypeFilter = e.target.value; renderFilamentsView(); });
+    if ($('btn-fil-more-filters')) {
+      $('btn-fil-more-filters').addEventListener('click', (e) => {
+        const tb = e.currentTarget.closest('.toolbar');
+        const open = !tb.classList.contains('fil-show-more');
+        tb.classList.toggle('fil-show-more', open);
+        e.currentTarget.setAttribute('aria-expanded', open ? 'true' : 'false');
+        e.currentTarget.textContent = open ? 'Meno filtri' : 'Altri filtri';
+      });
+    }
     $('fil-model-filter').addEventListener('change', (e) => { state.filModelFilter = e.target.value; renderFilamentsView(); });
     $('fil-color-filter').addEventListener('change', (e) => { state.filColorFilter = e.target.value; renderFilamentsView(); });
     $('fil-grade-filter').addEventListener('change', (e) => { state.filGradeFilter = e.target.value; renderFilamentsView(); });
@@ -13661,6 +13963,7 @@
     findFilamentById,
     findPrinterById,
     getFilamentSpoolMetrics,
+    getFilamentGroups,
     getPhotoUrl,
     getFirst3DFileRef,
     formatMoney,

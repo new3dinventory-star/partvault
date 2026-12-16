@@ -43,8 +43,11 @@
     const ready = active.filter((j) => j.status === 'Pronto');
     const low = parts.filter((p) => A.hasStockTracking(p) && A.isPartLowStock(p))
       .sort((a, b) => (Number(a.stock) || 0) - (Number(b.stock) || 0));
-    const fil = (st.filaments || []).filter((f) => f && !f.deleted).map((f) => ({ f, m: A.getFilamentSpoolMetrics(f) }));
-    const spools = fil.filter((x) => x.m.level !== 'ok').sort((a, b) => a.m.remaining - b.m.remaining);
+    // v9.3.18: da riordinare si valuta sul FILAMENTO (somma delle sue bobine), non sulla singola bobina
+    const spools = typeof A.getFilamentGroups === 'function'
+      ? A.getFilamentGroups().filter((g) => g.level !== 'ok').sort((a, b) => a.remaining - b.remaining)
+        .map((g) => ({ f: Object.assign({}, g.rep, { purchaseUrl: g.purchaseUrl || g.rep.purchaseUrl, location: g.locations.join(', ') }), m: { remaining: g.remaining }, n: g.active }))
+      : (st.filaments || []).filter((f) => f && !f.deleted).map((f) => ({ f, m: A.getFilamentSpoolMetrics(f), n: 1 })).filter((x) => x.m.level !== 'ok').sort((a, b) => a.m.remaining - b.m.remaining);
     return { A, st, parts, jobs, active, printing, queued, ready, low, spools };
   }
 
@@ -217,14 +220,14 @@
     if (!d.spools.length) return '';
     const { A } = d;
     return `<section class="pv-dash-card">
-      <h3>Bobine da riordinare <span class="pv-dash-count">${d.spools.length}</span></h3>
-      <ul class="pv-dash-list">${d.spools.slice(0, 6).map(({ f, m }) => {
+      <h3>Filamenti da riordinare <span class="pv-dash-count">${d.spools.length}</span></h3>
+      <ul class="pv-dash-list">${d.spools.slice(0, 6).map(({ f, m, n }) => {
         const url = /^https?:\/\//i.test(f.purchaseUrl || '') ? f.purchaseUrl : '';
         return `<li>
           <button type="button" class="pv-dash-row-main" data-fil="${esc(f.id)}">
             <span class="pv-dash-spool" style="--c:${esc(f.colorHex || '#6b7280')}" aria-hidden="true"></span>
             <span><strong>${esc(f.model)} ${esc(f.type || '')}</strong>
-            <small>${esc(f.colorName || '')} · ${m.remaining <= 0 ? 'esaurita' : esc(Math.round(m.remaining)) + ' g rimasti'}${f.location ? ' · ' + esc(f.location) : ''}</small></span>
+            <small>${esc(f.colorName || '')} · ${m.remaining <= 0 ? 'finito' : esc(Math.round(m.remaining)) + ' g rimasti' + (n > 1 ? ' su ' + esc(n) + ' bobine' : '')}${f.location ? ' · ' + esc(f.location) : ''}</small></span>
           </button>
           ${url ? `<a class="btn btn-sm" href="${esc(url)}" target="_blank" rel="noopener noreferrer">Riordina</a>` : `<button type="button" class="btn btn-sm" data-fil="${esc(f.id)}">Apri</button>`}
         </li>`;
@@ -272,7 +275,7 @@
         ${tile({ go: 'queue-printing', value: d.printing.length, label: 'In stampa', sub: d.printing.length ? fmtDuration(printMin) + ' di lavoro' : 'Stampanti libere' })}
         ${tile({ go: 'queue-ready', value: d.ready.length, label: 'Da consegnare', sub: d.ready.length ? 'Pronti sul banco' : 'Niente in attesa', tone: d.ready.length ? 'ok' : '' })}
         ${tile({ go: 'catalog-low', value: d.low.length, label: 'Sotto scorta', sub: d.low.length ? 'Ricambi da ristampare' : 'Scorte a posto', tone: d.low.length ? 'warn' : '' })}
-        ${tile({ go: 'filaments', value: d.spools.length, label: 'Bobine basse', sub: d.spools.length ? 'Da riordinare' : 'Filamento a posto', tone: d.spools.length ? 'warn' : '' })}
+        ${tile({ go: 'filaments', value: d.spools.length, label: 'Filamenti bassi', sub: d.spools.length ? 'Da riordinare' : 'Filamento a posto', tone: d.spools.length ? 'warn' : '' })}
       </div>
 
       <div class="pv-dash-grid">
@@ -298,7 +301,30 @@
           </section>
         </div>
       </div>`;
+    tidyTimelineAxis(el);
   }
+
+  // v9.3.17: su schermi stretti "Ora" e l'etichetta del primo giorno si sovrapponevano
+  // ("Oragio"). Nasconde le etichette che toccano "Ora" o quella precedente.
+  function tidyTimelineAxis(scope) {
+    const axis = scope && scope.querySelector('.pv-tl-ticks');
+    if (!axis) return;
+    const nowEl = axis.querySelector('.pv-tl-now');
+    let lastRight = nowEl ? nowEl.getBoundingClientRect().right + 6 : -Infinity;
+    axis.querySelectorAll('.pv-tl-tick i').forEach((lbl) => {
+      lbl.style.visibility = '';
+      const r = lbl.getBoundingClientRect();
+      if (r.width && r.left < lastRight) {
+        lbl.style.visibility = 'hidden';
+        return;
+      }
+      lastRight = r.right + 6;
+    });
+  }
+  window.addEventListener('resize', () => {
+    const el = root();
+    if (el) tidyTimelineAxis(el);
+  });
 
   // ---------- Azioni ----------
   function go(target) {

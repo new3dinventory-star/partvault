@@ -1,4 +1,16 @@
-# PartVault Studio v9.3.17 — Stabilità PWA
+# PartVault Studio v9.3.18 — Filamenti raggruppati & dettaglio acquisto
+
+## Novità v9.3.18 — Filamenti per filamento, non per bobina (Bridge invariato `v9.3.13`)
+
+- **Una card per filamento**: tutte le bobine dello stesso modello, materiale e colore stanno in un'unica scheda con il totale a scaffale (es. *4,78 kg · 5 bobine · 3 sigillate*). Aprendola vedi le singole bobine con stato (In uso / Aperta / Sigillata / Finita), ubicazione, barra del residuo e i pulsanti Usa, Pesa, QR, Modifica.
+- **Bobina in uso scelta da te**: il pulsante **Usa** indica la bobina montata in stampante. Quando un ordine viene chiuso il filamento si scala da lì; se finisce, il resto passa alla bobina successiva dello stesso filamento. **Annulla** ripristina esattamente tutte le bobine toccate.
+- **Dettaglio acquisto per bobina**: data, fornitore (con suggerimenti da quelli già usati) e prezzo pagato. Il costo €/kg si calcola da solo dal prezzo e dal peso.
+- **Acquisto multiplo**: "Bobine acquistate: 3" crea tre bobine uguali con codici progressivi, legate allo stesso acquisto. Il pulsante **+ Bobina** sulla card precompila tutto dal filamento.
+- **Avviso doppioni**: se registri una bobina di un filamento che hai già, l'app te lo dice ("Hai già 2 bobine di … (1,6 kg a scaffale)") e la aggiunge allo stesso filamento.
+- **Scorte valutate sul filamento**: "Da riordinare", Dashboard, avvisi nell'editor e controllo prima di avviare una stampa guardano la somma di tutte le bobine. Una bobina mezza vuota con altre due sigillate accanto non fa più scattare l'allarme.
+- **Menu più puliti**: nella scelta del filamento (ordine e ricambio) compare una riga per filamento con grammi totali e numero di bobine, non una riga per ogni bobina.
+- **Filtri**: Tutti / Da riordinare / In ordine, chip per materiale, e i filtri avanzati dietro "Altri filtri". La vista **Tabella** resta per bobina, per chi vuole il dettaglio riga per riga.
+- **Compatibilità**: nessun dato nuovo a livello di catalogo. Le bobine esistenti restano valide e i nuovi campi (acquisto, bobina in uso) viaggiano dentro la bobina stessa, quindi la sincronizzazione con dispositivi ancora alla 9.3.17 non perde nulla.
 
 ## Novità v9.3.17 (solo correzioni, nessuna funzione nuova — Bridge invariato `v9.3.13`)
 - **"▶ Avvia" sulla card ordine non faceva nulla (dalla v9.3.15):** il controllo pre-stampa (bobina esaurita o insufficiente, pezzo fuori dal piatto) era andato perso nel redesign e il passaggio a "In stampa" si bloccava con un errore invisibile. Ripristinato dalla v9.3.14.
@@ -8,6 +20,15 @@
 - **Avvio protetto:** se l'archivio locale non è leggibile, compare una schermata chiara con "Ricarica PartVault" invece di partire "vuota" (con il rischio di salvare dati vuoti sopra quelli veri) o di restare a metà.
 - **Errori visibili:** un errore imprevisto ora mostra un avviso invece di far fallire un pulsante in silenzio. Se lo spazio del browser è pieno compare un avviso dedicato.
 - **Niente più avviso di Chrome "Cambia la password… violazione dei dati" allo sblocco:** PIN, chiave del Bridge e chiave Gemini non sono password di un sito, ma erano campi password, così il gestore password di Chrome li controllava nelle liste di password rubate (un PIN corto come 1234 c'è sempre) e proponeva di salvarli. Ora sono campi con caratteri nascosti che Chrome non tratta come password.
+- **Correzioni grafiche (verifica su desktop, portatile, tablet e telefono, tema chiaro e scuro):**
+  - Il banner "Installa PartVault" non copre più "Salva ricambio", "Salva ordine", "Salva filamento" e i pulsanti della scheda articolo: resta sotto finestre e schede e sparisce quando una scheda è aperta; in fondo alle pagine c'è spazio per far uscire l'ultimo contenuto da sotto il banner.
+  - Gli avvisi (toast) non finiscono più sotto il banner (desktop) o sotto il pulsante tondo "Scansiona" (telefono).
+  - La pillola "N filtri" nella ricerca non si sovrappone più a "Ctrl+K" né al testo digitato.
+  - Nomi lunghi (clienti sulle card della Bacheca Ordini, ricambi in "Sotto scorta" / "Da consegnare" della Dashboard) terminano con "…" invece di uscire dalla card.
+  - Timeline "Coda per stampante": "Ora" non si sovrappone più all'etichetta del giorno.
+  - Telefono: nell'editor il titolo non è più ridotto a "N…".
+  - Impostazioni → Stampanti: a larghezze medie i pulsanti vanno sotto invece di schiacciare la riga.
+  - Contrasto testo/sfondo portato sopra la soglia di leggibilità ("Urgente" nel tema scuro, pillola filtri, "Riordina", etichette stampanti).
 - **Aggiornamenti PWA più sicuri:** i file indispensabili (HTML, JS, CSS) devono scaricarsi tutti; se la rete cade a metà, l'aggiornamento viene rimandato e resta la versione precedente completa. Prima poteva installarsi una versione incompleta che offline non partiva.
 
 ## Novità v9.3.16 (zero modifiche al Bridge `v9.3.13`)

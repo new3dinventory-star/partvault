@@ -575,7 +575,8 @@ const DriveSync = (() => {
     const headers = [
       'Codice', 'Modello / Marca', 'Tipo Materiale', 'Colore', 'Colore Hex',
       'Stato Disponibilità', 'Affidabilità (A-F)', 'Grammi Residui (g)', 'Peso Iniziale (g)', 'Tara Bobina (g)', 'Soglia Scorta (g)',
-      'Ubicazione', 'Costo (EUR/kg)', 'Barcode / EAN', 'Link Acquisto', 'Note', 'Aggiornato', 'Operatore'
+      'Ubicazione', 'Costo (EUR/kg)', 'Barcode / EAN', 'Link Acquisto', 'Note', 'Aggiornato', 'Operatore',
+      'In Uso', 'Data Acquisto', 'Fornitore', 'Prezzo Pagato (EUR)'
     ];
     const esc = (v) => '"' + (v === null || v === undefined ? '' : String(v)).replace(/"/g, '""') + '"';
     const rows = [headers.map(esc).join(';')];
@@ -584,7 +585,8 @@ const DriveSync = (() => {
       rows.push([
         f.code, f.model, f.type || '', f.colorName, f.colorHex || '',
         f.availability || 'Disponibile', f.reliabilityGrade || '', f.remainingGrams ?? '', f.initialGrams ?? '', f.tareGrams ?? '', f.lowThresholdGrams ?? '',
-        f.location, f.pricePerKg ?? '', f.barcode || '', f.purchaseUrl || '', f.notes || '', f.updatedAt || '', f.updatedBy || ''
+        f.location, f.pricePerKg ?? '', f.barcode || '', f.purchaseUrl || '', f.notes || '', f.updatedAt || '', f.updatedBy || '',
+        f.inUse ? 'Sì' : '', f.purchaseDate || '', f.supplier || '', f.pricePaid ?? ''
       ].map(esc).join(';'));
     }
     return '\uFEFF' + rows.join('\r\n');

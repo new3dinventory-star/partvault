@@ -1,4 +1,4 @@
-// PartVault Studio v9.3.17 — Desktop App (Tauri v2), Orders Redesign & Instant PWA
+// PartVault Studio v9.3.18 — Desktop App (Tauri v2), Orders Redesign & Instant PWA
 // Non modifica app.js: mantiene 100% compatibilità con l'estensione Chrome.
 // Novità v4.3.7-app:
 //  - Condivisione nativa Foto + Scheda su WhatsApp (navigator.share con File)
@@ -1591,8 +1591,29 @@
       }
       pill.textContent = curViewActiveFilters > 0 ? `${curViewActiveFilters} filtr${curViewActiveFilters === 1 ? 'o' : 'i'}` : '';
       pill.classList.toggle('hidden', curViewActiveFilters === 0);
+      placeSearchFilterPill(swWrap, pill, curViewActiveFilters > 0);
     }
   }
+
+  // v9.3.17: la pillola "N filtri" si sovrapponeva al tasto "Ctrl+K" (desktop) e al testo
+  // digitato (telefono). Ora si posiziona accanto al tasto, se visibile, e lascia spazio nel campo.
+  function placeSearchFilterPill(swWrap, pill, visible) {
+    const inp = swWrap.querySelector('input');
+    if (!visible) {
+      if (inp) inp.style.paddingRight = '';
+      return;
+    }
+    const kbd = swWrap.querySelector('.search-kbd-btn');
+    const kbdVisible = !!(kbd && kbd.offsetParent !== null && kbd.offsetWidth > 0);
+    const right = kbdVisible ? (swWrap.getBoundingClientRect().right - kbd.getBoundingClientRect().left) + 6 : 8;
+    pill.style.right = Math.round(right) + 'px';
+    if (inp) inp.style.paddingRight = Math.round(right + pill.offsetWidth + 10) + 'px';
+  }
+  window.addEventListener('resize', () => {
+    const swWrap = document.querySelector('.search-wrap');
+    const pill = $('pv-search-filter-pill');
+    if (swWrap && pill) placeSearchFilterPill(swWrap, pill, !pill.classList.contains('hidden'));
+  });
 
   function openFiltersSheet(slot) {
     if (activeFilterSlot) closeFiltersSheet();

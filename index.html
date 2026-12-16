@@ -26,8 +26,8 @@
   <link rel="preload" href="fonts/FiraSans-Regular.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="fonts/FiraSans-SemiBold.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="fonts/FiraSans-Bold.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="app.css?v=9.3.17">
-  <link rel="stylesheet" href="print.css?v=9.3.17" media="print">
+  <link rel="stylesheet" href="app.css?v=9.3.18">
+  <link rel="stylesheet" href="print.css?v=9.3.18" media="print">
 </head>
 <body class="is-pwa">
 
@@ -63,7 +63,7 @@
         <div class="sidebar-brand-text" style="min-width:0; flex:1;">
           <div class="brand-name" id="brand-name-display">PartVault Studio</div>
           <div class="brand-meta">
-            <span class="ver-pill">v9.3.17</span>
+            <span class="ver-pill">v9.3.18</span>
             <span id="sidebar-operator-label" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">Operatore</span>
           </div>
         </div>
@@ -467,7 +467,7 @@
             <button type="button" id="btn-smart-spool-rec" class="btn btn-sm btn-copper" title="Riconoscimento intelligente bobine: Barcode, QR, Colore CIEDE2000, Voce e NFC">Riconosci bobina</button>
             <button type="button" id="btn-print-filaments-qr" class="btn btn-sm btn-copper">Etichette QR</button>
             <button type="button" id="btn-export-filaments-csv" class="btn btn-sm">Esporta CSV</button>
-            <button type="button" id="btn-new-filament" class="btn btn-primary btn-sm">+ Nuovo filamento</button>
+            <button type="button" id="btn-new-filament" class="btn btn-primary btn-sm">+ Nuova bobina</button>
           </div>
         </div>
 
@@ -515,9 +515,7 @@
         <section class="toolbar">
           <div class="segmented" id="fil-availability-filters">
             <button type="button" class="seg-btn active" data-favail="all">Tutti</button>
-            <button type="button" class="seg-btn" data-favail="Disponibile">Disponibile</button>
-            <button type="button" class="seg-btn" data-favail="In esaurimento">In esaurimento</button>
-            <button type="button" class="seg-btn" data-favail="Esaurito">Esaurito</button>
+            <button type="button" class="seg-btn" data-favail="reorder">Da riordinare</button>
             <button type="button" class="seg-btn" data-favail="In ordine">In ordine</button>
           </div>
 
@@ -554,6 +552,7 @@
               <option value="location-asc">Ubicazione (A-Z)</option>
               <option value="updated-desc">Più recenti</option>
             </select>
+            <button type="button" id="btn-fil-more-filters" class="btn btn-sm fil-more-filters-btn" aria-expanded="false">Altri filtri</button>
             <span id="fil-results-count" class="results-meta-pill">0 filamenti</span>
             <div class="segmented">
               <button type="button" id="btn-fil-view-grid" class="seg-btn active" title="Vista Schede">Schede</button>
@@ -562,6 +561,7 @@
           </div>
         </section>
 
+        <div id="fil-material-chips" class="fil-material-chips hidden" aria-label="Filtra per materiale"></div>
         <div id="fil-active-filters-bar" class="active-filters-bar hidden"></div>
         <div id="filaments-grid" class="filaments-grid"></div>
 
@@ -2245,8 +2245,31 @@
             <input id="fil-location" class="form-control" type="text" placeholder="Es. Drybox A1 / Scaffale B2 / AMS 3">
           </div>
           <div class="form-group">
-            <label for="fil-price-kg">Costo (€/kg) <span class="opt">(opz.)</span></label>
-            <input id="fil-price-kg" class="form-control" type="number" inputmode="decimal" step="0.5" min="0" placeholder="22.00">
+            <label for="fil-price-kg">Costo (€/kg) <span class="opt">(opz. — calcolato dal prezzo pagato)</span></label>
+            <input id="fil-price-kg" class="form-control" type="number" inputmode="decimal" step="0.01" min="0" placeholder="22.00">
+          </div>
+
+          <div class="form-group full fil-buy-head">
+            <label>Acquisto bobina <span class="opt">(opz.)</span></label>
+          </div>
+          <div class="form-group">
+            <label for="fil-purchase-date">Data acquisto</label>
+            <input id="fil-purchase-date" class="form-control" type="date">
+          </div>
+          <div class="form-group">
+            <label for="fil-supplier">Fornitore</label>
+            <input id="fil-supplier" class="form-control" type="text" list="fil-supplier-datalist" autocomplete="off" placeholder="Es. Bambu Lab Store, Amazon">
+            <datalist id="fil-supplier-datalist"></datalist>
+          </div>
+          <div class="form-group">
+            <label for="fil-price-paid">Prezzo pagato per bobina (€)</label>
+            <input id="fil-price-paid" class="form-control" type="number" inputmode="decimal" step="0.01" min="0" placeholder="Es. 24.90">
+            <small id="fil-price-paid-hint" class="fil-field-hint"></small>
+          </div>
+          <div class="form-group" id="fil-qty-group">
+            <label for="fil-qty">Bobine acquistate</label>
+            <input id="fil-qty" class="form-control" type="number" inputmode="numeric" min="1" max="20" step="1" value="1">
+            <small class="fil-field-hint">Crea più bobine uguali in un colpo</small>
           </div>
 
           <div class="form-group full">
@@ -2279,7 +2302,7 @@
         </div>
         <div style="display:flex; gap:8px;">
           <button type="button" class="btn btn-sm" data-close-modal="filament-modal">Annulla</button>
-          <button type="submit" form="filament-form" class="btn btn-sm btn-primary">Salva filamento</button>
+          <button type="submit" form="filament-form" class="btn btn-sm btn-primary">Salva bobina</button>
         </div>
       </div>
     </div>
@@ -2699,24 +2722,24 @@
   <div id="toast-container" class="toast-container"></div>
 
   <!-- External MV3 Scripts -->
-  <script src="platform.js?v=9.3.17"></script>
-  <script src="db.js?v=9.3.17"></script>
-  <script src="combobox.js?v=9.3.17"></script>
-  <script src="parser3mf.js?v=9.3.17"></script>
-  <script src="viewer3d.js?v=9.3.17"></script>
-  <script src="qrcode.js?v=9.3.17"></script>
-  <script src="fuzzy_search.js?v=9.3.17"></script>
-  <script src="sync_merge.js?v=9.3.17"></script>
-  <script src="drive_sync.js?v=9.3.17"></script>
-  <script src="spoolmandb.js?v=9.3.17"></script>
-  <script src="team_config.js?v=9.3.17"></script>
-  <script src="app.js?v=9.3.17"></script>
+  <script src="platform.js?v=9.3.18"></script>
+  <script src="db.js?v=9.3.18"></script>
+  <script src="combobox.js?v=9.3.18"></script>
+  <script src="parser3mf.js?v=9.3.18"></script>
+  <script src="viewer3d.js?v=9.3.18"></script>
+  <script src="qrcode.js?v=9.3.18"></script>
+  <script src="fuzzy_search.js?v=9.3.18"></script>
+  <script src="sync_merge.js?v=9.3.18"></script>
+  <script src="drive_sync.js?v=9.3.18"></script>
+  <script src="spoolmandb.js?v=9.3.18"></script>
+  <script src="team_config.js?v=9.3.18"></script>
+  <script src="app.js?v=9.3.18"></script>
   <!-- v9.3.13 Instant App: qr_decoder, barcode1d, color_matcher, spool_recognizer, client_card_share caricati on-demand da PVLazy -->
-  <script src="pwa.js?v=9.3.17"></script>
-  <script src="layout_v8.js?v=9.3.17"></script>
-  <script src="bambu_bridge.js?v=9.3.17"></script>
-  <script src="updater.js?v=9.3.17"></script>
-  <script src="dashboard.js?v=9.3.17"></script>
-  <script src="showroom.js?v=9.3.17"></script>
+  <script src="pwa.js?v=9.3.18"></script>
+  <script src="layout_v8.js?v=9.3.18"></script>
+  <script src="bambu_bridge.js?v=9.3.18"></script>
+  <script src="updater.js?v=9.3.18"></script>
+  <script src="dashboard.js?v=9.3.18"></script>
+  <script src="showroom.js?v=9.3.18"></script>
 </body>
 </html>
