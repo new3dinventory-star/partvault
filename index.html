@@ -463,11 +463,15 @@
             <h2>Libreria filamenti</h2>
             <p>Gestione materiali e bobine con codifica automatica <strong>Modello-Tipo-Colore</strong>, <strong>stato di disponibilità</strong>, ubicazione e <strong>link d'acquisto</strong> diretto.</p>
           </div>
-          <div style="display:flex; gap:8px; flex-wrap:wrap;">
-            <button type="button" id="btn-smart-spool-rec" class="btn btn-sm btn-copper" title="Riconoscimento intelligente bobine: Barcode, QR, Colore CIEDE2000, Voce e NFC">Riconosci bobina</button>
-            <button type="button" id="btn-print-filaments-qr" class="btn btn-sm btn-copper">Etichette QR</button>
-            <button type="button" id="btn-export-filaments-csv" class="btn btn-sm">Esporta CSV</button>
+          <div id="fil-kpis" class="fil-kpis" aria-label="Riepilogo scaffale filamenti"></div>
+          <div class="fil-head-actions">
+            <button type="button" id="btn-fil-more-actions" class="btn btn-sm" aria-haspopup="menu" title="Riconosci bobina, etichette QR, esporta CSV, affidabilità">⋯ Altro</button>
             <button type="button" id="btn-new-filament" class="btn btn-primary btn-sm">+ Nuova bobina</button>
+            <span class="fil-hidden-actions" hidden>
+              <button type="button" id="btn-smart-spool-rec" class="btn btn-sm btn-copper" title="Riconoscimento intelligente bobine: Barcode, QR, Colore CIEDE2000, Voce e NFC">Riconosci bobina</button>
+              <button type="button" id="btn-print-filaments-qr" class="btn btn-sm btn-copper">Etichette QR</button>
+              <button type="button" id="btn-export-filaments-csv" class="btn btn-sm">Esporta CSV</button>
+            </span>
           </div>
         </div>
 
@@ -512,7 +516,8 @@
           <div id="fil-reliability-brands" class="reliability-brand-grid"></div>
         </section>
 
-        <section class="toolbar">
+        <section class="toolbar fil-toolbar">
+          <div id="fil-material-chips" class="fil-material-chips hidden" aria-label="Filtra per materiale"></div>
           <div class="segmented" id="fil-availability-filters">
             <button type="button" class="seg-btn active" data-favail="all">Tutti</button>
             <button type="button" class="seg-btn" data-favail="reorder">Da riordinare</button>
@@ -554,6 +559,7 @@
             </select>
             <button type="button" id="btn-fil-more-filters" class="btn btn-sm fil-more-filters-btn" aria-expanded="false">Altri filtri</button>
             <span id="fil-results-count" class="results-meta-pill">0 filamenti</span>
+            <button type="button" id="btn-fil-more-actions-m" class="btn btn-sm fil-more-mobile" aria-haspopup="menu" aria-label="Altre azioni filamenti">⋯</button>
             <div class="segmented">
               <button type="button" id="btn-fil-view-grid" class="seg-btn active" title="Vista Schede">Schede</button>
               <button type="button" id="btn-fil-view-table" class="seg-btn" title="Vista Tabella">Tabella</button>
@@ -561,9 +567,12 @@
           </div>
         </section>
 
-        <div id="fil-material-chips" class="fil-material-chips hidden" aria-label="Filtra per materiale"></div>
         <div id="fil-active-filters-bar" class="active-filters-bar hidden"></div>
-        <div id="filaments-grid" class="filaments-grid"></div>
+        <div id="fil-shelf" class="fil-shelf">
+          <div id="filaments-grid" class="filaments-grid"></div>
+          <aside id="fil-detail" class="fil-detail hidden" aria-label="Dettaglio filamento" tabindex="-1"></aside>
+        </div>
+        <div id="fil-detail-backdrop" class="drawer-backdrop fil-detail-backdrop hidden"></div>
 
         <div id="filaments-table-wrap" class="table-wrap hidden">
           <table class="data-table">

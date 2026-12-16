@@ -2042,6 +2042,11 @@
   }
 
   function switchView(viewName) {
+    if (viewName !== 'filaments' && state.filSelectedGroup) {
+      state.filSelectedGroup = null;
+      closeFilMenu();
+      syncFilamentDetailChrome(false);
+    }
     if (state.clientMode && viewName !== 'catalog') return;
     const prevView = state.activeView;
     state.activeView = viewName;
@@ -7189,7 +7194,6 @@
   }
 
   // ---------- v9.3.18 Card filamento con le sue bobine ----------
-  if (!state.filOpenGroups) state.filOpenGroups = new Set();
 
   function fgEl(tag, cls, text) {
     const e = document.createElement(tag);
@@ -7209,131 +7213,343 @@
     return isNaN(dt.getTime()) ? String(d) : dt.toLocaleDateString('it-IT');
   }
 
-  function buildFilamentGroupCard(g, idx, autoOpen) {
-    const isOpen = autoOpen || state.filOpenGroups.has(g.key);
-    const card = fgEl('article', 'fg-card' + (isOpen ? ' is-open' : '') + (g.level !== 'ok' ? ' lvl-' + g.level : '') + (idx < 12 ? ' pv-card-enter' : ''));
-    if (idx < 12) card.style.setProperty('--stagger-i', String(idx));
+  // ---- v9.3.18 "Scaffale": card per filamento + pannello di dettaglio ----
+  function isWideFilLayout() {
+    return window.matchMedia('(min-width: 1100px)').matches;
+  }
 
-    // Testata (apre/chiude la card)
-    const head = fgEl('button', 'fg-head');
-    head.type = 'button';
-    head.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
-    const sw = fgEl('span', 'fg-swatch');
+  function hexInkIsDark(hex) {
+    const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || '').trim());
+    if (!m) return false;
+    const n = parseInt(m[1], 16);
+    const r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+    return (0.299 * r + 0.587 * g + 0.114 * b) > 160;
+  }
+
+  function buildSpoolDots(g, max = 8) {
+    const wrap = fgEl('span', 'fs-dots');
+    const rows = g.rows.slice(0, max);
+    for (const r of rows) {
+      const d = fgEl('span', 'fs-dot is-' + r.state);
+      d.style.setProperty('--p', `${r.state === 'esaurita' ? 0 : r.m.pct}%`);
+      d.title = `${r.f.code || ''} · ${SPOOL_STATE_LABEL[r.state]} · ${Math.round(r.m.remaining)} g`;
+      wrap.appendChild(d);
+    }
+    if (g.rows.length > max) wrap.appendChild(fgEl('span', 'fs-dots-more', `+${g.rows.length - max}`));
+    wrap.setAttribute('aria-label', `${g.active} bobine attive su ${g.count}`);
+    return wrap;
+  }
+
+  function buildFilamentShelfCard(g, idx) {
+    const selected = state.filSelectedGroup === g.key;
+    const card = fgEl('button', 'fs-card' + (g.level !== 'ok' ? ' lvl-' + g.level : '') + (selected ? ' is-selected' : '') + (idx < 16 ? ' pv-card-enter' : ''));
+    card.type = 'button';
+    card.dataset.groupKey = g.key;
+    card.setAttribute('aria-pressed', selected ? 'true' : 'false');
+    if (idx < 16) card.style.setProperty('--stagger-i', String(idx));
+    card.style.setProperty('--c', g.colorHex || '#6b7280');
+
+    const band = fgEl('span', 'fs-band' + (hexInkIsDark(g.colorHex) ? ' ink-dark' : ''));
+    band.appendChild(fgEl('span', 'fs-type', g.type || 'Filamento'));
+    const flags = fgEl('span', 'fs-flags');
+    if (g.level === 'err') flags.appendChild(fgEl('span', 'fs-flag is-err', 'Finito'));
+    else if (g.level === 'warn') flags.appendChild(fgEl('span', 'fs-flag is-warn', 'Sotto scorta'));
+    if (g.ordered) flags.appendChild(fgEl('span', 'fs-flag is-info', 'In ordine'));
+    band.appendChild(flags);
+    const reel = fgEl('span', 'fs-reel');
+    reel.setAttribute('aria-hidden', 'true');
+    band.appendChild(reel);
+
+    const body = fgEl('span', 'fs-body');
+    body.appendChild(fgEl('span', 'fs-name', g.model || 'Senza marca'));
+    body.appendChild(fgEl('span', 'fs-color', g.colorName || g.code));
+    const foot = fgEl('span', 'fs-foot');
+    foot.append(fgEl('strong', 'fs-kg', formatFilamentGrams(g.remaining)), buildSpoolDots(g));
+    body.appendChild(foot);
+    const subBits = [];
+    if (g.active) subBits.push(`${g.active} ${g.active === 1 ? 'bobina' : 'bobine'}`);
+    if (g.sealed) subBits.push(`${g.sealed} ${g.sealed === 1 ? 'sigillata' : 'sigillate'}`);
+    if (g.empty) subBits.push(`${g.empty} ${g.empty === 1 ? 'finita' : 'finite'}`);
+    body.appendChild(fgEl('span', 'fs-sub', subBits.join(' · ')));
+    card.append(band, body);
+    card.addEventListener('click', () => {
+      if (state.filSelectedGroup === g.key) closeFilamentDetail();
+      else openFilamentDetail(g.key);
+    });
+    return card;
+  }
+
+  // Menu contestuale leggero (usato da "⋯ Altro" e dalle righe bobina)
+  function closeFilMenu() {
+    const m = document.getElementById('pv-fil-menu');
+    if (m) m.remove();
+    document.removeEventListener('pointerdown', filMenuOutside, true);
+  }
+  function filMenuOutside(e) {
+    const m = document.getElementById('pv-fil-menu');
+    if (m && !m.contains(e.target) && !(e.target.closest && e.target.closest('[data-fil-menu-anchor]'))) closeFilMenu();
+  }
+  function openFilMenu(anchor, items) {
+    const was = document.getElementById('pv-fil-menu');
+    const sameAnchor = was && was.dataset.anchorId === anchor.dataset.filMenuId;
+    closeFilMenu();
+    if (sameAnchor) return;
+    if (!anchor.dataset.filMenuId) anchor.dataset.filMenuId = 'm' + Math.random().toString(36).slice(2, 8);
+    anchor.setAttribute('data-fil-menu-anchor', '');
+    const m = fgEl('div', 'pv-fil-menu');
+    m.id = 'pv-fil-menu';
+    m.dataset.anchorId = anchor.dataset.filMenuId;
+    m.setAttribute('role', 'menu');
+    for (const it of items) {
+      if (!it) continue;
+      const b = fgEl('button', 'pv-fil-menu-item' + (it.danger ? ' is-danger' : ''), it.label);
+      b.type = 'button';
+      b.setAttribute('role', 'menuitem');
+      if (it.hint) b.appendChild(fgEl('small', '', it.hint));
+      b.addEventListener('click', () => { closeFilMenu(); it.run(); });
+      m.appendChild(b);
+    }
+    m.dataset.openedAt = String(Date.now());
+    document.body.appendChild(m);
+    const r = anchor.getBoundingClientRect();
+    const mw = m.offsetWidth, mh = m.offsetHeight;
+    let left = Math.min(window.innerWidth - mw - 8, Math.max(8, r.right - mw));
+    let top = r.bottom + 6;
+    if (top + mh > window.innerHeight - 8) top = Math.max(8, r.top - mh - 6);
+    m.style.left = `${left}px`;
+    m.style.top = `${top}px`;
+    document.addEventListener('pointerdown', filMenuOutside, true);
+    const first = m.querySelector('button');
+    if (first) first.focus({ preventScroll: true });
+  }
+
+  function openFilamentDetail(key) {
+    state.filSelectedGroup = key;
+    closeFilMenu();
+    renderFilamentsView();
+    const panel = $('fil-detail');
+    if (panel && !isWideFilLayout()) {
+      panel.scrollTop = 0;
+      const close = panel.querySelector('.fd-close');
+      if (close) close.focus({ preventScroll: true });
+    }
+  }
+
+  function closeFilamentDetail() {
+    const key = state.filSelectedGroup;
+    state.filSelectedGroup = null;
+    closeFilMenu();
+    renderFilamentsView();
+    if (key) {
+      const card = document.querySelector(`.fs-card[data-group-key="${CSS.escape(key)}"]`);
+      if (card && !isWideFilLayout()) card.focus({ preventScroll: true });
+    }
+  }
+
+  function syncFilamentDetailChrome(open) {
+    const shelf = $('fil-shelf');
+    const panel = $('fil-detail');
+    const back = $('fil-detail-backdrop');
+    if (!shelf || !panel) return;
+    shelf.classList.toggle('has-detail', open);
+    panel.classList.toggle('hidden', !open);
+    if (back) back.classList.toggle('hidden', !(open && !isWideFilLayout()));
+  }
+
+  function renderFilamentDetail(g) {
+    const panel = $('fil-detail');
+    if (!panel) return;
+    const keepScroll = panel.dataset.groupKey === g.key ? panel.scrollTop : 0;
+    panel.dataset.groupKey = g.key;
+    panel.replaceChildren();
+    panel.style.setProperty('--c', g.colorHex || '#6b7280');
+
+    const grip = fgEl('span', 'fd-grip');
+    grip.setAttribute('aria-hidden', 'true');
+    const head = fgEl('div', 'fd-head');
+    const sw = fgEl('span', 'fg-swatch fd-swatch');
     sw.style.setProperty('--c', g.colorHex || '#6b7280');
     sw.style.setProperty('--p', `${g.pct}%`);
-    sw.title = `${g.pct}% del filamento acquistato ancora disponibile`;
-    const tit = fgEl('span', 'fg-title');
-    tit.append(fgEl('strong', '', `${g.model}${g.type ? ' ' + g.type : ''}`), fgEl('small', '', `${g.colorName} · ${g.code}`));
-    const badges = fgEl('span', 'fg-badges');
-    if (g.level === 'err') badges.appendChild(fgEl('span', 'fg-badge is-err', 'Finito'));
-    else if (g.level === 'warn') badges.appendChild(fgEl('span', 'fg-badge is-warn', 'Sotto scorta'));
-    if (g.ordered) badges.appendChild(fgEl('span', 'fg-badge is-info', 'In ordine'));
-    const tot = fgEl('span', 'fg-total');
-    const parts = [`${g.active} ${g.active === 1 ? 'bobina' : 'bobine'}`];
-    if (g.sealed) parts.push(`${g.sealed} ${g.sealed === 1 ? 'sigillata' : 'sigillate'}`);
-    if (g.empty) parts.push(`${g.empty} ${g.empty === 1 ? 'finita' : 'finite'}`);
-    tot.append(fgEl('strong', '', formatFilamentGrams(g.remaining)), fgEl('small', '', parts.join(' · ')));
-    const caret = fgEl('span', 'fg-caret');
-    caret.setAttribute('aria-hidden', 'true');
-    head.append(sw, tit, badges, tot, caret);
-    head.addEventListener('click', () => {
-      if (state.filOpenGroups.has(g.key)) state.filOpenGroups.delete(g.key);
-      else state.filOpenGroups.add(g.key);
-      const open = !card.classList.contains('is-open');
-      card.classList.toggle('is-open', open);
-      head.setAttribute('aria-expanded', open ? 'true' : 'false');
-    });
+    const tt = fgEl('div', 'fd-title');
+    tt.append(fgEl('h3', '', `${g.model}${g.type ? ' ' + g.type : ''}`), fgEl('p', '', `${g.colorName} · ${g.code}`));
+    const close = fgEl('button', 'fd-close', '×');
+    close.type = 'button';
+    close.setAttribute('aria-label', 'Chiudi dettaglio');
+    close.addEventListener('click', closeFilamentDetail);
+    head.append(sw, tt, close);
+    panel.append(grip, head);
 
-    // Barra azioni (sempre visibile)
-    const bar = fgEl('div', 'fg-bar');
-    const info = fgEl('span', 'fg-info');
-    const usedCount = state.parts.filter((p) => !p.deleted && p.filamentId && g.rows.some((r) => r.f.id === p.filamentId)).length;
-    const infoBits = [];
-    if (g.locations.length) infoBits.push(g.locations.join(' · '));
-    if (g.pricePerKg !== null) infoBits.push(`${formatMoney(g.pricePerKg)}/kg`);
-    infoBits.push(usedCount > 0 ? `${usedCount} ${usedCount === 1 ? 'ricambio' : 'ricambi'}` : 'Nessun ricambio collegato');
-    info.textContent = infoBits.join(' · ');
-    const gradeBtn = fgEl('button', 'grade-pill ' + (g.grade ? `grade-${g.grade}` : 'grade-none'), g.grade || '—');
-    gradeBtn.type = 'button';
-    gradeBtn.title = g.grade ? `Affidabilità Target ${g.grade} (${GRADE_META[g.grade].label}) — clicca per cambiare` : 'Clicca per assegnare affidabilità (A–F)';
-    gradeBtn.addEventListener('click', () => cycleFilamentGroupGrade(g.key));
-    const acts = fgEl('span', 'fg-acts');
+    if (g.level !== 'ok' || g.ordered) {
+      const flags = fgEl('div', 'fd-flags');
+      if (g.level === 'err') flags.appendChild(fgEl('span', 'fg-badge is-err', 'Finito: nessuna bobina utilizzabile'));
+      else if (g.level === 'warn') flags.appendChild(fgEl('span', 'fg-badge is-warn', `Sotto scorta (soglia ${Math.round(g.threshold)} g)`));
+      if (g.ordered) flags.appendChild(fgEl('span', 'fg-badge is-info', 'Riordino in arrivo'));
+      panel.appendChild(flags);
+    }
+
+    const linked = (state.parts || []).filter((p) => !p.deleted && p.filamentId && g.rows.some((r) => r.f.id === p.filamentId));
+    const stats = fgEl('div', 'fd-stats');
+    const stat = (label, value) => { const d = fgEl('div', 'fd-stat'); d.append(fgEl('small', '', label), fgEl('strong', '', value)); return d; };
+    stats.append(
+      stat('A scaffale', formatFilamentGrams(g.remaining)),
+      stat('Bobine', g.empty ? `${g.active} + ${g.empty} finite` : String(g.active)),
+      stat('Costo', g.pricePerKg !== null ? `${formatMoney(g.pricePerKg)}/kg` : '—'),
+      stat('Ricambi', String(linked.length))
+    );
+    panel.appendChild(stats);
+
+    const acts = fgEl('div', 'fd-actions');
+    const add = fgEl('button', 'btn btn-sm btn-primary', '+ Bobina');
+    add.type = 'button';
+    add.title = 'Registra una o più bobine nuove di questo filamento';
+    add.addEventListener('click', () => openNewSpoolForGroup(g.key));
+    acts.appendChild(add);
     if (g.purchaseUrl) {
-      const a = fgEl('a', 'btn-restock-link' + (g.level !== 'ok' ? ' urgent' : ''), g.level !== 'ok' ? 'Riordina ↗' : 'Acquista ↗');
+      const a = fgEl('a', 'btn btn-sm' + (g.level !== 'ok' ? ' btn-copper' : ''), g.level !== 'ok' ? 'Riordina ↗' : 'Acquista ↗');
       a.href = g.purchaseUrl;
       a.target = '_blank';
       a.rel = 'noopener noreferrer';
       acts.appendChild(a);
     }
-    const addBtn = fgEl('button', 'btn btn-xs btn-primary', '+ Bobina');
-    addBtn.type = 'button';
-    addBtn.title = 'Registra una o più bobine nuove di questo filamento';
-    addBtn.addEventListener('click', () => openNewSpoolForGroup(g.key));
-    acts.appendChild(addBtn);
-    bar.append(gradeBtn, info, acts);
+    const gradeBtn = fgEl('button', 'btn btn-sm fd-grade');
+    gradeBtn.type = 'button';
+    gradeBtn.append(fgEl('span', 'grade-pill ' + (g.grade ? `grade-${g.grade}` : 'grade-none'), g.grade || '—'), fgEl('span', '', 'Affidabilità'));
+    gradeBtn.title = g.grade ? `Target ${g.grade} (${GRADE_META[g.grade].label}) — clicca per cambiare` : 'Clicca per assegnare affidabilità (A–F)';
+    gradeBtn.addEventListener('click', () => cycleFilamentGroupGrade(g.key));
+    acts.appendChild(gradeBtn);
+    panel.appendChild(acts);
 
-    // Bobine
-    const body = fgEl('div', 'fg-body');
-    const needsInUse = g.active > 1 && !g.inUse;
-    if (needsInUse) body.appendChild(fgEl('div', 'fg-hint', 'Nessuna bobina "in uso": il consumo parte dalla bobina aperta più vuota. Scegli quella montata con "Usa".'));
-    for (const r of g.rows) body.appendChild(buildSpoolRow(g, r));
-    card.append(head, bar, body);
-    return card;
+    panel.appendChild(fgEl('h4', 'fd-sec', 'Bobine'));
+    if (g.active > 1 && !g.inUse) panel.appendChild(fgEl('p', 'fd-hint', 'Nessuna bobina segnata "in uso": il consumo parte dalla bobina aperta più vuota. Tocca "Usa" su quella montata in stampante.'));
+    const list = fgEl('div', 'fd-spools');
+    for (const r of g.rows) list.appendChild(buildDetailSpoolRow(g, r));
+    panel.appendChild(list);
+
+    // Storico acquisti (raggruppato per acquisto multiplo)
+    const buys = new Map();
+    for (const r of g.rows) {
+      const f = r.f;
+      const paid = f.pricePaid !== '' && f.pricePaid !== null && f.pricePaid !== undefined && !isNaN(Number(f.pricePaid)) ? Number(f.pricePaid) : null;
+      if (!f.purchaseDate && !f.supplier && paid === null) continue;
+      const k = f.purchaseBatchId || f.id;
+      const b = buys.get(k) || { date: f.purchaseDate || '', supplier: f.supplier || '', n: 0, total: 0, hasPrice: false };
+      b.n += 1;
+      if (paid !== null) { b.total += paid; b.hasPrice = true; }
+      buys.set(k, b);
+    }
+    if (buys.size) {
+      panel.appendChild(fgEl('h4', 'fd-sec', 'Acquisti'));
+      const ul = fgEl('div', 'fd-buys');
+      Array.from(buys.values()).sort((a, b) => String(b.date).localeCompare(String(a.date))).forEach((b) => {
+        const row = fgEl('div', 'fd-buy');
+        row.append(
+          fgEl('span', 'fd-buy-date', b.date ? formatPurchaseDate(b.date) : 'Data n.d.'),
+          fgEl('span', 'fd-buy-who', `${b.supplier || 'Fornitore n.d.'} · ${b.n} ${b.n === 1 ? 'bobina' : 'bobine'}`),
+          fgEl('strong', 'fd-buy-tot', b.hasPrice ? formatMoney(b.total) : '—')
+        );
+        ul.appendChild(row);
+      });
+      panel.appendChild(ul);
+    }
+
+    if (linked.length) {
+      panel.appendChild(fgEl('h4', 'fd-sec', 'Usato da'));
+      const box = fgEl('div', 'fd-parts');
+      linked.slice(0, 12).forEach((p) => {
+        const b = fgEl('button', 'fd-part');
+        b.type = 'button';
+        b.append(fgEl('span', 'fd-part-id', p.id), fgEl('span', 'fd-part-name', p.name || ''));
+        b.addEventListener('click', () => { if (window.PVApp && window.PVApp.openPart) window.PVApp.openPart(p.id); });
+        box.appendChild(b);
+      });
+      if (linked.length > 12) box.appendChild(fgEl('span', 'fd-more', `e altri ${linked.length - 12}`));
+      panel.appendChild(box);
+    }
+
+    const notes = String((g.rep && g.rep.notes) || '').trim();
+    if (notes) {
+      panel.appendChild(fgEl('h4', 'fd-sec', 'Note tecniche'));
+      panel.appendChild(fgEl('p', 'fd-notes', notes));
+    }
+    panel.scrollTop = keepScroll;
   }
 
-  function buildSpoolRow(g, r) {
+  function buildDetailSpoolRow(g, r) {
     const f = r.f;
-    const row = fgEl('div', 'fg-spool is-' + r.state);
-    const main = fgEl('div', 'fg-spool-main');
-    const code = fgEl('span', 'fg-spool-code', f.code || '—');
-    code.title = f.code || '';
-    const st = fgEl('span', 'fg-spool-state', SPOOL_STATE_LABEL[r.state] + (f.location ? ` · ${f.location}` : ''));
+    const row = fgEl('div', 'fd-spool is-' + r.state);
+    const dot = fgEl('span', 'fs-dot is-' + r.state);
+    dot.style.setProperty('--p', `${r.state === 'esaurita' ? 0 : r.m.pct}%`);
+    const main = fgEl('div', 'fd-spool-main');
+    const top = fgEl('div', 'fd-spool-top');
+    top.append(fgEl('strong', 'fd-spool-state', SPOOL_STATE_LABEL[r.state]), fgEl('strong', 'fd-spool-grams', `${Math.round(r.m.remaining)} g`));
+    main.appendChild(top);
+    main.appendChild(fgEl('span', 'fd-spool-code', f.code || '—'));
+    const meta = [];
+    if (f.location) meta.push(f.location);
+    if (f.purchaseDate) meta.push(`acquistata ${formatPurchaseDate(f.purchaseDate)}`);
+    const paid = f.pricePaid !== '' && f.pricePaid !== null && f.pricePaid !== undefined && !isNaN(Number(f.pricePaid)) ? Number(f.pricePaid) : null;
+    if (paid !== null) meta.push(formatMoney(paid));
+    if (meta.length) main.appendChild(fgEl('small', 'fd-spool-meta', meta.join(' · ')));
     const track = fgEl('span', 'fg-spool-track');
     const fill = fgEl('span', 'fg-spool-fill' + (r.m.level !== 'ok' ? ' ' + r.m.level : ''));
     fill.style.width = `${r.m.pct}%`;
     track.appendChild(fill);
-    const grams = fgEl('span', 'fg-spool-g', `${Math.round(r.m.remaining)} / ${Math.round(r.m.initial)} g`);
-    const acts = fgEl('span', 'fg-spool-acts');
+    main.appendChild(track);
+    const acts = fgEl('div', 'fd-spool-acts');
     if (r.state !== 'in-uso' && r.state !== 'esaurita') {
-      const bUse = fgEl('button', 'btn btn-xs', 'Usa');
-      bUse.type = 'button';
-      bUse.title = 'Imposta come bobina montata in stampante: i consumi partono da qui';
-      bUse.addEventListener('click', () => setFilamentSpoolInUse(f.id));
-      acts.appendChild(bUse);
+      const use = fgEl('button', 'btn btn-xs', 'Usa');
+      use.type = 'button';
+      use.title = 'Segna come bobina montata: i consumi partono da qui';
+      use.addEventListener('click', () => setFilamentSpoolInUse(f.id));
+      acts.appendChild(use);
     }
-    const bW = fgEl('button', 'btn btn-xs btn-copper', 'Pesa');
-    bW.type = 'button';
-    bW.title = 'Calcola i grammi residui pesando la bobina (peso lordo − tara)';
-    bW.addEventListener('click', () => openWeighSpoolModal({ mode: 'direct', filId: f.id }));
-    const bQ = fgEl('button', 'btn btn-xs', 'QR');
-    bQ.type = 'button';
-    bQ.title = 'Stampa etichetta QR di questa bobina';
-    bQ.addEventListener('click', () => printFilamentQrLabels([f]));
-    const bE = fgEl('button', 'btn btn-xs', 'Modifica');
-    bE.type = 'button';
-    bE.addEventListener('click', () => openFilamentModal(f.id, false));
-    acts.append(bW, bQ, bE);
-    main.append(code, st, track, grams, acts);
-    row.appendChild(main);
-
-    const paid = f.pricePaid !== '' && f.pricePaid !== null && f.pricePaid !== undefined && !isNaN(Number(f.pricePaid)) ? Number(f.pricePaid) : null;
-    if (f.purchaseDate || f.supplier || paid !== null) {
-      const buy = fgEl('div', 'fg-spool-buy');
-      const bits = [];
-      if (f.purchaseDate) bits.push(`Acquistata il ${formatPurchaseDate(f.purchaseDate)}`);
-      if (f.supplier) bits.push(String(f.supplier));
-      if (paid !== null) {
-        const kg = r.m.initial / 1000;
-        bits.push(`${formatMoney(paid)}${kg > 0 ? ` (${formatMoney(paid / kg)}/kg)` : ''}`);
-      }
-      if (f.purchaseBatchId) {
-        const mates = g.rows.filter((x) => x.f.purchaseBatchId === f.purchaseBatchId).length;
-        if (mates > 1) bits.push(`acquisto da ${mates} bobine`);
-      }
-      buy.textContent = bits.join(' · ');
-      row.appendChild(buy);
-    }
+    const more = fgEl('button', 'btn btn-xs fd-more-btn', '⋯');
+    more.type = 'button';
+    more.setAttribute('aria-label', `Altre azioni bobina ${f.code || ''}`);
+    more.setAttribute('aria-haspopup', 'menu');
+    more.addEventListener('click', () => openFilMenu(more, [
+      { label: 'Pesa sulla bilancia', hint: 'Aggiorna i grammi residui', run: () => openWeighSpoolModal({ mode: 'direct', filId: f.id }) },
+      { label: 'Stampa etichetta QR', run: () => printFilamentQrLabels([f]) },
+      { label: 'Modifica bobina', hint: 'Dati, acquisto, ubicazione', run: () => openFilamentModal(f.id, false) }
+    ]));
+    acts.appendChild(more);
+    row.append(dot, main, acts);
     return row;
+  }
+
+  function renderFilamentKpis(allGroups, active) {
+    const box = $('fil-kpis');
+    if (!box) return;
+    const totG = allGroups.reduce((a, g) => a + g.remaining, 0);
+    const totVal = allGroups.reduce((a, g) => a + g.value, 0);
+    const kgVals = allGroups.filter((g) => g.pricePerKg !== null && g.remaining > 0);
+    const avgKg = kgVals.length ? kgVals.reduce((a, g) => a + g.pricePerKg * g.remaining, 0) / kgVals.reduce((a, g) => a + g.remaining, 0) : null;
+    const nReorder = allGroups.filter((g) => g.level !== 'ok').length;
+    const nOrdered = allGroups.filter((g) => g.ordered).length;
+    const f = state.filAvailabilityFilter;
+    const tiles = [
+      { key: 'all', label: 'A scaffale', value: `${(totG / 1000).toLocaleString('it-IT', { maximumFractionDigits: 1 })} kg`, sub: `${allGroups.length} ${allGroups.length === 1 ? 'filamento' : 'filamenti'} · ${active.length} ${active.length === 1 ? 'bobina' : 'bobine'}` },
+      { key: null, label: 'Valore a scaffale', value: totVal > 0 ? formatMoney(totVal) : '—', sub: avgKg !== null ? `media ${formatMoney(avgKg)}/kg` : 'aggiungi i prezzi' },
+      { key: 'reorder', label: 'Da riordinare', value: String(nReorder), sub: nReorder ? 'sotto scorta o finiti' : 'tutto in ordine', tone: nReorder ? 'warn' : '' },
+      { key: 'In ordine', label: 'In arrivo', value: String(nOrdered), sub: nOrdered ? 'riordini segnati' : 'nessun riordino', tone: nOrdered ? 'info' : '' }
+    ];
+    box.replaceChildren(...tiles.map((t) => {
+      const el = fgEl(t.key !== null ? 'button' : 'div', 'fil-kpi' + (t.tone ? ' is-' + t.tone : '') + (t.key !== null ? ' is-clickable' : '') + (t.key !== null && t.key !== 'all' && f === t.key ? ' is-active' : ''));
+      if (t.key !== null) {
+        el.type = 'button';
+        el.setAttribute('aria-pressed', f === t.key ? 'true' : 'false');
+        el.addEventListener('click', () => setFilAvailabilityFilter(f === t.key && t.key !== 'all' ? 'all' : t.key));
+      }
+      el.append(fgEl('small', '', t.label), fgEl('strong', '', t.value), fgEl('span', '', t.sub));
+      return el;
+    }));
+  }
+
+  function setFilAvailabilityFilter(v) {
+    state.filAvailabilityFilter = v;
+    const seg = $('fil-availability-filters');
+    if (seg) seg.querySelectorAll('.seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.favail === v));
+    renderFilamentsView();
   }
 
   async function cycleFilamentGroupGrade(groupKey) {
@@ -7446,6 +7662,7 @@
       $('fil-summary-text').innerHTML = bits.join(' · ');
     }
     renderFilamentMaterialChips(allGroups);
+    renderFilamentKpis(allGroups, active);
     $('fil-stat-avgprice').textContent = prices.length > 0
       ? formatMoney(prices.reduce((a, b) => a + b, 0) / prices.length)
       : '—';
@@ -7465,6 +7682,7 @@
     const emptyEl = $('filaments-empty');
 
     if (list.length === 0) {
+      syncFilamentDetailChrome(false);
       gridEl.innerHTML = '';
       tbody.innerHTML = '';
       gridEl.classList.add('hidden');
@@ -7485,15 +7703,19 @@
     if (state.filViewMode === 'grid') {
       gridEl.classList.remove('hidden');
       tblWrap.classList.add('hidden');
-      gridEl.classList.add('fg-list');
+      gridEl.classList.add('fs-grid');
       const fFrag = document.createDocumentFragment();
-      const autoOpen = !!state.search.trim();
       shownKeys.forEach((k, idx) => {
         const g = groupByKey.get(k);
-        if (g) fFrag.appendChild(buildFilamentGroupCard(g, idx, autoOpen));
+        if (g) fFrag.appendChild(buildFilamentShelfCard(g, idx));
       });
       gridEl.replaceChildren(fFrag);
+      const sel = state.filSelectedGroup ? groupByKey.get(state.filSelectedGroup) : null;
+      if (sel) renderFilamentDetail(sel);
+      else state.filSelectedGroup = null;
+      syncFilamentDetailChrome(!!sel);
     } else {
+      syncFilamentDetailChrome(false);
       gridEl.classList.add('hidden');
       tblWrap.classList.remove('hidden');
       const ftFrag = document.createDocumentFragment();
@@ -8188,7 +8410,7 @@
           createdAt: now, updatedAt: now, updatedBy: op, deleted: false
         });
       }
-      state.filOpenGroups.add(filamentGroupKey({ model, type, colorName, colorHex }));
+      if (state.filSelectedGroup || isWideFilLayout()) state.filSelectedGroup = filamentGroupKey({ model, type, colorName, colorHex });
     }
 
     await ensureBrandModelMaterialInTaxonomy('', '', type || model);
@@ -12634,6 +12856,31 @@
       renderFilamentsView();
     });
     $('fil-type-filter').addEventListener('change', (e) => { state.filTypeFilter = e.target.value; renderFilamentsView(); });
+    ['btn-fil-more-actions', 'btn-fil-more-actions-m'].filter((id) => $(id)).forEach((id) => {
+      $(id).addEventListener('click', (e) => {
+        const relOpen = $('view-filaments').classList.contains('fil-show-reliability');
+        openFilMenu(e.currentTarget, [
+          { label: 'Riconosci bobina', hint: 'Barcode, QR, colore, voce o NFC', run: () => $('btn-smart-spool-rec').click() },
+          { label: 'Etichette QR', hint: 'Delle bobine mostrate', run: () => $('btn-print-filaments-qr').click() },
+          { label: 'Esporta CSV', run: () => $('btn-export-filaments-csv').click() },
+          { label: relOpen ? 'Nascondi affidabilità per marca' : 'Affidabilità per marca', hint: 'Valutazioni A–F', run: () => { $('view-filaments').classList.toggle('fil-show-reliability'); } }
+        ]);
+      });
+    });
+    if ($('fil-detail-backdrop')) $('fil-detail-backdrop').addEventListener('click', (e) => { if (e.target === e.currentTarget) closeFilamentDetail(); });
+    window.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape') return;
+      if (document.getElementById('pv-fil-menu')) { closeFilMenu(); e.stopImmediatePropagation(); return; }
+      if (state.filSelectedGroup && state.activeView === 'filaments' && !document.querySelector('.modal-backdrop:not(.hidden)')) closeFilamentDetail();
+    });
+    window.addEventListener('resize', () => {
+      closeFilMenu();
+      if (state.filSelectedGroup && state.activeView === 'filaments') syncFilamentDetailChrome(true);
+    });
+    window.addEventListener('scroll', () => {
+      const m = document.getElementById('pv-fil-menu');
+      if (m && Date.now() - Number(m.dataset.openedAt || 0) > 300) closeFilMenu();
+    }, { passive: true });
     if ($('btn-fil-more-filters')) {
       $('btn-fil-more-filters').addEventListener('click', (e) => {
         const tb = e.currentTarget.closest('.toolbar');

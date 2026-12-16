@@ -1,16 +1,24 @@
-# PartVault Studio v9.3.18 — Filamenti raggruppati & dettaglio acquisto
+# PartVault Studio v9.3.18 — Filamenti "Scaffale"
 
-## Novità v9.3.18 — Filamenti per filamento, non per bobina (Bridge invariato `v9.3.13`)
+## Novità v9.3.18 — Filamenti "Scaffale" (Bridge invariato `v9.3.13`)
 
-- **Una card per filamento**: tutte le bobine dello stesso modello, materiale e colore stanno in un'unica scheda con il totale a scaffale (es. *4,78 kg · 5 bobine · 3 sigillate*). Aprendola vedi le singole bobine con stato (In uso / Aperta / Sigillata / Finita), ubicazione, barra del residuo e i pulsanti Usa, Pesa, QR, Modifica.
-- **Bobina in uso scelta da te**: il pulsante **Usa** indica la bobina montata in stampante. Quando un ordine viene chiuso il filamento si scala da lì; se finisce, il resto passa alla bobina successiva dello stesso filamento. **Annulla** ripristina esattamente tutte le bobine toccate.
-- **Dettaglio acquisto per bobina**: data, fornitore (con suggerimenti da quelli già usati) e prezzo pagato. Il costo €/kg si calcola da solo dal prezzo e dal peso.
-- **Acquisto multiplo**: "Bobine acquistate: 3" crea tre bobine uguali con codici progressivi, legate allo stesso acquisto. Il pulsante **+ Bobina** sulla card precompila tutto dal filamento.
-- **Avviso doppioni**: se registri una bobina di un filamento che hai già, l'app te lo dice ("Hai già 2 bobine di … (1,6 kg a scaffale)") e la aggiunge allo stesso filamento.
-- **Scorte valutate sul filamento**: "Da riordinare", Dashboard, avvisi nell'editor e controllo prima di avviare una stampa guardano la somma di tutte le bobine. Una bobina mezza vuota con altre due sigillate accanto non fa più scattare l'allarme.
-- **Menu più puliti**: nella scelta del filamento (ordine e ricambio) compare una riga per filamento con grammi totali e numero di bobine, non una riga per ogni bobina.
-- **Filtri**: Tutti / Da riordinare / In ordine, chip per materiale, e i filtri avanzati dietro "Altri filtri". La vista **Tabella** resta per bobina, per chi vuole il dettaglio riga per riga.
-- **Compatibilità**: nessun dato nuovo a livello di catalogo. Le bobine esistenti restano valide e i nuovi campi (acquisto, bobina in uso) viaggiano dentro la bobina stessa, quindi la sincronizzazione con dispositivi ancora alla 9.3.17 non perde nulla.
+**Nuova grafica della sezione**
+- **Numeri in alto**: kg a scaffale, valore del magazzino filamenti (con costo medio al kg), filamenti da riordinare e riordini in arrivo. "Da riordinare" e "In arrivo" sono anche filtri: un tocco e la lista si riduce, un secondo tocco torna a tutto.
+- **Una sola riga di comandi**: materiali a sinistra, ordinamento e vista a destra. Riconosci bobina, Etichette QR, Esporta CSV e Affidabilità per marca sono nel menu **⋯ Altro**.
+- **Card "scaffale"**: ogni filamento ha una card con il suo colore come fascia, il materiale, i kg totali e un pallino per ogni bobina (riempito quanto la bobina; bordo giallo = in uso; tratteggiato = finita). Le card sotto scorta o finite hanno bordo e targhetta colorati.
+- **Pannello di dettaglio**: toccando una card si apre a destra (su schermi larghi resta fermo mentre scorri) oppure come foglio dal basso su tablet e telefono. Contiene: riepilogo, + Bobina, Riordina/Acquista, affidabilità, elenco bobine, storico acquisti, ricambi che usano quel filamento e note tecniche.
+- **Righe bobina pulite**: in vista resta solo **Usa**. Pesa, Etichetta QR e Modifica sono nel menu **⋯** della riga.
+- Su telefono le card sono su due colonne. Esc o il tasto indietro chiudono prima il menu, poi il pannello.
+
+**Gestione bobine**
+- **Bobine raggruppate per filamento**: tutte le bobine dello stesso marca, materiale e colore stanno nella stessa card, con il totale.
+- **Bobina in uso scelta da te** con "Usa". Quando chiudi un ordine il filamento si scala da quella bobina; se finisce, il resto passa alla successiva dello stesso filamento. **Annulla** ripristina tutte le bobine toccate.
+- **Dettaglio acquisto per bobina**: data, fornitore (con suggerimenti) e prezzo pagato. Il costo €/kg si calcola da solo.
+- **Acquisto multiplo**: "Bobine acquistate: 3" crea tre bobine con codici progressivi legate allo stesso acquisto.
+- **Avviso doppioni**: se registri un filamento che hai già, l'app te lo dice e aggiunge la bobina allo stesso filamento.
+- **Scorte valutate sul filamento intero**: Dashboard, avvisi, controllo prima della stampa e menu di scelta guardano la somma delle bobine. Una bobina mezza vuota con due sigillate accanto non fa più scattare l'allarme.
+- **CSV**: nuove colonne In Uso, Data Acquisto, Fornitore, Prezzo Pagato. La vista Tabella resta una riga per bobina.
+- **Compatibilità**: i nuovi dati viaggiano dentro ogni bobina, quindi la sincronizzazione con dispositivi ancora alla 9.3.17 non perde nulla.
 
 ## Novità v9.3.17 (solo correzioni, nessuna funzione nuova — Bridge invariato `v9.3.13`)
 - **"▶ Avvia" sulla card ordine non faceva nulla (dalla v9.3.15):** il controllo pre-stampa (bobina esaurita o insufficiente, pezzo fuori dal piatto) era andato perso nel redesign e il passaggio a "In stampa" si bloccava con un errore invisibile. Ripristinato dalla v9.3.14.
