@@ -262,39 +262,76 @@
     const company = (d.st.settings && d.st.settings.companyName) || 'Officina';
     const allClear = !d.ready.length && !d.low.length && !d.spools.length;
 
+    const urgentJobs = d.active.filter((j) => {
+      const p = String(j.priority || '').toLowerCase();
+      if (p === 'urgente' || p === 'alta') return true;
+      if (!j.dueDate) return false;
+      const due = new Date(j.dueDate + 'T23:59:59');
+      return !isNaN(due.getTime()) && (due.getTime() - now.getTime()) <= 48 * 3600 * 1000;
+    }).slice(0, 6);
+
+    const urgentCard = urgentJobs.length ? `
+      <section class="pv-dash-card pv-cr-urgent-card">
+        <h3>Urgenze &amp; scadenze vicine <small>${urgentJobs.length} da presidiare</small></h3>
+        <ul class="pv-dash-rows">
+          ${urgentJobs.map((j) => {
+            const name = j.bundleName ? `[KIT] ${j.bundleName}` : (j.partName || j.partId || 'Ordine');
+            const meta = [j.client, j.dueDate ? 'Consegna ' + j.dueDate : '', j.status].filter(Boolean).join(' · ');
+            return `<li>
+              <button type="button" class="pv-dash-row" data-go="queue-all">
+                <span class="pv-dash-row-main">
+                  <strong>${esc(name)}</strong>
+                  <small>${esc(meta)}</small>
+                </span>
+                <span class="pv-dash-row-tag ${String(j.priority || '').toLowerCase() === 'urgente' ? 'is-danger' : 'is-warn'}">${esc(j.priority === 'urgente' ? 'Urgente' : j.dueDate || j.status)}</span>
+              </button>
+            </li>`;
+          }).join('')}
+        </ul>
+      </section>` : '';
+
     el.innerHTML = `
-      <header class="pv-dash-head">
+      <header class="pv-dash-head pv-cr-header">
         <div>
+          <span class="pv-cr-eyebrow">SALA CONTROLLO OFFICINA</span>
           <h2 class="pv-dash-date">${esc(DAY.format(now).replace(/^./, (c) => c.toUpperCase()))}</h2>
           <p class="pv-dash-sub">${esc(company)} · aggiornato alle ${esc(HM.format(now))}</p>
         </div>
       </header>
 
       ${window.PVBambuBridge ? window.PVBambuBridge.renderDashboardSectionHtml() : ''}
-      <div class="pv-dash-tiles">
+
+      <div class="pv-dash-tiles pv-cr-tiles">
         ${tile({ go: 'queue-printing', value: d.printing.length, label: 'In stampa', sub: d.printing.length ? fmtDuration(printMin) + ' di lavoro' : 'Stampanti libere' })}
         ${tile({ go: 'queue-ready', value: d.ready.length, label: 'Da consegnare', sub: d.ready.length ? 'Pronti sul banco' : 'Niente in attesa', tone: d.ready.length ? 'ok' : '' })}
         ${tile({ go: 'catalog-low', value: d.low.length, label: 'Sotto scorta', sub: d.low.length ? 'Ricambi da ristampare' : 'Scorte a posto', tone: d.low.length ? 'warn' : '' })}
         ${tile({ go: 'filaments', value: d.spools.length, label: 'Filamenti bassi', sub: d.spools.length ? 'Da riordinare' : 'Filamento a posto', tone: d.spools.length ? 'warn' : '' })}
       </div>
 
-      <div class="pv-dash-grid">
+      <div class="pv-dash-grid pv-cr-focus-grid">
         <div class="pv-dash-col">
+          ${urgentCard}
+          ${rowsReady(d)}
           <section class="pv-dash-card pv-dash-wide">
             <h3>Coda per stampante <small>${d.queued.length} in coda · ${esc(fmtDuration(queueMin))}</small></h3>
             ${timeline(d)}
           </section>
-          ${rowsReady(d)}
-          ${rowsLow(d)}
-          ${rowsSpools(d)}
-          ${allClear ? '<section class="pv-dash-card pv-dash-clear"><h3>Tutto in ordine</h3><p>Nessuna consegna in attesa, scorte e bobine sopra la soglia.</p></section>' : ''}
         </div>
         <div class="pv-dash-col">
-          ${coversCard(d)}
+          ${rowsLow(d)}
+          ${rowsSpools(d)}
+          ${allClear && !urgentJobs.length ? '<section class="pv-dash-card pv-dash-clear"><h3>Tutto in ordine</h3><p>Nessuna urgenza, consegna in attesa o scorta critica al momento.</p></section>' : ''}
+        </div>
+      </div>
+
+      <div class="pv-dash-grid pv-cr-secondary-grid">
+        <div class="pv-dash-col">
           <section class="pv-dash-card">
             <h3>Ricambi più richiesti <small>pezzi ordinati</small></h3>
             ${bars(topParts(d), (v) => v + ' pz')}
           </section>
+        </div>
+        <div class="pv-dash-col">
           <section class="pv-dash-card">
             <h3>Valore a magazzino <small>prezzo × giacenza, per marca</small></h3>
             ${bars(stockValueByBrand(d), (v) => d.A.formatMoney(v))}

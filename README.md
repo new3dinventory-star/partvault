@@ -1,3 +1,13 @@
+# PartVault Studio v9.3.21 — Evoluzione Visiva: Catalogo Fotografico, Sala Controllo & Editor a 4 Schede
+
+## Novità v9.3.21 (Bridge Google Apps Script invariato `v9.3.13`)
+- **Catalogo Ricambi fotografico + Pannello laterale rapido:** card alleggerite con foto protagonista e sole informazioni essenziali (codice, pillola stock, materiale con swatch, prezzo e `+ Coda`). Cliccando una card si apre il pannello laterale sticky (foglio dal basso su tablet/telefono) con stepper stock immediato, riepilogo economico (prezzo/costo/margine), filamento collegato, link CAD/3MF/F3D, **Apri `.3mf` in Bambu Studio**, Anteprima 3D, Modifica scheda ed Etichetta QR.
+- **Dashboard "Sala Controllo":** sezione hero Bambu Lab Live con percentuale grande (`tabular-nums`), tempo residuo, pillole temperature ugello/piatto e **pallini reali degli slot AMS**; sotto, griglia operativa focalizzata su **Urgenze & scadenze vicine**, **Da consegnare**, **Coda per stampante**, **Sotto scorta** e **Filamenti bassi**, con statistiche secondarie separate in fondo.
+- **Editor Ricambio a 4 Schede:** modale organizzato in **Generale & Foto**, **Stampa & Costi**, **File 3D & Revisioni** e **Stock & Note** con passaggio automatico alla scheda corretta se manca un campo obbligatorio al salvataggio.
+- **Rifinitura Design System (tema scuro e chiaro):** raggi, ombre, gerarchia tipografica, spaziatura e contrasti uniformati su tutte le viste incluso il Preventivatore.
+
+---
+
 # PartVault Studio v9.3.20 — Parco Macchine & Ordini in Kit / Bundle
 
 ## Novità v9.3.20 — Redesign *Impostazioni → Stampanti* ("Parco Macchine")

@@ -131,6 +131,8 @@
     bundleDraftItems: [],
     expandedBundles: {},
     editingPrinterId: null,
+    selectedCatalogPartId: null,
+    editorActiveTab: 'general',
     allFiles: [],
     filesMetaDirty: true,
     photoUrlCache: new Map(),
@@ -3109,6 +3111,12 @@
         void qtyEl.offsetWidth;
         qtyEl.classList.add('pv-bump');
       }
+      const pillEl = cardEl.querySelector('[data-stock-pill]');
+      if (pillEl) {
+        const lowNow = isPartLowStock(part);
+        pillEl.className = 'cat-stock-pill staff-only' + (lowNow ? ' is-low' : next > 0 ? ' is-ok' : ' is-zero');
+        pillEl.textContent = lowNow ? `Stock ${next} !` : `Stock ${next}`;
+      }
       const sRow = cardEl.querySelector('.card-stock-row');
       if (sRow) {
         const low = isPartLowStock(part);
@@ -4599,9 +4607,13 @@
           media.appendChild(botPills);
         }
 
-        const body = document.createElement('div');
-        body.className = 'card-body';
+        const isActiveDetail = !state.clientMode && state.selectedCatalogPartId === part.id;
+        if (isActiveDetail) card.classList.add('is-detail-active');
 
+        const body = document.createElement('div');
+        body.className = 'card-body card-body-v2';
+
+        // Row 1: Code + Stock pill (only essential badges)
         const headRow = document.createElement('div');
         headRow.className = 'card-head-row';
         const idPill = document.createElement('span');
@@ -4612,7 +4624,15 @@
         idPill.dataset.partId = part.id;
         headRow.appendChild(idPill);
 
-        if (!state.clientMode || part.status !== 'Da sistemare') {
+        if (!state.clientMode) {
+          const stkVal = parseInt(part.stock || 0, 10) || 0;
+          const low = isPartLowStock(part);
+          const stkPill = document.createElement('span');
+          stkPill.className = 'cat-stock-pill staff-only' + (low ? ' is-low' : stkVal > 0 ? ' is-ok' : ' is-zero');
+          stkPill.dataset.stockPill = part.id;
+          stkPill.textContent = low ? `Stock ${stkVal} !` : `Stock ${stkVal}`;
+          headRow.appendChild(stkPill);
+        } else if (part.status !== 'Da sistemare') {
           const statusBadge = document.createElement('span');
           statusBadge.className = statusBadgeClass(part.status);
           statusBadge.textContent = displayProjectStatus(part.status);
@@ -4620,196 +4640,62 @@
         }
         body.appendChild(headRow);
 
+        // Row 2: Brand · Model + Title
         const brandRow = document.createElement('div');
         brandRow.className = 'card-brand-row';
         const bmSpan = document.createElement('span');
         bmSpan.textContent = part.model ? `${part.brand} · ${part.model}` : part.brand;
         brandRow.appendChild(bmSpan);
-        if (!state.clientMode && part.revision) {
-          const rv = document.createElement('span');
-          rv.className = 'rev-pill staff-only';
-          rv.textContent = part.revision;
-          brandRow.appendChild(rv);
-        }
 
         const title = document.createElement('h3');
         title.className = 'card-title';
         title.textContent = part.name;
 
+        // Row 3: Minimal Material pill (with linked filament color dot if available)
         const specs = document.createElement('div');
-        specs.className = 'card-specs';
-        if (mat) {
+        specs.className = 'card-specs card-specs-min';
+        const linkedFil = findFilamentById(part.filamentId);
+        if (linkedFil) {
+          const matChip = document.createElement('span');
+          matChip.className = 'cat-mat-pill';
+          const sw = document.createElement('i');
+          sw.className = 'spool-swatch-sm';
+          sw.style.background = linkedFil.colorHex || '#6b7280';
+          const mt = document.createElement('span');
+          mt.textContent = mat || linkedFil.type || linkedFil.model || 'Filamento';
+          matChip.append(sw, mt);
+          specs.appendChild(matChip);
+        } else if (mat) {
           const sp = document.createElement('span');
           sp.className = 'micro-tag mat';
           sp.textContent = mat;
           specs.appendChild(sp);
         }
-        if (!state.clientMode && ptStr) {
-          const sp = document.createElement('span');
-          sp.className = 'micro-tag time staff-only';
-          sp.textContent = 'Tempo ' + ptStr;
-          specs.appendChild(sp);
-        }
-        if (part.weight !== '' && part.weight !== null && part.weight !== undefined) {
-          const sp = document.createElement('span');
-          sp.className = 'spec-chip';
-          sp.textContent = part.weight + ' g';
-          specs.appendChild(sp);
-        }
-        if (part.dimensions) {
-          const sp = document.createElement('span');
-          sp.className = 'spec-chip';
-          sp.textContent = part.dimensions;
-          specs.appendChild(sp);
-        }
-        if (!state.clientMode) {
-          const safeCad = sanitizeExternalUrl(part.autodeskUrl);
-          if (safeCad) {
-            const a = document.createElement('a');
-            a.href = safeCad;
-            a.target = '_blank';
-            a.rel = 'noopener noreferrer';
-            a.className = 'micro-tag cad staff-only';
-            a.textContent = 'CAD ↗';
-            a.addEventListener('click', (e) => e.stopPropagation());
-            specs.appendChild(a);
-          }
-          const safe3mf = sanitizeExternalUrl(part.link3mf);
-          if (safe3mf) {
-            const a = document.createElement('a');
-            a.href = safe3mf;
-            a.target = '_blank';
-            a.rel = 'noopener noreferrer';
-            a.className = 'micro-tag m3f staff-only';
-            a.textContent = '3MF ↗';
-            a.addEventListener('click', (e) => e.stopPropagation());
-            specs.appendChild(a);
-          }
-          const refF3d = getPartF3DRef(part);
-          if (refF3d) {
-            const bF3d = document.createElement('button');
-            bF3d.type = 'button';
-            bF3d.className = 'micro-tag cad staff-only';
-            bF3d.style.cursor = 'pointer';
-            bF3d.textContent = 'F3D';
-            bF3d.title = `Sorgente Fusion 360 allegato (${refF3d.name}) — clicca per anteprima`;
-            bF3d.dataset.action = 'view-f3d';
-            bF3d.dataset.partId = part.id;
-            specs.appendChild(bF3d);
-          }
-          const linkedFil = findFilamentById(part.filamentId);
-          if (linkedFil) {
-            const fc = document.createElement('button');
-            fc.type = 'button';
-            fc.className = 'filament-chip clickable-fil staff-only';
-            fc.title = `Apri filamento: ${linkedFil.code} · ${linkedFil.model} (${linkedFil.colorName}) · ${linkedFil.location}`;
-            fc.dataset.action = 'open-filament';
-            fc.dataset.filId = linkedFil.id;
-            const sw = document.createElement('span');
-            sw.className = 'spool-swatch-sm';
-            sw.style.background = linkedFil.colorHex || '#6b7280';
-            const ft = document.createElement('span');
-            ft.textContent = `${linkedFil.code} · ${linkedFil.location}`;
-            fc.append(sw, ft);
-            specs.appendChild(fc);
-          }
-        }
 
         body.append(brandRow, title, specs);
 
-        // Optional Stock Stepper Row (Staff-only)
-        if (!state.clientMode && hasStockTracking(part)) {
-          const low = isPartLowStock(part);
-          const sRow = document.createElement('div');
-          sRow.className = 'card-stock-row staff-only' + (low ? ' is-low' : '');
-
-          const leftInfo = document.createElement('span');
-          leftInfo.style.color = low ? 'var(--danger)' : 'var(--text-muted)';
-          leftInfo.style.fontWeight = '700';
-          const loc = part.stockLocation ? ` · ${part.stockLocation}` : '';
-          leftInfo.textContent = (low ? 'Sotto scorta' : 'Giacenza') + loc;
-
-          const stepper = document.createElement('div');
-          stepper.className = 'stock-stepper';
-
-          const bMinus = document.createElement('button');
-          bMinus.type = 'button';
-          bMinus.className = 'stock-step-btn';
-          bMinus.textContent = '−';
-          bMinus.dataset.action = 'stock-dec';
-          bMinus.dataset.partId = part.id;
-
-          const qtyVal = document.createElement('span');
-          qtyVal.className = 'stock-qty-val';
-          qtyVal.textContent = String(part.stock ?? 0);
-
-          const bPlus = document.createElement('button');
-          bPlus.type = 'button';
-          bPlus.className = 'stock-step-btn';
-          bPlus.textContent = '+';
-          bPlus.dataset.action = 'stock-inc';
-          bPlus.dataset.partId = part.id;
-
-          stepper.append(bMinus, qtyVal, bPlus);
-          sRow.append(leftInfo, stepper);
-          body.appendChild(sRow);
-        }
-
+        // Footer: Price + single quick action
         const footer = document.createElement('div');
-        footer.className = 'card-footer';
+        footer.className = 'card-footer card-footer-v2';
 
         const priceStack = document.createElement('div');
         priceStack.className = 'price-stack';
-
         const priceMain = document.createElement('span');
         priceMain.className = 'price-main';
         priceMain.textContent = part.price !== '' && part.price !== null ? formatMoney(part.price) : 'Su richiesta';
         priceStack.appendChild(priceMain);
 
-        if (!state.clientMode && totCost !== null) {
-          const priceSub = document.createElement('span');
-          priceSub.className = 'price-sub staff-only';
-          priceSub.textContent = 'Prod: ' + formatMoney(totCost);
-          priceStack.appendChild(priceSub);
-        }
-
         const actions = document.createElement('div');
         actions.className = 'card-actions';
-
         if (!state.clientMode) {
           const btnQueue = document.createElement('button');
           btnQueue.type = 'button';
           btnQueue.className = 'btn btn-xs btn-copper';
-          btnQueue.textContent = 'Metti in coda';
+          btnQueue.textContent = '+ Coda';
           btnQueue.title = 'Metti questo ricambio in coda di stampa';
           btnQueue.dataset.action = 'add-queue';
           btnQueue.dataset.partId = part.id;
           actions.appendChild(btnQueue);
-
-          const btnQr = document.createElement('button');
-          btnQr.type = 'button';
-          btnQr.className = 'btn btn-xs';
-          btnQr.textContent = 'QR';
-          btnQr.title = 'Stampa etichetta QR';
-          btnQr.dataset.action = 'print-qr';
-          btnQr.dataset.partId = part.id;
-          actions.appendChild(btnQr);
-
-          const btnClient = document.createElement('button');
-          btnClient.type = 'button';
-          btnClient.className = 'btn btn-xs';
-          btnClient.textContent = 'Cliente';
-          btnClient.dataset.action = 'client-view';
-          btnClient.dataset.partId = part.id;
-          actions.appendChild(btnClient);
-
-          const btnEdit = document.createElement('button');
-          btnEdit.type = 'button';
-          btnEdit.className = 'btn btn-xs btn-primary';
-          btnEdit.textContent = 'Apri';
-          btnEdit.dataset.action = 'edit';
-          btnEdit.dataset.partId = part.id;
-          actions.appendChild(btnEdit);
         } else {
           const btnView = document.createElement('button');
           btnView.type = 'button';
@@ -7071,7 +6957,7 @@
     if ($('qbm-save-tpl')) $('qbm-save-tpl').checked = false;
     syncBundlePriorityUI('normale');
     renderBundleDraftItems();
-    openModal('bundle-modal');
+    openModal('kit-bundle-modal');
     setTimeout(() => { if ($('qbm-name')) $('qbm-name').focus(); }, 40);
   }
 
@@ -7129,7 +7015,7 @@
     }
 
     await savePrintQueueToStorage(true);
-    closeModal('bundle-modal');
+    closeModal('kit-bundle-modal');
     renderQueueView();
     showToast(`Kit "${name}" (${state.bundleDraftItems.length} ricambi) aggiunto in coda!`, 'success');
   }
@@ -10805,6 +10691,7 @@
     const isBrandNewPart = !partId && !duplicateFromId;
     const autoQuick = state.settings.editorQuickMode === true || (isBrandNewPart && state.settings.editorQuickMode !== false);
     applyEditorQuickMode(autoQuick, false);
+    switchEditorTab('general');
     openModal('editor-modal');
     const drawerBody = $('part-form');
     if (drawerBody) drawerBody.scrollTop = 0;
@@ -11672,6 +11559,185 @@
   }
 
   // ---------- Client View, Print PDF & WhatsApp ----------
+
+  // ---------- CATALOG QUICK-DETAIL SIDE PANEL (v9.3.21) ----------
+  function closeCatalogDetailPanel() {
+    state.selectedCatalogPartId = null;
+    const panel = $('catalog-detail-panel');
+    const layout = $('catalog-shelf-layout');
+    if (panel) { panel.classList.add('hidden'); panel.innerHTML = ''; }
+    if (layout) layout.classList.remove('has-detail');
+    if ($('catalog-grid')) {
+      $('catalog-grid').querySelectorAll('article.part-card.is-detail-active').forEach((c) => c.classList.remove('is-detail-active'));
+    }
+  }
+
+  function renderCatalogDetailPanel(partId) {
+    const panel = $('catalog-detail-panel');
+    const layout = $('catalog-shelf-layout');
+    if (!panel || !layout || state.clientMode) return;
+    const part = state.parts.find((p) => p.id === partId);
+    if (!part) { closeCatalogDetailPanel(); return; }
+
+    state.selectedCatalogPartId = part.id;
+    panel.classList.remove('hidden');
+    layout.classList.add('has-detail');
+
+    if ($('catalog-grid')) {
+      $('catalog-grid').querySelectorAll('article.part-card').forEach((c) => {
+        c.classList.toggle('is-detail-active', c.dataset.partId === part.id);
+      });
+    }
+
+    const mat = getPartMaterial(part);
+    const ptStr = part.printTime || formatPrintTime(part.printTimeMinutes);
+    const totCost = getPartTotalProductionCost(part);
+    const priceNum = part.price !== '' && part.price !== null && !isNaN(Number(part.price)) ? Number(part.price) : null;
+    const marginNum = priceNum !== null && totCost !== null ? Number((priceNum - totCost).toFixed(2)) : null;
+    const ref3D = getFirst3DFileRef(part);
+    const refF3d = getPartF3DRef(part);
+    const linkedFil = findFilamentById(part.filamentId);
+    const safeCad = sanitizeExternalUrl(part.autodeskUrl);
+    const safe3mf = sanitizeExternalUrl(part.link3mf);
+    const stkVal = parseInt(part.stock || 0, 10) || 0;
+    const low = isPartLowStock(part);
+    const coverRef = getCoverPhotoRef(part);
+
+    const hasBambu3mf = !!(ref3D && window.PVBambuBridge && typeof window.PVBambuBridge.launchPart3mf === 'function');
+
+    panel.innerHTML = `
+      <div class="cat-dp-head">
+        <div class="cat-dp-head-ids">
+          <span class="id-pill" data-dp-act="copy-code" title="Copia codice">${escapeHtml(part.id)}</span>
+          ${part.revision ? `<span class="rev-pill">${escapeHtml(part.revision)}</span>` : ''}
+          <span class="${statusBadgeClass(part.status)}">${escapeHtml(displayProjectStatus(part.status))}</span>
+        </div>
+        <button type="button" class="btn btn-xs btn-ghost" data-dp-act="close" title="Chiudi pannello (Esc)">✕</button>
+      </div>
+
+      <div class="cat-dp-media" id="cat-dp-media-box">
+        ${coverRef ? `<img id="cat-dp-cover-img" alt="${escapeHtml(part.name)}">` : `<div class="cat-dp-no-photo">Nessuna foto</div>`}
+        ${ref3D ? `<button type="button" class="card-3d-pill cat-dp-3d-btn" data-dp-act="view-3d">Anteprima 3D ↻</button>` : ''}
+      </div>
+
+      <div class="cat-dp-title-block">
+        <div class="cat-dp-brand">${escapeHtml(part.model ? `${part.brand} · ${part.model}` : (part.brand || 'Generico'))}</div>
+        <h3 class="cat-dp-title">${escapeHtml(part.name)}</h3>
+      </div>
+
+      <div class="cat-dp-econ-grid">
+        <div class="cat-dp-econ-cell">
+          <span>Prezzo</span>
+          <strong>${priceNum !== null ? escapeHtml(formatMoney(priceNum)) : 'Su richiesta'}</strong>
+        </div>
+        <div class="cat-dp-econ-cell">
+          <span>Costo prod.</span>
+          <strong>${totCost !== null ? escapeHtml(formatMoney(totCost)) : '—'}</strong>
+        </div>
+        <div class="cat-dp-econ-cell">
+          <span>Margine</span>
+          <strong class="${marginNum !== null && marginNum >= 0 ? 'is-pos' : ''}">${marginNum !== null ? escapeHtml(formatMoney(marginNum)) : '—'}</strong>
+        </div>
+      </div>
+
+      <div class="cat-dp-stock-box${low ? ' is-low' : ''}">
+        <div>
+          <span class="cat-dp-stock-lbl">${low ? 'Sotto scorta' : 'Giacenza magazzino'}</span>
+          <small>${part.stockLocation ? `Posizione: ${escapeHtml(part.stockLocation)}` : 'Scaffale officina'}</small>
+        </div>
+        <div class="stock-stepper">
+          <button type="button" class="stock-step-btn" data-dp-act="stock-dec" aria-label="Riduci stock">−</button>
+          <span class="stock-qty-val">${stkVal}</span>
+          <button type="button" class="stock-step-btn" data-dp-act="stock-inc" aria-label="Aumenta stock">+</button>
+        </div>
+      </div>
+
+      <div class="cat-dp-primary-actions">
+        <button type="button" class="btn btn-sm btn-primary" data-dp-act="edit">Modifica scheda</button>
+        <button type="button" class="btn btn-sm btn-copper" data-dp-act="add-queue">+ Metti in coda</button>
+      </div>
+
+      ${hasBambu3mf ? `
+        <button type="button" class="btn btn-sm cat-dp-bambu-btn" data-dp-act="open-bambu">
+          Apri ${escapeHtml(ref3D.name || '.3mf')} in Bambu Studio
+        </button>` : ''}
+
+      <div class="cat-dp-specs-box">
+        ${mat ? `<div class="cat-dp-spec-row"><span>Materiale</span><strong>${escapeHtml(mat)}</strong></div>` : ''}
+        ${ptStr ? `<div class="cat-dp-spec-row"><span>Tempo stampa</span><strong>${escapeHtml(ptStr)}</strong></div>` : ''}
+        ${part.weight !== '' && part.weight !== null && part.weight !== undefined ? `<div class="cat-dp-spec-row"><span>Peso</span><strong>${escapeHtml(String(part.weight))} g</strong></div>` : ''}
+        ${part.dimensions ? `<div class="cat-dp-spec-row"><span>Dimensioni</span><strong>${escapeHtml(part.dimensions)}</strong></div>` : ''}
+        ${linkedFil ? `<div class="cat-dp-spec-row"><span>Filamento</span><button type="button" class="filament-chip clickable-fil" data-dp-act="open-filament" data-fil-id="${escapeHtml(linkedFil.id)}"><span class="spool-swatch-sm" style="background:${escapeHtml(linkedFil.colorHex || '#6b7280')}"></span><span>${escapeHtml(linkedFil.code)} · ${escapeHtml(linkedFil.location || '')}</span></button></div>` : ''}
+      </div>
+
+      ${(safeCad || safe3mf || refF3d) ? `
+        <div class="cat-dp-links">
+          ${safeCad ? `<a class="btn btn-xs" href="${escapeHtml(safeCad)}" target="_blank" rel="noopener noreferrer">CAD ↗</a>` : ''}
+          ${safe3mf ? `<a class="btn btn-xs" href="${escapeHtml(safe3mf)}" target="_blank" rel="noopener noreferrer">3MF ↗</a>` : ''}
+          ${refF3d ? `<button type="button" class="btn btn-xs" data-dp-act="view-f3d">Anteprima F3D</button>` : ''}
+        </div>` : ''}
+
+      ${part.notes ? `<div class="cat-dp-notes"><strong>Note tecniche</strong><p>${escapeHtml(part.notes)}</p></div>` : ''}
+
+      <div class="cat-dp-foot-tools">
+        <button type="button" class="btn btn-xs" data-dp-act="print-qr">Etichetta QR</button>
+        <button type="button" class="btn btn-xs" data-dp-act="client-view">Scheda Cliente</button>
+        <button type="button" class="btn btn-xs btn-ghost" data-dp-act="summary">Riepilogo completo</button>
+      </div>
+    `;
+
+    if (coverRef) {
+      getPhotoUrl(coverRef.id).then((url) => {
+        const im = $('cat-dp-cover-img');
+        if (url && im && im.isConnected && state.selectedCatalogPartId === part.id) im.src = url;
+      });
+    }
+
+    panel.querySelectorAll('[data-dp-act]').forEach((btn) => {
+      btn.addEventListener('click', async (ev) => {
+        ev.stopPropagation();
+        const act = btn.dataset.dpAct;
+        if (act === 'close') closeCatalogDetailPanel();
+        else if (act === 'copy-code') {
+          try { await navigator.clipboard.writeText(part.id); showToast(`Codice ${part.id} copiato!`, 'success'); } catch {}
+        } else if (act === 'stock-inc') await adjustPartStock(part.id, 1);
+        else if (act === 'stock-dec') await adjustPartStock(part.id, -1);
+        else if (act === 'edit') openEditor(part.id);
+        else if (act === 'add-queue') openQueueModal(null, part.id);
+        else if (act === 'print-qr') printWarehouseQrLabels([part]);
+        else if (act === 'client-view') openClientModal(part.id);
+        else if (act === 'summary') openPartSummaryModal(part.id);
+        else if (act === 'view-3d' && ref3D) await open3DViewerForFileId(ref3D.id, ref3D.name, part.id);
+        else if (act === 'view-f3d' && refF3d) await openF3DPreviewForFileId(refF3d.id, refF3d.name);
+        else if (act === 'open-filament') openFilamentDetailFromCatalog(btn.dataset.filId || part.filamentId);
+        else if (act === 'open-bambu' && ref3D && window.PVBambuBridge) {
+          await window.PVBambuBridge.launchPart3mf(part.id, ref3D);
+        }
+      });
+    });
+  }
+
+  // ---------- 4-TAB EDITOR CONTROLLER (v9.3.21) ----------
+  function switchEditorTab(tabName) {
+    const valid = ['general', 'print', 'files', 'stock'].includes(tabName) ? tabName : 'general';
+    state.editorActiveTab = valid;
+    const split = $('editor-split-root');
+    if (split) split.dataset.edActiveTab = valid;
+    const bar = $('editor-main-tabs');
+    if (bar) {
+      bar.querySelectorAll('[data-edtab]').forEach((b) => {
+        const isAct = b.dataset.edtab === valid;
+        b.classList.toggle('active', isAct);
+        b.setAttribute('aria-selected', isAct ? 'true' : 'false');
+      });
+    }
+    if (valid === 'general' && typeof switchMediaDockTab === 'function') {
+      switchMediaDockTab('photo');
+    } else if (valid === 'files' && typeof switchMediaDockTab === 'function') {
+      switchMediaDockTab('attachment');
+    }
+  }
+
   async function openPartSummaryModal(partId) {
     const part = state.parts.find((p) => p.id === partId);
     if (!part) return;
@@ -12393,7 +12459,7 @@
       };
       const manifest = {
         app: 'PartVault',
-        version: '9.3.20',
+        version: '9.3.21',
         format: 'zip-v1',
         exportedAt: new Date().toISOString(),
         studioPrefs,
@@ -13097,7 +13163,7 @@
       if (!item) return;
       const pid = item.dataset.partId;
       if (state.clientMode) openClientModal(pid);
-      else openPartSummaryModal(pid);
+      else renderCatalogDetailPanel(pid);
     };
     $('catalog-grid').addEventListener('click', handleCatalogClick);
     $('catalog-table-body').addEventListener('click', handleCatalogClick);
@@ -13132,7 +13198,7 @@
     $('btn-new-job').addEventListener('click', () => openQueueModal(null, null));
     if ($('btn-new-bundle')) $('btn-new-bundle').addEventListener('click', openBundleModal);
     if ($('bundle-form')) $('bundle-form').addEventListener('submit', saveBundleForm);
-    if ($('bundle-modal')) $('bundle-modal').addEventListener('click', (e) => { if (e.target === $('bundle-modal')) closeModal('bundle-modal'); });
+    if ($('kit-bundle-modal')) $('kit-bundle-modal').addEventListener('click', (e) => { if (e.target === $('kit-bundle-modal')) closeModal('kit-bundle-modal'); });
     if ($('btn-qbm-qty-dec')) $('btn-qbm-qty-dec').addEventListener('click', () => {
       $('qbm-kit-qty').value = String(Math.max(1, (parseInt($('qbm-kit-qty').value || '1', 10) || 1) - 1));
       renderBundleDraftItems();
@@ -13977,6 +14043,23 @@
     $('btn-bump-revision').addEventListener('click', bumpEditorRevision);
 
     // 3-Tab Media Dock switcher
+    if ($('editor-main-tabs')) {
+      $('editor-main-tabs').addEventListener('click', (e) => {
+        const b = e.target.closest('button[data-edtab]');
+        if (b) switchEditorTab(b.dataset.edtab);
+      });
+    }
+    if ($('part-form')) {
+      $('part-form').addEventListener('invalid', (e) => {
+        const panel = e.target && e.target.closest && e.target.closest('[data-ed-panel]');
+        if (!panel) return;
+        const pKey = panel.dataset.edPanel;
+        const targetTab = (pKey === 'cost') ? 'print' : pKey;
+        if (targetTab && state.editorActiveTab !== targetTab) {
+          switchEditorTab(targetTab);
+        }
+      }, true);
+    }
     $('media-dock-tabs').addEventListener('click', (e) => {
       const btn = e.target.closest('button[data-mtab]');
       if (btn) switchMediaDockTab(btn.dataset.mtab);

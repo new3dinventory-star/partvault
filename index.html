@@ -26,8 +26,8 @@
   <link rel="preload" href="fonts/FiraSans-Regular.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="fonts/FiraSans-SemiBold.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="fonts/FiraSans-Bold.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="app.css?v=9.3.20">
-  <link rel="stylesheet" href="print.css?v=9.3.20" media="print">
+  <link rel="stylesheet" href="app.css?v=9.3.21">
+  <link rel="stylesheet" href="print.css?v=9.3.21" media="print">
 </head>
 <body class="is-pwa">
 
@@ -63,7 +63,7 @@
         <div class="sidebar-brand-text" style="min-width:0; flex:1;">
           <div class="brand-name" id="brand-name-display">PartVault Studio</div>
           <div class="brand-meta">
-            <span class="ver-pill">v9.3.20</span>
+            <span class="ver-pill">v9.3.21</span>
             <span id="sidebar-operator-label" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">Operatore</span>
           </div>
         </div>
@@ -302,7 +302,9 @@
         </section>
 
         <div id="active-filters-bar" class="active-filters-bar hidden"></div>
-        <div id="catalog-grid" class="parts-grid"></div>
+        <div class="cat-shelf-layout" id="catalog-shelf-layout">
+          <div class="cat-shelf-main">
+            <div id="catalog-grid" class="parts-grid parts-grid-v2"></div>
 
         <div id="catalog-table-wrap" class="table-wrap hidden">
           <table class="data-table">
@@ -324,7 +326,10 @@
           </table>
         </div>
 
-        <div id="catalog-load-more" class="catalog-load-more hidden"></div>
+            <div id="catalog-load-more" class="catalog-load-more hidden"></div>
+          </div>
+          <aside id="catalog-detail-panel" class="cat-detail-panel hidden staff-only" aria-label="Dettaglio rapido ricambio"></aside>
+        </div>
 
         <div id="empty-state" class="empty-state hidden">
           <svg class="empty-illus" viewBox="0 0 120 84" fill="none" aria-hidden="true">
@@ -1214,12 +1219,18 @@
         </div>
       </div>
 
+      <div class="ed-tabs-bar" id="editor-main-tabs" role="tablist" aria-label="Sezioni scheda ricambio">
+        <button type="button" class="ed-tab-btn active" role="tab" aria-selected="true" data-edtab="general">Generale &amp; Foto</button>
+        <button type="button" class="ed-tab-btn" role="tab" aria-selected="false" data-edtab="print">Stampa &amp; Costi</button>
+        <button type="button" class="ed-tab-btn" role="tab" aria-selected="false" data-edtab="files">File 3D &amp; Revisioni</button>
+        <button type="button" class="ed-tab-btn" role="tab" aria-selected="false" data-edtab="stock">Stock &amp; Note</button>
+      </div>
       <form id="part-form" class="drawer-body" autocomplete="off">
-        <div class="editor-split">
+        <div class="editor-split" id="editor-split-root" data-ed-active-tab="general">
           <!-- LEFT COLUMN -->
-          <div>
+          <div class="editor-main-col">
             <!-- 01. Identità, Codice & Revisione -->
-            <div class="studio-panel">
+            <div class="studio-panel" data-ed-panel="general">
               <div class="panel-heading">
                 <span class="panel-step"><span class="step-num">01</span>Identità, codice &amp; revisione</span>
                 <span class="panel-heading-sub" id="code-breakdown-hint">Panatta [PAN] · universale [UNI]</span>
@@ -1270,7 +1281,7 @@
             </div>
 
             <!-- 02. Specifiche di Stampa & Link CAD -->
-            <div class="studio-panel">
+            <div class="studio-panel" data-ed-panel="print">
               <div class="panel-heading">
                 <span class="panel-step"><span class="step-num">02</span>Specifiche di stampa &amp; link CAD</span>
                 <span class="panel-heading-sub">Trascina un file <code>.3mf</code> per estrazione automatica parametri</span>
@@ -1348,7 +1359,7 @@
             </div>
 
             <!-- 03. Costo Produzione Reale: Materiale + Corrente + Usura (1,20€) + Ferramenta + Manodopera -->
-            <div class="studio-panel">
+            <div class="studio-panel" data-ed-panel="cost">
               <div class="panel-heading">
                 <span class="panel-step"><span class="step-num">03</span>Costo produzione reale &amp; prezzo</span>
                 <button type="button" id="btn-toggle-calc" class="btn btn-xs btn-ghost" style="text-transform:none;">Tariffe €/kg · W · €/kWh &#9662;</button>
@@ -1442,7 +1453,7 @@
             </div>
 
             <!-- 04. Magazzino + Sezioni apribili (Note Interne, Descrizione Cliente, Revisioni) -->
-            <div class="studio-panel" id="f-stock-panel">
+            <div class="studio-panel" id="f-stock-panel" data-ed-panel="stock">
               <div class="panel-heading">
                 <span class="panel-step"><span class="step-num">04</span>Magazzino &amp; scorta</span>
                 <span class="panel-heading-sub">Sempre a portata di mano</span>
@@ -1530,7 +1541,7 @@
           </div>
 
           <!-- RIGHT COLUMN: 3-TAB MEDIA DOCK (Foto | File 3D/.3mf | Doc/Extra) -->
-          <div class="editor-side">
+          <div class="editor-side" id="editor-side-col">
             <div class="studio-panel">
               <div class="media-dock-tabs" id="media-dock-tabs">
                 <button type="button" class="media-tab-btn active" data-mtab="photo">
@@ -2752,14 +2763,14 @@
   <!-- =========================================================
        KIT / BUNDLE ORDER COMPOSER MODAL (v9.3.19)
   ========================================================== -->
-  <div id="bundle-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" style="z-index:186;">
+  <div id="kit-bundle-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" style="z-index:186;">
     <div class="modal qbm-modal-sheet">
       <div class="modal-header">
         <h3 class="modal-title">
           <span id="qbm-title">Nuovo Ordine Kit / Bundle</span>
           <span class="q-kit-badge">KIT</span>
         </h3>
-        <button type="button" class="btn btn-sm" data-close-modal="bundle-modal">Chiudi</button>
+        <button type="button" class="btn btn-sm" data-close-modal="kit-bundle-modal">Chiudi</button>
       </div>
       <form id="bundle-form" class="modal-body" autocomplete="off">
         <div class="qbm-tpl-bar" id="qbm-tpl-bar">
@@ -2842,7 +2853,7 @@
           <input type="checkbox" id="qbm-save-tpl"> Salva come modello Kit riutilizzabile
         </label>
         <div class="qm-footer-right">
-          <button type="button" class="btn btn-sm" data-close-modal="bundle-modal">Annulla</button>
+          <button type="button" class="btn btn-sm" data-close-modal="kit-bundle-modal">Annulla</button>
           <button type="submit" form="bundle-form" class="btn btn-sm btn-primary" id="btn-qbm-save">Crea Kit in coda</button>
         </div>
       </div>
@@ -2984,24 +2995,24 @@
   <div id="toast-container" class="toast-container"></div>
 
   <!-- External MV3 Scripts -->
-  <script src="platform.js?v=9.3.20"></script>
-  <script src="db.js?v=9.3.20"></script>
-  <script src="combobox.js?v=9.3.20"></script>
-  <script src="parser3mf.js?v=9.3.20"></script>
-  <script src="viewer3d.js?v=9.3.20"></script>
-  <script src="qrcode.js?v=9.3.20"></script>
-  <script src="fuzzy_search.js?v=9.3.20"></script>
-  <script src="sync_merge.js?v=9.3.20"></script>
-  <script src="drive_sync.js?v=9.3.20"></script>
-  <script src="spoolmandb.js?v=9.3.20"></script>
-  <script src="team_config.js?v=9.3.20"></script>
-  <script src="app.js?v=9.3.20"></script>
+  <script src="platform.js?v=9.3.21"></script>
+  <script src="db.js?v=9.3.21"></script>
+  <script src="combobox.js?v=9.3.21"></script>
+  <script src="parser3mf.js?v=9.3.21"></script>
+  <script src="viewer3d.js?v=9.3.21"></script>
+  <script src="qrcode.js?v=9.3.21"></script>
+  <script src="fuzzy_search.js?v=9.3.21"></script>
+  <script src="sync_merge.js?v=9.3.21"></script>
+  <script src="drive_sync.js?v=9.3.21"></script>
+  <script src="spoolmandb.js?v=9.3.21"></script>
+  <script src="team_config.js?v=9.3.21"></script>
+  <script src="app.js?v=9.3.21"></script>
   <!-- v9.3.13 Instant App: qr_decoder, barcode1d, color_matcher, spool_recognizer, client_card_share caricati on-demand da PVLazy -->
-  <script src="pwa.js?v=9.3.20"></script>
-  <script src="layout_v8.js?v=9.3.20"></script>
-  <script src="bambu_bridge.js?v=9.3.20"></script>
-  <script src="updater.js?v=9.3.20"></script>
-  <script src="dashboard.js?v=9.3.20"></script>
-  <script src="showroom.js?v=9.3.20"></script>
+  <script src="pwa.js?v=9.3.21"></script>
+  <script src="layout_v8.js?v=9.3.21"></script>
+  <script src="bambu_bridge.js?v=9.3.21"></script>
+  <script src="updater.js?v=9.3.21"></script>
+  <script src="dashboard.js?v=9.3.21"></script>
+  <script src="showroom.js?v=9.3.21"></script>
 </body>
 </html>

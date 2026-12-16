@@ -236,50 +236,66 @@ window.PVBambuBridge = (() => {
 
     if (!isDesktop()) {
       return `
-        <section class="pv-dash-card pv-bambu-live-card" id="pv-bambu-live-root">
+        <section class="pv-dash-card pv-bambu-live-card pv-cr-hero" id="pv-bambu-live-root">
           <div class="pv-bambu-head">
-            <h3>Stampanti Bambu Lab <span class="pv-bambu-badge is-web">Modalità Browser</span></h3>
-            <small>Apri PartVault Desktop sul PC officina per il monitoraggio live MQTT e l'aggiornamento automatico della coda.</small>
+            <div>
+              <h3>Sala Controllo · Bambu Lab <span class="pv-bambu-badge is-web">Modalità Browser</span></h3>
+              <small>Apri PartVault Desktop sul PC officina per telemetria live MQTT, slot AMS e avanzamento automatico della coda.</small>
+            </div>
           </div>
         </section>`;
     }
 
     if (printers.length === 0) {
       return `
-        <section class="pv-dash-card pv-bambu-live-card pv-bambu-empty-card" id="pv-bambu-live-root">
+        <section class="pv-dash-card pv-bambu-live-card pv-bambu-empty-card pv-cr-hero" id="pv-bambu-live-root">
           <div class="pv-bambu-head">
-            <h3>Bambu Lab Live <span class="pv-bambu-badge is-ready">App Desktop pronta</span></h3>
+            <h3>Sala Controllo · Bambu Lab Live <span class="pv-bambu-badge is-ready">App Desktop pronta</span></h3>
             <button type="button" class="btn btn-xs btn-primary" data-bambu-open-settings="1">Collega stampante LAN</button>
           </div>
-          <p class="pv-dash-empty">Inserisci IP locale, Seriale e Access Code in <strong>Impostazioni → Stampanti</strong> per seguire le stampe dal vivo mantenendo <strong>Bambu Handy attivo</strong>.</p>
+          <p class="pv-dash-empty">Inserisci IP locale, Seriale e Access Code in <strong>Impostazioni → Stampanti</strong> per monitorare stampe, temperature e slot AMS dal vivo mantenendo <strong>Bambu Handy attivo</strong>.</p>
         </section>`;
     }
+
+    const activePrintingCount = printers.filter((p) => {
+      const s = liveMap.get(p.id);
+      const gs = (s && s.gcodeState) || '';
+      return s && s.connected && (gs === 'RUNNING' || gs === 'PREPARE');
+    }).length;
 
     const cards = printers.map((p) => {
       const s = liveMap.get(p.id);
       const gs = (s && s.gcodeState) || 'OFFLINE';
       const isRun = s && s.connected && (gs === 'RUNNING' || gs === 'PREPARE');
       const isPause = s && s.connected && gs === 'PAUSE';
-      const isErr = !s || !s.connected || gs === 'FAILED';
       const stateCls = isRun ? 'is-running' : isPause ? 'is-pause' : (s && s.connected ? 'is-online' : 'is-offline');
       const pct = s ? Math.max(0, Math.min(100, Number(s.mcPercent) || 0)) : 0;
       const layerTxt = s && s.totalLayerNum > 0 ? `Layer ${s.layerNum}/${s.totalLayerNum}` : '';
-      const remTxt = isRun && s.remainingMinutes > 0 ? `Restano ${fmtMins(s.remainingMinutes)}` : '';
-      const temps = s && s.connected
-        ? `Ugello ${Math.round(s.nozzleTemp)}°/${Math.round(s.nozzleTarget)}° · Piatto ${Math.round(s.bedTemp)}°/${Math.round(s.bedTarget)}°`
-        : (s && s.lastError ? s.lastError : `IP ${p.bambuIp} · in attesa di connessione...`);
+      const remTxt = isRun && s.remainingMinutes > 0 ? fmtMins(s.remainingMinutes) : '';
+
+      const tempsHtml = (s && s.connected)
+        ? `<div class="pv-cr-temps">
+             <span class="pv-cr-temp-pill"><b>Ugello</b> ${Math.round(s.nozzleTemp)}°<small>/${Math.round(s.nozzleTarget)}°</small></span>
+             <span class="pv-cr-temp-pill"><b>Piatto</b> ${Math.round(s.bedTemp)}°<small>/${Math.round(s.bedTarget)}°</small></span>
+             ${layerTxt ? `<span class="pv-cr-temp-pill"><b>${esc(layerTxt)}</b></span>` : ''}
+           </div>`
+        : `<div class="pv-bambu-temps">${esc(s && s.lastError ? s.lastError : `IP ${p.bambuIp} · in attesa di connessione...`)}</div>`;
 
       const traysHtml = (s && Array.isArray(s.amsTrays) && s.amsTrays.length > 0)
-        ? `<div class="pv-bambu-ams">${s.amsTrays.map((t) => {
-            const mat = t.subBrand || t.material || 'Vuoto';
-            const rem = t.remain >= 0 ? ` ${t.remain}%` : '';
-            const bg = t.colorHex || '#3a4652';
-            return `<span class="pv-ams-chip${t.isActive ? ' is-active' : ''}" title="Slot ${esc(t.label)}: ${esc(mat)}${rem}${t.hasRfid ? ' · RFID Bambu' : ''}">
-              <i style="background:${esc(bg)}"></i>
-              <b>${esc(t.label)}</b>
-              <span>${esc(mat)}${esc(rem)}</span>
-            </span>`;
-          }).join('')}</div>`
+        ? `<div class="pv-cr-ams">
+            <span class="pv-cr-ams-lbl">AMS</span>
+            <div class="pv-cr-ams-slots">${s.amsTrays.map((t) => {
+              const mat = t.subBrand || t.material || 'Vuoto';
+              const rem = t.remain >= 0 ? `${t.remain}%` : '';
+              const bg = t.colorHex || '#3a4652';
+              return `<span class="pv-cr-ams-slot${t.isActive ? ' is-active' : ''}" title="Slot ${esc(t.label)}: ${esc(mat)} ${esc(rem)}${t.hasRfid ? ' · RFID Bambu' : ''}">
+                <i class="pv-cr-ams-dot" style="background:${esc(bg)}"></i>
+                <b>${esc(t.label)}</b>
+                <span>${esc(mat)}</span>
+                ${rem ? `<small>${esc(rem)}</small>` : ''}
+              </span>`;
+            }).join('')}</div>
+          </div>`
         : '';
 
       const hmsHtml = (s && Array.isArray(s.hmsErrors) && s.hmsErrors.length > 0)
@@ -287,38 +303,48 @@ window.PVBambuBridge = (() => {
         : '';
 
       return `
-        <div class="pv-bambu-prn ${stateCls}" data-bambu-prn="${esc(p.id)}">
-          <div class="pv-bambu-prn-top">
+        <div class="pv-bambu-prn pv-cr-prn ${stateCls}" data-bambu-prn="${esc(p.id)}">
+          <div class="pv-cr-prn-top">
             <div class="pv-bambu-prn-name">
               <span class="pv-bambu-dot ${stateCls}"></span>
-              <strong>${esc(p.name)}</strong>
-              <span class="pv-bambu-state">${esc(s ? s.statusText : 'Inizializzazione...')}</span>
+              <div>
+                <strong class="pv-cr-prn-title">${esc(p.name)}</strong>
+                <span class="pv-bambu-state">${esc(s ? s.statusText : 'Inizializzazione...')}</span>
+              </div>
             </div>
-            <div class="pv-bambu-prn-acts">
-              ${isRun ? `<strong class="pv-bambu-pct">${pct}%</strong>` : ''}
+            <div class="pv-cr-prn-kpi">
+              ${isRun ? `
+                <div class="pv-cr-pct-wrap">
+                  <strong class="pv-cr-pct">${pct}<small>%</small></strong>
+                  ${remTxt ? `<span class="pv-cr-rem">−${esc(remTxt)}</span>` : ''}
+                </div>` : ''}
               <button type="button" class="btn btn-xs btn-ghost" data-bambu-reconnect="${esc(p.id)}" title="Riconnetti MQTT LAN">↻</button>
             </div>
           </div>
+
           ${isRun ? `
-            <div class="pv-bambu-job-line">
+            <div class="pv-cr-job">
               <span class="pv-bambu-subtask">${esc(s.subtaskName || 'Stampa in corso')}</span>
-              <span class="pv-bambu-meta">${esc([layerTxt, remTxt].filter(Boolean).join(' · '))}</span>
             </div>
-            <div class="pv-bambu-bar"><i style="width:${pct}%"></i></div>
+            <div class="pv-bambu-bar pv-cr-bar"><i style="width:${pct}%"></i></div>
           ` : ''}
-          <div class="pv-bambu-temps">${esc(temps)}</div>
+
+          ${tempsHtml}
           ${hmsHtml}
           ${traysHtml}
         </div>`;
     }).join('');
 
     return `
-      <section class="pv-dash-card pv-bambu-live-card" id="pv-bambu-live-root">
+      <section class="pv-dash-card pv-bambu-live-card pv-cr-hero" id="pv-bambu-live-root">
         <div class="pv-bambu-head">
-          <h3>Stampanti Bambu Lab · Live <span class="pv-bambu-badge is-live">LAN · Bambu Handy attivo</span></h3>
-          <button type="button" class="btn btn-xs btn-ghost" data-bambu-open-settings="1">Configura</button>
+          <div class="pv-cr-head-left">
+            <h3>Sala Controllo · Bambu Lab</h3>
+            <span class="pv-bambu-badge is-live">${activePrintingCount > 0 ? `${activePrintingCount} in stampa · LAN` : 'LAN · Bambu Handy attivo'}</span>
+          </div>
+          <button type="button" class="btn btn-xs btn-ghost" data-bambu-open-settings="1">Parco Macchine</button>
         </div>
-        <div class="pv-bambu-grid">${cards}</div>
+        <div class="pv-bambu-grid pv-cr-grid">${cards}</div>
       </section>`;
   }
 
