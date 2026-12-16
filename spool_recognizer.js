@@ -554,7 +554,7 @@ window.PVSpoolRecognizer = (() => {
         </div>
         <p><strong>Per tutto il team:</strong> incolla <code>GEMINI_API_KEY</code> una sola volta nello script <strong>Apps Script Bridge</strong> (Impostazioni → Cloud Drive) e aggiorna il deployment.<br>Oppure incolla qui una chiave personale gratuita da <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>:</p>
         <div class="pv-sr-ai-setup-row">
-          <input id="pv-sr-ai-key-inp" class="form-control" type="password" autocomplete="off" placeholder="Incolla chiave API Gemini (AIzaSy...)">
+          <input id="pv-sr-ai-key-inp" class="form-control pv-secret-input" type="text" autocomplete="off" spellcheck="false" autocapitalize="off" autocorrect="off" placeholder="Incolla chiave API Gemini (AIzaSy...)">
           <button type="button" id="pv-sr-ai-key-save" class="btn btn-xs btn-primary">Salva &amp; Analizza</button>
         </div>
       </div>
@@ -3004,6 +3004,7 @@ window.PVSpoolRecognizer = (() => {
   async function open({ tab = 'local', onClose = null } = {}) {
     acquireAutoWakeLock();
     buildUI();
+    if (typeof Platform !== 'undefined' && Platform.secureSecretInputs) Platform.secureSecretInputs();
     st.open = true;
     st.onCloseHook = typeof onClose === 'function' ? onClose : null;
     st.tab = tab === 'register' ? 'register' : 'local';

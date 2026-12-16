@@ -9,6 +9,39 @@ const PartDB = (() => {
   const DB_NAME = 'PartVaultDB_v1';
   const DB_VERSION = 2;
   let dbPromise = null;
+  let dbInstance = null;
+
+  // v9.3.17 — Connessione resiliente: Safari/iOS (e a volte Chrome dopo lo standby) chiude la
+  // connessione IndexedDB quando l'app resta in background ("Connection to Indexed Database
+  // server lost"). Prima ogni lettura/scrittura successiva falliva finché non si ricaricava la
+  // pagina; ora la connessione viene riaperta e l'operazione ripetuta una volta.
+  function resetConnection() {
+    try { if (dbInstance) dbInstance.close(); } catch { /* già chiusa */ }
+    dbInstance = null;
+    dbPromise = null;
+  }
+
+  function isConnectionError(err) {
+    if (!err) return false;
+    const name = String(err.name || '');
+    const msg = String(err.message || err);
+    return name === 'InvalidStateError' ||
+      name === 'UnknownError' ||
+      /connection.*(lost|closed|closing)|database connection is closing|database is closing/i.test(msg);
+  }
+
+  function resilient(fn) {
+    return async function resilientDbCall(...args) {
+      try {
+        return await fn(...args);
+      } catch (err) {
+        if (!isConnectionError(err)) throw err;
+        console.warn('[PartDB] Connessione IndexedDB persa, riapro e riprovo:', err && err.message ? err.message : err);
+        resetConnection();
+        return fn(...args);
+      }
+    };
+  }
 
   function open() {
     if (dbPromise) return dbPromise;
@@ -31,13 +64,17 @@ const PartDB = (() => {
       };
       req.onsuccess = () => {
         const db = req.result;
-        db.onversionchange = () => { db.close(); dbPromise = null; };
-        db.onclose = () => { dbPromise = null; };
+        dbInstance = db;
+        db.onversionchange = () => { db.close(); dbInstance = null; dbPromise = null; };
+        db.onclose = () => { dbInstance = null; dbPromise = null; };
         resolve(db);
       };
       req.onerror = () => {
         dbPromise = null;
         reject(req.error);
+      };
+      req.onblocked = () => {
+        console.warn('[PartDB] Aggiornamento database in attesa: chiudi le altre schede di PartVault.');
       };
     });
     return dbPromise;
@@ -251,18 +288,27 @@ const PartDB = (() => {
     return tx('files', 'readwrite', (store) => store.delete(fileId));
   }
 
+  const txResilient = resilient(tx);
+
   async function getCache(key) {
     try {
-      const rec = await tx('handles', 'readonly', (store) => store.get(key));
+      const rec = await txResilient('handles', 'readonly', (store) => store.get(key));
       return rec || null;
     } catch {
       return null;
     }
   }
 
+  // Come getCache, ma un errore di lettura NON viene confuso con "dato assente":
+  // serve a Platform.getStorage per non scambiare un guasto temporaneo per un archivio vuoto.
+  async function getCacheStrict(key) {
+    const rec = await txResilient('handles', 'readonly', (store) => store.get(key));
+    return rec || null;
+  }
+
   async function setCache(key, value) {
     try {
-      await tx('handles', 'readwrite', (store) => store.put({
+      await txResilient('handles', 'readwrite', (store) => store.put({
         key,
         value,
         updatedAt: Date.now()
@@ -275,7 +321,7 @@ const PartDB = (() => {
 
   async function deleteCache(key) {
     try {
-      await tx('handles', 'readwrite', (store) => store.delete(key));
+      await txResilient('handles', 'readwrite', (store) => store.delete(key));
       return true;
     } catch {
       return false;
@@ -402,24 +448,25 @@ const PartDB = (() => {
 
   return {
     open,
-    getAllParts,
-    getPart,
-    savePart,
-    savePartsBatch,
-    deletePartsBatch,
-    softDeletePart,
-    restorePart,
-    clearAll,
-    saveFile,
-    saveFilesBatch,
-    getFile,
-    getFilesBatch,
-    getAllFileKeys,
-    getAllFilesMeta,
-    getAllFiles,
-    deleteFile,
-    deleteFilesBatch,
+    getAllParts: resilient(getAllParts),
+    getPart: resilient(getPart),
+    savePart: resilient(savePart),
+    savePartsBatch: resilient(savePartsBatch),
+    deletePartsBatch: resilient(deletePartsBatch),
+    softDeletePart: resilient(softDeletePart),
+    restorePart: resilient(restorePart),
+    clearAll: resilient(clearAll),
+    saveFile: resilient(saveFile),
+    saveFilesBatch: resilient(saveFilesBatch),
+    getFile: resilient(getFile),
+    getFilesBatch: resilient(getFilesBatch),
+    getAllFileKeys: resilient(getAllFileKeys),
+    getAllFilesMeta: resilient(getAllFilesMeta),
+    getAllFiles: resilient(getAllFiles),
+    deleteFile: resilient(deleteFile),
+    deleteFilesBatch: resilient(deleteFilesBatch),
     getCache,
+    getCacheStrict,
     setCache,
     deleteCache,
     blobToDataURL,

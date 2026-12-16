@@ -1,8 +1,8 @@
-// PartVault Studio PWA — service worker v9.3.16
+// PartVault Studio PWA — service worker v9.3.17
 // Per pubblicare un aggiornamento incrementa VERSION.
 // L'installazione scarica i file scavalcando la cache HTTP del browser (GitHub Pages
 // la tiene 10 minuti): senza { cache: 'reload' } la nuova versione partiva con file vecchi.
-const VERSION = 'pv-studio-9.3.16-app1';
+const VERSION = 'pv-studio-9.3.17-app1';
 const SHARE_CACHE = 'pv-share-incoming-v1';
 const ASSETS = [
   './',
@@ -55,27 +55,52 @@ const ASSETS = [
   './icons/logo-mark.svg'
 ];
 
-// v9.3.5: precache tollerante ai file mancanti (404 / temporaneamente irraggiungibili).
-// Un singolo file opzionale mancante (es. team_config.js, screenshot, catalogo_config.js)
-// non blocca mai più l'installazione e l'aggiornamento del Service Worker.
+// Precache con file OBBLIGATORI e FACOLTATIVI.
+// v9.3.5: un file facoltativo mancante (team_config.js, catalogo_config.js, icone, font) non
+// blocca l'aggiornamento. v9.3.17: i file che servono all'app per partire (HTML, JS, CSS)
+// sono invece obbligatori: se uno non si scarica (rete ballerina), si riprova una volta e,
+// se fallisce ancora, l'aggiornamento viene rimandato e resta attiva la versione precedente,
+// completa. Prima la nuova versione si installava senza quel file e offline non partiva più.
+const OPTIONAL_ASSETS = new Set([
+  './catalogo.html',
+  './catalogo.css',
+  './catalogo.js',
+  './catalogo_config.js',
+  './team_config.js',
+  './manifest.webmanifest'
+]);
+
+function isRequiredAsset(u) {
+  if (OPTIONAL_ASSETS.has(u)) return false;
+  return u === './' || /\.(html|js|css)$/i.test(u);
+}
+
+async function fetchForCache(u) {
+  const req = new Request(u, { cache: 'reload' });
+  const res = await fetch(req);
+  if (!res || !res.ok) throw new Error('HTTP ' + (res ? res.status : 'no-res'));
+  return { req, res };
+}
+
 async function precacheAssetsTolerant(cache, urls) {
-  let indexOk = false;
+  const missingRequired = [];
   await Promise.all(urls.map(async (u) => {
-    try {
-      const req = new Request(u, { cache: 'reload' });
-      const res = await fetch(req);
-      if (res && res.ok) {
+    const required = isRequiredAsset(u);
+    for (let attempt = 1; attempt <= (required ? 2 : 1); attempt++) {
+      try {
+        const { req, res } = await fetchForCache(u);
         await cache.put(req, res);
-        if (u === './index.html' || u === './') indexOk = true;
-      } else {
-        console.warn('[PartVault SW] Precache saltato (' + (res ? res.status : 'no-res') + '):', u);
+        return;
+      } catch (err) {
+        if (attempt === (required ? 2 : 1)) {
+          console.warn('[PartVault SW] Precache ' + (required ? 'OBBLIGATORIO fallito' : 'saltato') + ':', u, err && err.message ? err.message : err);
+          if (required) missingRequired.push(u);
+        }
       }
-    } catch (err) {
-      console.warn('[PartVault SW] Precache errore su:', u, err && err.message ? err.message : err);
     }
   }));
-  if (!indexOk) {
-    throw new Error('Impossibile scaricare index.html durante l\'installazione del Service Worker.');
+  if (missingRequired.length) {
+    throw new Error('Aggiornamento rimandato: file non scaricati ' + missingRequired.join(', '));
   }
 }
 

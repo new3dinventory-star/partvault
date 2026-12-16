@@ -5708,6 +5708,43 @@
     }
   }
 
+  // Ripristinato dalla v9.3.14 (andato perso nel redesign 9.3.15: "Avvia stampa" andava in errore)
+  async function runPrePrintCheck(job) {
+    const warnings = [];
+    const qty = Math.max(1, parseInt(job.qty || 1, 10) || 1);
+    const part = job.partId ? (state.parts.find((p) => p.id === job.partId) || await PartDB.getPart(job.partId).catch(() => null)) : null;
+
+    // 1) Controllo grammi residui sulla bobina assegnata
+    const filId = job.filamentId || (part && part.filamentId) || '';
+    const unitWeight = part && part.weight !== '' && part.weight !== null && !isNaN(Number(part.weight)) ? Number(part.weight) : 0;
+    const neededG = Math.round(qty * unitWeight * 10) / 10;
+    if (filId) {
+      const fil = findFilamentById(filId);
+      if (fil) {
+        const sp = getFilamentSpoolMetrics(fil);
+        const av = normalizeFilamentAvailability(fil.availability);
+        if (av === 'Esaurito' || sp.remaining <= 0) {
+          warnings.push(`• Bobina ${fil.code} (${fil.model} ${fil.colorName}) risulta ESAURITA (0 g residui).`);
+        } else if (neededG > 0 && sp.remaining < neededG) {
+          warnings.push(`• Filamento insufficiente su ${fil.code}: servono ~${neededG} g (${qty}×${unitWeight} g), restano ${Math.round(sp.remaining)} g.`);
+        }
+      }
+    }
+
+    // 2) Controllo ingombro del ricambio sul piatto della stampante assegnata
+    const prnId = job.printerId || (part && part.printerId) || '';
+    const pr = prnId ? findPrinterById(prnId) : null;
+    const dims = part && part.dimensions ? parseDimensionsString(part.dimensions) : null;
+    if (pr && dims) {
+      const chk = checkPartFitsPrinter(dims, pr);
+      if (chk && !chk.fits) {
+        const partTxt = dims.z > 0 ? `${dims.x}×${dims.y}×${dims.z} mm` : `${dims.x}×${dims.y} mm`;
+        warnings.push(`• Fuori piatto su ${pr.name}: il ricambio (${partTxt}) supera il volume di stampa (${formatPrinterBed(pr, true)}).`);
+      }
+    }
+    return warnings;
+  }
+
   async function updateJobStatus(jobId, newStatus, opts = {}) {
     const job = state.printQueue.find((j) => j.id === jobId);
     if (!job) return;
@@ -8073,8 +8110,7 @@
         aliases: aliases.slice(0, 12),
         updatedAt: new Date().toISOString()
       };
-      await saveFilaments();
-      await markPendingSync();
+      await saveFilamentsToStorage(true);
       if (state.activeView === 'filaments') renderFilamentsView();
       pvNotify();
       return true;
@@ -8092,8 +8128,7 @@
         updatedAt: new Date().toISOString(),
         updatedBy: state.settings.operatorName || 'Operatore'
       };
-      await saveFilaments();
-      await markPendingSync();
+      await saveFilamentsToStorage(true);
       if (state.activeView === 'filaments') renderFilamentsView();
       pvNotify();
       return state.filaments[idx];
@@ -11069,7 +11104,7 @@
       };
       const manifest = {
         app: 'PartVault',
-        version: '9.3.16',
+        version: '9.3.17',
         format: 'zip-v1',
         exportedAt: new Date().toISOString(),
         studioPrefs,
@@ -12659,7 +12694,7 @@
     // Client Modal
     $('cm-btn-3d').addEventListener('click', async () => {
       const ref3D = state.currentClientPart ? getFirst3DFileRef(state.currentClientPart) : null;
-      if (ref3D) await open3DViewerForFileId(ref3D.id, ref3D.name, typeof p !== 'undefined' && p ? p.id : (state.currentClientPart ? state.currentClientPart.id : null));
+      if (ref3D) await open3DViewerForFileId(ref3D.id, ref3D.name, state.currentClientPart ? state.currentClientPart.id : null);
     });
     $('btn-print-pdf').addEventListener('click', printClientPdf);
     $('btn-copy-whatsapp').addEventListener('click', copyWhatsAppSummary);
@@ -13666,5 +13701,71 @@
     notify: pvNotify
   };
 
-  document.addEventListener('DOMContentLoaded', init);
+  // ---------- v9.3.17 Stabilità: errori visibili e avvio protetto ----------
+  // Prima un errore imprevisto falliva in silenzio (es. "▶ Avvia" che non faceva nulla) e un
+  // errore durante l'avvio lasciava l'app a metà, senza pulsanti funzionanti né spiegazioni.
+  let appStarted = false;
+  let lastUnexpected = { msg: '', at: 0 };
+  const NETWORK_NOISE = /Failed to fetch|NetworkError|Load failed|AbortError|The user aborted|Timeout di rete|cancel+ed/i;
+
+  function reportUnexpectedError(err, source) {
+    const msg = String((err && err.message) || err || 'Errore sconosciuto');
+    console.error('[PartVault] Errore imprevisto (' + source + '):', err);
+    if (!appStarted || NETWORK_NOISE.test(msg)) return;
+    const now = Date.now();
+    if ((msg === lastUnexpected.msg && now - lastUnexpected.at < 30000) || now - lastUnexpected.at < 4000) return;
+    lastUnexpected = { msg, at: now };
+    try {
+      showToast('Errore imprevisto: ' + msg.slice(0, 160) + '. Se si ripete, ricarica PartVault.', 'error');
+    } catch { /* toast non disponibile */ }
+  }
+  window.addEventListener('error', (ev) => { if (ev && ev.error) reportUnexpectedError(ev.error, 'error'); });
+  window.addEventListener('unhandledrejection', (ev) => reportUnexpectedError(ev ? ev.reason : null, 'promise'));
+
+  window.addEventListener('pv:storage-failed', () => {
+    try {
+      showToast('Salvataggio locale non riuscito: lo spazio del browser potrebbe essere pieno. Sincronizza con Drive e libera spazio in Archivio media.', 'error');
+    } catch { /* ignore */ }
+  });
+
+  function showStartupFailure(err) {
+    console.error('[PartVault] Avvio non riuscito:', err);
+    if (document.getElementById('pv-startup-failure')) return;
+    const isStorage = err && err.name === 'PVStorageReadError';
+    const box = document.createElement('div');
+    box.id = 'pv-startup-failure';
+    box.setAttribute('role', 'alertdialog');
+    box.setAttribute('aria-labelledby', 'pv-startup-failure-title');
+    const card = document.createElement('div');
+    card.className = 'pv-startup-failure-card';
+    const h = document.createElement('h2');
+    h.id = 'pv-startup-failure-title';
+    h.textContent = isStorage ? 'Archivio locale non raggiungibile' : 'PartVault non è riuscito ad avviarsi';
+    const p1 = document.createElement('p');
+    p1.textContent = isStorage
+      ? 'Il browser non ha permesso di leggere i dati salvati su questo dispositivo. I dati non sono stati toccati. Chiudi le altre schede di PartVault e ricarica; su iPhone chiudi del tutto l\'app e riaprila.'
+      : 'Si è verificato un errore durante l\'avvio. I dati salvati su questo dispositivo non sono stati modificati. Ricarica la pagina; se il problema continua, comunica il dettaglio qui sotto.';
+    const det = document.createElement('pre');
+    det.textContent = String((err && (err.stack || err.message)) || err || '').slice(0, 900);
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'btn btn-primary';
+    btn.textContent = 'Ricarica PartVault';
+    btn.addEventListener('click', () => location.reload());
+    card.append(h, p1, btn, det);
+    box.appendChild(card);
+    document.body.appendChild(box);
+    btn.focus();
+  }
+
+  async function startApp() {
+    try {
+      await init();
+      appStarted = true;
+    } catch (err) {
+      showStartupFailure(err);
+    }
+  }
+
+  document.addEventListener('DOMContentLoaded', startApp);
 })();

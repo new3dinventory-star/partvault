@@ -1,4 +1,14 @@
-# PartVault Studio v9.3.16 — Auto-Updater nativo dell'App Desktop
+# PartVault Studio v9.3.17 — Stabilità PWA
+
+## Novità v9.3.17 (solo correzioni, nessuna funzione nuova — Bridge invariato `v9.3.13`)
+- **"▶ Avvia" sulla card ordine non faceva nulla (dalla v9.3.15):** il controllo pre-stampa (bobina esaurita o insufficiente, pezzo fuori dal piatto) era andato perso nel redesign e il passaggio a "In stampa" si bloccava con un errore invisibile. Ripristinato dalla v9.3.14.
+- **Bobine: "Associa codice a barre" e "Ricarica rapida" non salvavano** (chiamavano una funzione inesistente): ora salvano e sincronizzano.
+- **Nessuna perdita delle ultime modifiche se il salvataggio locale fallisce:** quando IndexedDB non accetta una scrittura, il dato va in localStorage. Prima, alla riapertura, veniva letta la copia vecchia di IndexedDB e le modifiche sparivano; ora vince sempre la copia più recente.
+- **iPhone/iPad e standby:** se il browser chiude la connessione al database mentre l'app è in background, PartVault la riapre e ripete l'operazione invece di fallire fino al ricaricamento.
+- **Avvio protetto:** se l'archivio locale non è leggibile, compare una schermata chiara con "Ricarica PartVault" invece di partire "vuota" (con il rischio di salvare dati vuoti sopra quelli veri) o di restare a metà.
+- **Errori visibili:** un errore imprevisto ora mostra un avviso invece di far fallire un pulsante in silenzio. Se lo spazio del browser è pieno compare un avviso dedicato.
+- **Niente più avviso di Chrome "Cambia la password… violazione dei dati" allo sblocco:** PIN, chiave del Bridge e chiave Gemini non sono password di un sito, ma erano campi password, così il gestore password di Chrome li controllava nelle liste di password rubate (un PIN corto come 1234 c'è sempre) e proponeva di salvarli. Ora sono campi con caratteri nascosti che Chrome non tratta come password.
+- **Aggiornamenti PWA più sicuri:** i file indispensabili (HTML, JS, CSS) devono scaricarsi tutti; se la rete cade a metà, l'aggiornamento viene rimandato e resta la versione precedente completa. Prima poteva installarsi una versione incompleta che offline non partiva.
 
 ## Novità v9.3.16 (zero modifiche al Bridge `v9.3.13`)
 - **Aggiornamento in 1 clic dell'App Desktop (Windows e macOS):** 20 secondi dopo l'avvio e poi ogni 6 ore PartVault controlla le Release di GitHub. Se c'è una versione nuova compare in basso l'avviso **"Aggiornamento disponibile — PartVault X.Y.Z"** con *Novità*, *Più tardi* e **Installa ora**: download con barra di avanzamento, verifica della firma, installazione e riavvio automatico. Si aggiornano insieme interfaccia e motore Rust (Bambu Lab LAN). I dati locali, il PIN e la configurazione Drive restano intatti.

@@ -5406,3 +5406,15 @@ html body.is-pwa .queue-card.q-card-v2.is-dragging {
 .pv-upd-auto{display:inline-flex;align-items:center;gap:8px;color:var(--text-secondary);font-size:13px;cursor:pointer}
 .pv-upd-details summary{cursor:pointer;color:var(--text-secondary);font-size:13px}
 .pv-upd-notes-inline{white-space:pre-wrap;margin-top:6px;padding:10px 12px;border:1px solid var(--border);border-radius:10px;font-size:13px;line-height:1.45;max-height:260px;overflow:auto}
+
+/* v9.3.17 — Schermata di errore all'avvio (app.js → showStartupFailure) */
+#pv-startup-failure{position:fixed;inset:0;z-index:20000;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(10,14,20,.72);backdrop-filter:blur(4px)}
+.pv-startup-failure-card{max-width:520px;width:100%;background:var(--surface, #fff);color:var(--text, #111);border-radius:16px;padding:22px 22px 16px;box-shadow:0 24px 60px -12px rgba(0,0,0,.55);display:flex;flex-direction:column;gap:12px}
+.pv-startup-failure-card h2{margin:0;font-size:19px}
+.pv-startup-failure-card p{margin:0;line-height:1.5;color:var(--text-secondary, #444)}
+.pv-startup-failure-card .btn{align-self:flex-start}
+.pv-startup-failure-card pre{margin:0;max-height:140px;overflow:auto;white-space:pre-wrap;font-size:11.5px;padding:8px 10px;border-radius:8px;background:rgba(127,127,127,.12);color:var(--text-muted, #666)}
+
+/* v9.3.17 — PIN e chiavi mascherati senza type="password" (niente avvisi del gestore password di Chrome) */
+input.pv-secret-input{-webkit-text-security:disc;text-security:disc}
+input.pv-secret-input::placeholder{-webkit-text-security:none}

@@ -14,34 +14,63 @@ const Platform = (() => {
         });
       });
     }
-    // PWA mode: prefer unlimited IndexedDB KV store with seamless one-time migration from localStorage
-    if (typeof PartDB !== 'undefined' && PartDB.getCache) {
-      try {
-        const rec = await PartDB.getCache('kv_' + key);
-        if (rec && rec.value !== undefined) {
-          return rec.value;
-        }
-      } catch {
-        // fallback to localStorage below
-      }
-    }
-    try {
-      const raw = localStorage.getItem('pv_' + key);
-      if (raw !== null) {
-        const parsed = JSON.parse(raw);
-        if (typeof PartDB !== 'undefined' && PartDB.setCache) {
-          PartDB.setCache('kv_' + key, parsed).then((ok) => {
-            if (ok) {
-              try { localStorage.removeItem('pv_' + key); } catch { /* ignore */ }
-            }
-          }).catch(() => {});
+    // PWA mode — IndexedDB come archivio principale, localStorage solo come ripiego.
+    // v9.3.17: una copia in localStorage esiste solo se l'ultimo salvataggio su IndexedDB è
+    // fallito (o sono dati legacy mai migrati): quindi è la più RECENTE e va letta per prima.
+    // Prima veniva letta la copia vecchia di IndexedDB e le ultime modifiche sparivano.
+    let lsRaw = null;
+    try { lsRaw = localStorage.getItem('pv_' + key); } catch { lsRaw = null; }
+    if (lsRaw !== null) {
+      let parsed;
+      try { parsed = JSON.parse(lsRaw); } catch { parsed = undefined; }
+      if (parsed !== undefined) {
+        if (await isIndexedDbUsable()) {
+          // Riporta il dato in IndexedDB prima di restituirlo (niente scritture concorrenti in volo)
+          const ok = await PartDB.setCache('kv_' + key, parsed).catch(() => false);
+          if (ok) {
+            try { localStorage.removeItem('pv_' + key); } catch { /* ignore */ }
+          }
         }
         return parsed;
       }
-      return fallback;
-    } catch {
-      return fallback;
     }
+    if (!(await isIndexedDbUsable())) return fallback;
+    let rec;
+    try {
+      rec = PartDB.getCacheStrict
+        ? await PartDB.getCacheStrict('kv_' + key)
+        : await PartDB.getCache('kv_' + key);
+    } catch (err) {
+      // Un guasto di lettura NON deve diventare "archivio vuoto": l'app salverebbe poi
+      // il valore vuoto sopra i dati veri. Meglio fermarsi e chiedere di ricaricare.
+      const e = new Error('Archivio locale non leggibile (' + key + '): ' + (err && err.message ? err.message : err));
+      e.name = 'PVStorageReadError';
+      throw e;
+    }
+    return rec && rec.value !== undefined ? rec.value : fallback;
+  }
+
+  // IndexedDB del tutto assente/disabilitato (rari browser in modalità privata): si lavora solo con localStorage.
+  let idbUsablePromise = null;
+  function isIndexedDbUsable() {
+    if (typeof PartDB === 'undefined' || !PartDB.open || !PartDB.setCache) return Promise.resolve(false);
+    if (!idbUsablePromise) {
+      idbUsablePromise = PartDB.open().then(() => true).catch((err) => {
+        console.warn('[Platform] IndexedDB non disponibile, uso localStorage:', err && err.message ? err.message : err);
+        return false;
+      });
+    }
+    return idbUsablePromise;
+  }
+
+  let lastStorageFailureAt = 0;
+  function reportStorageFailure(key) {
+    const now = Date.now();
+    if (now - lastStorageFailureAt < 15000) return;
+    lastStorageFailureAt = now;
+    try {
+      window.dispatchEvent(new CustomEvent('pv:storage-failed', { detail: { key } }));
+    } catch { /* ignore */ }
   }
 
   async function setStorage(key, value) {
@@ -50,7 +79,7 @@ const Platform = (() => {
         chrome.storage.local.set({ [key]: value }, () => resolve(!chrome.runtime.lastError));
       });
     }
-    if (typeof PartDB !== 'undefined' && PartDB.setCache) {
+    if (await isIndexedDbUsable()) {
       try {
         const ok = await PartDB.setCache('kv_' + key, value);
         if (ok) {
@@ -64,7 +93,9 @@ const Platform = (() => {
     try {
       localStorage.setItem('pv_' + key, JSON.stringify(value));
       return true;
-    } catch {
+    } catch (err) {
+      console.error('[Platform] Salvataggio locale non riuscito per', key, err);
+      reportStorageFailure(key);
       return false;
     }
   }
@@ -225,7 +256,25 @@ const Platform = (() => {
     return sha256Fallback(enc);
   }
 
+  // v9.3.17 — PIN e chiavi NON sono password di un sito: con type="password" il gestore password
+  // di Chrome li controllava nelle liste di password rubate ("Cambia la password… violazione dei
+  // dati") e proponeva di salvarli. Ora sono campi di testo con caratteri nascosti via CSS
+  // (classe .pv-secret-input). Solo dove il CSS non lo supporta si torna a type="password".
+  function secureSecretInputs(root) {
+    let supported = false;
+    try { supported = !!(window.CSS && CSS.supports && CSS.supports('-webkit-text-security', 'disc')); } catch { supported = false; }
+    if (supported) return;
+    (root || document).querySelectorAll('input.pv-secret-input').forEach((el) => {
+      if (el.type !== 'password') el.type = 'password';
+    });
+  }
+  if (typeof document !== 'undefined') {
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => secureSecretInputs());
+    else secureSecretInputs();
+  }
+
   return {
+    secureSecretInputs,
     isExtension,
     getStorage,
     setStorage,
@@ -239,7 +288,7 @@ const Platform = (() => {
 
 // PartVault Studio v9.3.13 — Instant App Lazy Loader (carica moduli on-demand dalla cache SW in ~15ms)
 window.PVLazy = (() => {
-  const APP_VER = '9.3.16';
+  const APP_VER = '9.3.17';
   const loaded = new Map();
   function loadOne(src) {
     if (loaded.has(src)) return loaded.get(src);
