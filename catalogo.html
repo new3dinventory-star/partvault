@@ -4,12 +4,13 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content">
   <title>Catalogo Prodotti — PartVault</title>
-  <meta name="theme-color" content="#13212D">
+  <meta name="theme-color" content="#E9EEF3">
   <meta name="description" content="Catalogo prodotti e ricambi stampati in 3D su misura.">
   <link rel="icon" type="image/svg+xml" href="icons/favicon.svg">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' https://script.google.com https://script.googleusercontent.com; object-src 'none'; base-uri 'self'; form-action 'self'">
-  <link rel="stylesheet" href="catalogo.css?v=9.3.21">
+  <link rel="preload" href="fonts/Archivo-Variable.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="catalogo.css?v=9.4.0">
 </head>
 <body>
   <header class="pub-bar">
@@ -19,7 +20,7 @@
     </div>
     <label class="pub-search">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-      <input id="pub-q" type="search" placeholder="Cerca un prodotto, una marca o un modello…" autocomplete="off" aria-label="Cerca nel catalogo">
+      <input id="pub-q" type="search" placeholder="Cerca un prodotto o una marca" autocomplete="off" aria-label="Cerca nel catalogo">
     </label>
     <button type="button" class="pub-icon-btn" id="pub-theme-btn" title="Cambia tema chiaro / scuro" aria-label="Cambia tema chiaro o scuro">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z"/></svg>
@@ -32,7 +33,7 @@
 
   <main class="pub-main">
     <section class="pub-intro">
-      <h1>Catalogo Prodotti</h1>
+      <h1>Ricambi stampati in 3D</h1>
       <p id="pub-intro-sub">Caricamento catalogo in corso…</p>
     </section>
 
@@ -44,7 +45,7 @@
     <div class="pub-state-box hidden" id="pub-state"></div>
     <div class="pub-state-box hidden" id="pub-empty">
       <h2>Nessun prodotto trovato</h2>
-      <p>Prova con un'altra parola o rimuovi il filtro. Se il pezzo non è presente in catalogo, contattaci: possiamo progettarlo su misura.</p>
+      <p>Prova con un'altra parola o togli il filtro. Se il pezzo che ti serve non c'è, scrivici: possiamo progettarlo su misura.</p>
     </div>
   </main>
 
@@ -79,7 +80,7 @@
           <button type="button" class="pub-btn pub-btn-primary" id="pub-d-add">Aggiungi alla richiesta</button>
         </div>
         <div class="pub-d-more">
-          <button type="button" class="pub-btn" id="pub-d-share">Condividi link prodotto</button>
+          <button type="button" class="pub-btn" id="pub-d-share">Condividi</button>
         </div>
       </div>
     </article>
@@ -105,7 +106,7 @@
     </aside>
   </div>
 
-  <script src="catalogo_config.js?v=9.3.21"></script>
-  <script src="catalogo.js?v=9.3.21"></script>
+  <script src="catalogo_config.js?v=9.4.0"></script>
+  <script src="catalogo.js?v=9.4.0"></script>
 </body>
 </html>

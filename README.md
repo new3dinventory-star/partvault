@@ -1,3 +1,64 @@
+# PartVault Studio v9.4.0: nuovo aspetto e nuovo riconoscimento bobine
+
+## Novità v9.4.0 (Bridge Google Apps Script `v9.4.0`: da ripubblicare per leggere le etichette con Gemini)
+
+**Riconosci bobina, rifatto da zero**
+- **Fotocamera a tutto schermo** che dice una cosa sola da correggere ("Avvicinati un po'", "Fermo così") e scatta da sola. Va bene anche una foto dalla galleria, trascinata o incollata.
+- **L'etichetta viene trovata, raddrizzata e letta sul telefono**, senza internet e senza chiave: il lettore (cartella `ocr/`, circa 7 MB) si scarica al primo uso.
+- **Quattro esiti chiari:** è questa, quale di queste, bobina nuova (con il modulo già compilato), etichetta non leggibile. L'app dice "è questa" solo quando marca, materiale e colore tornano, e mostra perché.
+- **Impara:** se scegli tu la bobina, la volta dopo quell'etichetta la riconosce. Ogni dato letto si corregge con un tocco; il colore si indica toccando il filo nella foto.
+- **Codici Bambu:** tutti i 342 codici ufficiali a 5 cifre. Prima l'app ne interpretava bene 51.
+- **Gemini** (facoltativo) ora trascrive soltanto l'etichetta e il confronto lo fa l'app. Prima la risposta arrivava spesso tagliata.
+
+**Aspetto**
+- Nuovo stile oro e blu notte, chiaro e scuro, su telefono, tablet e computer: tutte le schermate, le finestre, la vista cliente e la vetrina pubblica. Un solo carattere, Archivo.
+- **Dashboard:** le stampe in corso mostrano il pezzo che cresce strato su strato, con tempo rimasto e ora di fine (dalla stampante Bambu, altrimenti stimati da quando l'ordine passa in *In stampa*).
+- **Bobine disegnate** con il filo che resta davvero; nella pesata si riempiono mentre scrivi.
+- **Animazioni** in tutta l'app: foto che si depositano a strati, foto che vola dalla scheda al dettaglio, ordini che cambiano colonna, tema che si apre a cerchio. In *Impostazioni → Generale* si possono ridurre o spegnere.
+- Stampe e PDF sono identici a prima.
+
+**Correzioni**
+- Da telefono e tablet *Modifica scheda* nel pannello rapido apriva la finestra **dietro** al pannello.
+- La sezione Archivio con 1000 ricambi si apre in circa un quarto di secondo (prima quasi uno).
+- La scheda *Copertine dai file 3D* in Dashboard, già scritta ma mai mostrata, ora compare quando ci sono ricambi con un file 3D e senza foto.
+
+**Per chi modifica il codice**
+- `look.css` (solo schermo) vince su `app.css`, che sta in un livello CSS: niente più `!important`. `motion.js` contiene le animazioni.
+- `spool_engine.js` (calcoli, senza interfaccia), `spool_codes.js` (codici Bambu), `spool_recognizer.js` (schermata).
+- `npm test` prova anche il riconoscimento: `tests/spool_engine.test.js` e `tests/e2e_bobine.js`.
+
+> **Prima di caricare i file:** se hai personalizzato `team_config.js` o `catalogo_config.js`, non sovrascriverli. Quelli in questo archivio sono vuoti.
+
+---
+
+# PartVault Studio v9.3.22 — Correzioni & Prove Automatiche
+
+## Novità v9.3.22 (solo correzioni — Bridge Google Apps Script invariato `v9.3.13`)
+
+**Dati**
+- **Sync:** ordini, bobine e stampanti aggiunti mentre PartVault scriveva su Drive non spariscono più. Giacenze e schede cambiate nello stesso momento arrivano su Drive da sole.
+- **Bambu Lab:** un ordine si collega alla stampa solo se il **codice ricambio è nel nome del file** (es. `PAN-MON-001_Boccola.3mf`). Prima un file estraneo poteva chiudere l'ordine di un cliente, aumentare lo stock e scalare la bobina.
+- **Fine stampa:** gli ordini dei clienti e quelli da più pezzi passano a **Pronto**; stock e filamento si aggiornano quando confermi con *+N Stock* o *Consegnato*. Si chiude da solo unicamente l'ordine di magazzino da 1 pezzo.
+- **Prezzi:** il preventivo inviato in coda mantiene prezzi e sconto. Modificare un ordine non riporta più il prezzo di listino.
+- **"Completato" dalla finestra ordine** scala il filamento e registra la data, come il pulsante *Consegnato*.
+- **Kit:** consegnando un pezzo preso *Da stock* cala lo scaffale e non il filamento.
+
+**Interfaccia**
+- **"+ Nuovo Kit / Bundle"** torna ad aprirsi.
+- **Catalogo fotografico** visibile (era coperto da regole CSS più vecchie), su due colonne nel telefono. Per l'elenco c'è la vista Tabella.
+- **Dashboard:** urgenze leggibili, ordinate per scadenza e con l'ordine che si apre al clic. Tolto il falso avviso "Errore imprevisto".
+- **Card ordini** con pulsanti allineati, foto del pannello rapido visibile su telefono, pulsante del filamento funzionante.
+- **Filamenti bassi:** stesso numero nel menu, in Dashboard e nelle notifiche.
+
+**Prove automatiche**
+- `npm test` controlla il codice (ESLint), la sync tra due dispositivi e l'uso reale nel browser: Kit, preventivi, modifiche durante la sync, stampante Bambu simulata, schermate.
+- Su GitHub girano a ogni push (`.github/workflows/tests.yml`) e prima di creare gli installer: **se una prova fallisce, la Release non esce**.
+- Sul tuo PC, la prima volta: `npm install` e poi `npx playwright install chromium`.
+
+> **Prima di caricare i file:** se hai personalizzato `team_config.js` o `catalogo_config.js`, non sovrascriverli. Quelli in questo archivio sono vuoti.
+
+---
+
 # PartVault Studio v9.3.21 — Evoluzione Visiva: Catalogo Fotografico, Sala Controllo & Editor a 4 Schede
 
 ## Novità v9.3.21 (Bridge Google Apps Script invariato `v9.3.13`)

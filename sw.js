@@ -1,8 +1,8 @@
-// PartVault Studio PWA — service worker v9.3.21
+// PartVault Studio PWA — service worker v9.4.0
 // Per pubblicare un aggiornamento incrementa VERSION.
 // L'installazione scarica i file scavalcando la cache HTTP del browser (GitHub Pages
 // la tiene 10 minuti): senza { cache: 'reload' } la nuova versione partiva con file vecchi.
-const VERSION = 'pv-studio-9.3.21-app1';
+const VERSION = 'pv-studio-9.4.0-app1';
 const SHARE_CACHE = 'pv-share-incoming-v1';
 const ASSETS = [
   './',
@@ -13,6 +13,7 @@ const ASSETS = [
   './catalogo_config.js',
   './manifest.webmanifest',
   './app.css',
+  './look.css',
   './print.css',
   './platform.js',
   './db.js',
@@ -23,6 +24,8 @@ const ASSETS = [
   './qr_decoder.js',
   './barcode1d.js',
   './color_matcher.js',
+  './spool_codes.js',
+  './spool_engine.js',
   './spool_recognizer.js',
   './client_card_share.js',
   './fuzzy_search.js',
@@ -37,6 +40,8 @@ const ASSETS = [
   './updater.js',
   './dashboard.js',
   './showroom.js',
+  './motion.js',
+  './fonts/Archivo-Variable.woff2',
   './fonts/FiraSans-Light.woff2',
   './fonts/FiraSans-Regular.woff2',
   './fonts/FiraSans-Medium.woff2',
@@ -119,7 +124,7 @@ self.addEventListener('message', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== VERSION && k !== 'pv-ocr-offline-v1' && k !== SHARE_CACHE).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => k !== VERSION && k !== 'pv-ocr-locale-v2' && k !== SHARE_CACHE).map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
@@ -214,21 +219,19 @@ self.addEventListener('fetch', (event) => {
     return;
   }
   if (req.method !== 'GET') return;
-  // Cache-first offline persistence for on-demand OCR engine (Tesseract.js + WASM + eng.traineddata)
-  if (url.origin === 'https://cdn.jsdelivr.net' || url.origin === 'https://tessdata.projectnaptha.com') {
+  if (url.origin !== self.location.origin) return;
+  // Lettore di etichette (circa 7 MB): si scarica al primo uso e resta anche dopo gli aggiornamenti
+  if (/\/ocr\//.test(url.pathname)) {
     event.respondWith((async () => {
-      const ocrCache = await caches.open('pv-ocr-offline-v1');
-      const hit = await ocrCache.match(req);
-      if (hit) return hit;
-      const netRes = await fetch(req);
-      if (netRes && netRes.ok) {
-        ocrCache.put(req, netRes.clone()).catch(() => {});
-      }
-      return netRes;
+      const c = await caches.open('pv-ocr-locale-v2');
+      const gia = await c.match(req, { ignoreSearch: true });
+      if (gia) return gia;
+      const r = await fetch(req);
+      if (r && r.ok) c.put(req, r.clone()).catch(() => {});
+      return r;
     })());
     return;
   }
-  if (url.origin !== self.location.origin) return;
 
   const isPage = req.mode === 'navigate';
   const isPublicCatalogPage = isPage && /\/catalogo\.html$/i.test(url.pathname);

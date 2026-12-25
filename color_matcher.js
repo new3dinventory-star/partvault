@@ -256,7 +256,7 @@ window.PVColorMatcher = (() => {
     wrap.innerHTML = `
       <div class="pv-cm-top">
         <div class="pv-cm-title-wrap">
-          <strong id="pv-cm-title">Color Matcher</strong>
+          <strong id="pv-cm-title">Trova il colore</strong>
           <small id="pv-cm-mode-sub">Punta il pezzo o carica una foto</small>
         </div>
         <div class="pv-cm-top-acts">
@@ -282,9 +282,9 @@ window.PVColorMatcher = (() => {
 
       <div class="pv-cm-controls">
         <button type="button" id="pv-cm-freeze" class="pv-cm-ctrl-btn">${IC.freeze}<span>Congela</span></button>
-        <button type="button" id="pv-cm-wb" class="pv-cm-ctrl-btn">${IC.wb}<span>Calibra Bianco</span></button>
+        <button type="button" id="pv-cm-wb" class="pv-cm-ctrl-btn">${IC.wb}<span>Bianco</span></button>
         <button type="button" id="pv-cm-photo-btn" class="pv-cm-ctrl-btn">${IC.photo}<span>Foto</span></button>
-        <button type="button" id="pv-cm-add-pin" class="pv-cm-ctrl-btn">${IC.pin}<span>+ Punto</span></button>
+        <button type="button" id="pv-cm-add-pin" class="pv-cm-ctrl-btn">${IC.pin}<span>Punto</span></button>
         <input id="pv-cm-file" type="file" accept="image/*" class="hidden">
       </div>
 
@@ -314,8 +314,8 @@ window.PVColorMatcher = (() => {
         <!-- Filtri Materiale, Finitura e Tab Officina / SpoolmanDB -->
         <div id="pv-cm-match-section">
           <div class="pv-cm-tabs">
-            <button type="button" class="pv-cm-tab active" data-cm-tab="local">In Officina <span id="pv-cm-cnt-local" class="pv-cm-tcnt">0</span></button>
-            <button type="button" class="pv-cm-tab" data-cm-tab="spoolmandb">Da Acquistare (SpoolmanDB) <span id="pv-cm-cnt-smdb" class="pv-cm-tcnt">—</span></button>
+            <button type="button" class="pv-cm-tab active" data-cm-tab="local">In magazzino <span id="pv-cm-cnt-local" class="pv-cm-tcnt">0</span></button>
+            <button type="button" class="pv-cm-tab" data-cm-tab="spoolmandb">Da comprare <span id="pv-cm-cnt-smdb" class="pv-cm-tcnt">—</span></button>
           </div>
 
           <div class="pv-cm-filters">
@@ -845,7 +845,7 @@ window.PVColorMatcher = (() => {
     if (st.wbGain) {
       st.wbGain = null;
       $('pv-cm-wb').classList.remove('active');
-      $('pv-cm-wb').innerHTML = `${IC.wb}<span>Calibra Bianco</span>`;
+      $('pv-cm-wb').innerHTML = `${IC.wb}<span>Bianco</span>`;
       $('pv-cm-wb-badge').classList.add('hidden');
       if (st.frozen || st.photoMode) sampleAllPinsFromFrozen();
       updateSampledUI(true);
@@ -856,7 +856,7 @@ window.PVColorMatcher = (() => {
     const pin = st.pins[st.activePinIdx];
     const raw = pin && pin.rawRgb;
     if (!raw || (raw[0] < 40 && raw[1] < 40 && raw[2] < 40)) {
-      toast('Inquadra prima un foglio bianco o il bordo bianco di un\'etichetta, poi premi Calibra Bianco.');
+      toast('Inquadra prima un foglio bianco o il bordo bianco di un\'etichetta, poi premi Bianco.');
       return;
     }
 
@@ -1051,7 +1051,7 @@ window.PVColorMatcher = (() => {
     if (typeof SpoolmanDB === 'undefined') return;
     const listEl = $('pv-cm-results');
     if (st.activeTab === 'spoolmandb' && listEl) {
-      listEl.innerHTML = '<div class="pv-cm-empty">Carico il catalogo SpoolmanDB…</div>';
+      listEl.innerHTML = '<div class="pv-cm-empty">Carico il catalogo…</div>';
     }
     try {
       await SpoolmanDB.ensureLoaded();
@@ -1117,12 +1117,12 @@ window.PVColorMatcher = (() => {
       scored.sort((a, b) => a.rank - b.rank);
 
       if (scored.length === 0) {
-        listEl.innerHTML = '<div class="pv-cm-empty">Nessuna bobina in officina corrisponde ai filtri attivi. Prova la scheda <strong>Da Acquistare (SpoolmanDB)</strong>.</div>';
+        listEl.innerHTML = '<div class="pv-cm-empty">Nessuna bobina in magazzino con questi filtri. Guarda in <strong>Da comprare</strong>.</div>';
         return;
       }
 
       if (scored[0].de >= 6.0) {
-        nudgeEl.innerHTML = '<span>Nessuna bobina in officina sotto ΔE 6.</span><button type="button" class="btn btn-xs btn-primary" id="pv-cm-go-smdb">Cerca in SpoolmanDB →</button>';
+        nudgeEl.innerHTML = '<span>In magazzino non c\'è un colore abbastanza simile.</span><button type="button" class="btn btn-xs btn-primary" id="pv-cm-go-smdb">Cerca fuori</button>';
         nudgeEl.classList.remove('hidden');
         const btn = $('pv-cm-go-smdb');
         if (btn) btn.addEventListener('click', () => switchResultsTab('spoolmandb'));
@@ -1219,7 +1219,7 @@ window.PVColorMatcher = (() => {
     scored.sort((a, b) => a.de - b.de);
 
     if (scored.length === 0) {
-      listEl.innerHTML = '<div class="pv-cm-empty">Nessun filamento SpoolmanDB trovato con questi filtri.</div>';
+      listEl.innerHTML = '<div class="pv-cm-empty">Nessun filamento nel catalogo con questi filtri.</div>';
       return;
     }
 
@@ -1404,7 +1404,7 @@ window.PVColorMatcher = (() => {
 
     hideArOverlay();
     $('pv-cm-wb').classList.remove('active');
-    $('pv-cm-wb').innerHTML = `${IC.wb}<span>Calibra Bianco</span>`;
+    $('pv-cm-wb').innerHTML = `${IC.wb}<span>Bianco</span>`;
     $('pv-cm-wb-badge').classList.add('hidden');
     $('pv-cm-mat-chips').querySelectorAll('[data-mat]').forEach((x) => x.classList.toggle('active', x.dataset.mat === 'all'));
     $('pv-cm-fin-chips').querySelectorAll('[data-fin]').forEach((x) => x.classList.toggle('active', x.dataset.fin === 'all'));
@@ -1412,12 +1412,12 @@ window.PVColorMatcher = (() => {
 
     const isCal = mode === 'calibrate';
     const isAssign = mode === 'assign';
-    $('pv-cm-title').textContent = isCal ? 'Calibra Colore Bobina' : isAssign ? 'Abbina Bobina al Ricambio' : 'Color Matcher';
+    $('pv-cm-title').textContent = isCal ? 'Colore della bobina' : isAssign ? 'Quale filamento?' : 'Trova il colore';
     $('pv-cm-mode-sub').textContent = isCal
       ? 'Inquadra un pezzo già stampato con questa bobina (usa Torcia per luce neutra)'
       : isAssign
         ? 'Campiona il pezzo originale e assegna la bobina più vicina'
-        : 'Punta il pezzo o carica una foto · CIEDE2000 + RAL Classic';
+        : 'Inquadra il pezzo o scegli una foto';
 
     $('pv-cm-cal-bar').classList.toggle('hidden', !isCal);
     $('pv-cm-match-section').classList.toggle('hidden', isCal);
@@ -1469,7 +1469,7 @@ window.PVColorMatcher = (() => {
       b.type = 'button';
       b.id = 'ext-btn-colormatch';
       b.className = 'btn btn-xs ext-cm-btn staff-only';
-      b.title = 'Color Matcher — Campiona colore da webcam o immagine incollata (Ctrl+V)';
+      b.title = 'Trova il colore da una foto o dalla fotocamera';
       b.innerHTML = `${pipetteSvg}<span>Colori</span>`;
       b.addEventListener('click', () => open({ mode: 'match' }));
       bar.insertBefore(b, bar.firstChild);

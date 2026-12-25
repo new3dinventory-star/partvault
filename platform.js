@@ -288,7 +288,7 @@ const Platform = (() => {
 
 // PartVault Studio v9.3.13 — Instant App Lazy Loader (carica moduli on-demand dalla cache SW in ~15ms)
 window.PVLazy = (() => {
-  const APP_VER = '9.3.21';
+  const APP_VER = '9.4.0';
   const loaded = new Map();
   function loadOne(src) {
     if (loaded.has(src)) return loaded.get(src);
@@ -334,11 +334,11 @@ if (!window.PVSpoolRecognizer) {
     isOpen: () => false,
     close: () => {},
     open: async (opts) => {
-      await window.PVLazy.load(['qr_decoder.js', 'barcode1d.js', 'color_matcher.js', 'spool_recognizer.js']);
+      await window.PVLazy.load(['qr_decoder.js', 'barcode1d.js', 'spool_engine.js', 'spool_recognizer.js']);
       if (window.PVSpoolRecognizer && !window.PVSpoolRecognizer.__lazy) return window.PVSpoolRecognizer.open(opts);
     },
     writeNfcSpoolTag: async (code) => {
-      await window.PVLazy.load(['color_matcher.js', 'spool_recognizer.js']);
+      await window.PVLazy.load(['spool_engine.js', 'spool_recognizer.js']);
       if (window.PVSpoolRecognizer && !window.PVSpoolRecognizer.__lazy) return window.PVSpoolRecognizer.writeNfcSpoolTag(code);
       return false;
     }

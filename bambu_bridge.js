@@ -127,23 +127,35 @@ window.PVBambuBridge = (() => {
     }
   }
 
-  // Match active print queue job for a Bambu printer (by part code in filename or assigned printer)
+  // Il codice ricambio deve comparire intero nel nome del file: PAN-MON-100 non e' PAN-MON-1001
+  function subtaskHasPartCode(subtaskUp, partId) {
+    const code = String(partId || '').trim().toUpperCase();
+    if (!code || !subtaskUp) return false;
+    const safe = code.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return new RegExp(`(^|[^A-Z0-9])${safe}(?![A-Z0-9])`).test(subtaskUp);
+  }
+
+  function isStockJob(job) {
+    const c = String((job && job.client) || '').trim().toLowerCase();
+    return !c || c === 'magazzino' || c === 'scorta' || c === 'scorta magazzino';
+  }
+
+  // v9.3.22: un ordine si collega alla stampa SOLO se il suo codice ricambio e' nel nome del file.
+  // Prima, in mancanza del codice, si prendeva il primo ordine assegnato a quella stampante: un
+  // file estraneo chiudeva l'ordine di un cliente, aumentava lo stock e scalava la bobina.
   function findMatchingQueueJob(printerId, subtaskName, allowedStatuses) {
     if (!window.PVApp || !window.PVApp.state) return null;
     const jobs = (window.PVApp.state.printQueue || []).filter((j) => j && !j.deleted && allowedStatuses.includes(j.status));
     if (jobs.length === 0) return null;
 
     const subUp = String(subtaskName || '').toUpperCase();
-    // 1) Best match: exact partId found in Bambu subtask_name on this printer
-    if (subUp) {
-      const exactPrn = jobs.find((j) => j.printerId === printerId && j.partId && subUp.includes(String(j.partId).toUpperCase()));
-      if (exactPrn) return exactPrn;
-      const exactAny = jobs.find((j) => j.partId && subUp.includes(String(j.partId).toUpperCase()));
-      if (exactAny) return exactAny;
+    const matching = jobs.filter((j) => !j.fromStock && subtaskHasPartCode(subUp, j.partId));
+    // A parita' di codice: prima lo stato indicato per primo, poi l'ordine assegnato a questa stampante
+    for (const st of allowedStatuses) {
+      const same = matching.filter((j) => j.status === st);
+      const hit = same.find((j) => j.printerId === printerId) || same[0];
+      if (hit) return hit;
     }
-    // 2) Next best: active job assigned to this printer
-    const byPrn = jobs.find((j) => j.printerId === printerId);
-    if (byPrn) return byPrn;
     return null;
   }
 
@@ -175,7 +187,8 @@ window.PVBambuBridge = (() => {
             const queuedJob = findMatchingQueueJob(pid, snap.subtaskName, ['In coda']);
             if (queuedJob) {
               try {
-                await window.PVApp.setJobStatus(queuedJob.id, 'In stampa');
+                // La stampa e' gia' partita: niente finestra di controllo pre-stampa
+                await window.PVApp.setJobStatus(queuedJob.id, 'In stampa', { skipPreCheck: true });
               } catch { /* ignore */ }
             }
           }
@@ -192,12 +205,24 @@ window.PVBambuBridge = (() => {
         tr.autoClosedKey = closeKey;
         const job = autoEnabled ? findMatchingQueueJob(pid, snap.subtaskName || tr.lastSubtask, ['In stampa', 'In coda']) : null;
         if (job && window.PVApp && typeof window.PVApp.closeJob === 'function') {
+          // v9.3.22: si chiude da solo unicamente l'ordine di magazzino da 1 pezzo. Gli ordini dei
+          // clienti e quelli da piu' pezzi (che possono richiedere piu' piatti) passano a "Pronto":
+          // stock e filamento si aggiornano quando l'operatore conferma con "+N Stock" o "Consegnato".
+          const qty = Math.max(1, parseInt(job.qty || 1, 10) || 1);
+          const label = job.partId || job.partName || '';
           try {
-            await window.PVApp.closeJob(job.id, autoToStock);
-            notifyNative(
-              `Stampa completata · ${snap.name}`,
-              `Ordine ${job.partId || job.partName || ''} chiuso automaticamente (${autoToStock ? 'aggiunto in stock' : 'pronto'}) e bobina scalata.`
-            );
+            if (autoToStock && qty === 1 && !job.bundleId && isStockJob(job)) {
+              await window.PVApp.closeJob(job.id, true);
+              notifyNative(`Stampa completata · ${snap.name}`, `Ordine ${label}: +1 a scaffale e bobina scalata.`);
+            } else {
+              await window.PVApp.setJobStatus(job.id, 'Pronto', { skipPreCheck: true });
+              notifyNative(
+                `Stampa completata · ${snap.name}`,
+                qty > 1
+                  ? `Ordine ${label} in "Pronto": controlla che ci siano tutti i ${qty} pezzi, poi conferma.`
+                  : `Ordine ${label} in "Pronto"${job.client ? ` per ${job.client}` : ''}: conferma la consegna.`
+              );
+            }
           } catch {
             notifyNative(`Stampa completata · ${snap.name}`, snap.subtaskName || 'Piatto pronto da scaricare.');
           }
@@ -239,8 +264,8 @@ window.PVBambuBridge = (() => {
         <section class="pv-dash-card pv-bambu-live-card pv-cr-hero" id="pv-bambu-live-root">
           <div class="pv-bambu-head">
             <div>
-              <h3>Sala Controllo · Bambu Lab <span class="pv-bambu-badge is-web">Modalità Browser</span></h3>
-              <small>Apri PartVault Desktop sul PC officina per telemetria live MQTT, slot AMS e avanzamento automatico della coda.</small>
+              <h3>Stampanti Bambu Lab</h3>
+              <small>Avanzamento, temperature e bobine in diretta si vedono nell'app Desktop sul PC dell'officina.</small>
             </div>
           </div>
         </section>`;
@@ -250,8 +275,8 @@ window.PVBambuBridge = (() => {
       return `
         <section class="pv-dash-card pv-bambu-live-card pv-bambu-empty-card pv-cr-hero" id="pv-bambu-live-root">
           <div class="pv-bambu-head">
-            <h3>Sala Controllo · Bambu Lab Live <span class="pv-bambu-badge is-ready">App Desktop pronta</span></h3>
-            <button type="button" class="btn btn-xs btn-primary" data-bambu-open-settings="1">Collega stampante LAN</button>
+            <h3>Stampanti Bambu Lab</h3>
+            <button type="button" class="btn btn-xs btn-primary" data-bambu-open-settings="1">Collega una stampante</button>
           </div>
           <p class="pv-dash-empty">Inserisci IP locale, Seriale e Access Code in <strong>Impostazioni → Stampanti</strong> per monitorare stampe, temperature e slot AMS dal vivo mantenendo <strong>Bambu Handy attivo</strong>.</p>
         </section>`;
@@ -339,10 +364,10 @@ window.PVBambuBridge = (() => {
       <section class="pv-dash-card pv-bambu-live-card pv-cr-hero" id="pv-bambu-live-root">
         <div class="pv-bambu-head">
           <div class="pv-cr-head-left">
-            <h3>Sala Controllo · Bambu Lab</h3>
-            <span class="pv-bambu-badge is-live">${activePrintingCount > 0 ? `${activePrintingCount} in stampa · LAN` : 'LAN · Bambu Handy attivo'}</span>
+            <h3>Stampanti Bambu Lab</h3>
+            <span class="pv-bambu-badge is-live">${activePrintingCount > 0 ? `${activePrintingCount} in stampa` : 'Collegate'}</span>
           </div>
-          <button type="button" class="btn btn-xs btn-ghost" data-bambu-open-settings="1">Parco Macchine</button>
+          <button type="button" class="btn btn-xs btn-ghost" data-bambu-open-settings="1">Gestisci</button>
         </div>
         <div class="pv-bambu-grid pv-cr-grid">${cards}</div>
       </section>`;
@@ -357,6 +382,7 @@ window.PVBambuBridge = (() => {
       const next = tmp.firstElementChild;
       if (next) root.replaceWith(next);
     }
+    if (window.PVDashboard && window.PVDashboard.live) window.PVDashboard.live();
     // 2) Patch Settings printer live status dots & badges if visible
     document.querySelectorAll('[data-bambu-dot]').forEach((dot) => {
       const pid = dot.dataset.bambuDot;

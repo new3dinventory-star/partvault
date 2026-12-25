@@ -51,7 +51,7 @@ function startServer() {
 
 // ---------------- finto Bridge Apps Script ----------------
 function createFakeBridge() {
-  const drive = { catalog: null, modifiedTime: '', files: new Map(), seq: 0, version: '9.3.13', log: [] };
+  const drive = { catalog: null, modifiedTime: '', files: new Map(), seq: 0, version: '9.4.0', log: [] };
   const tick = () => new Date(Date.now() + (drive.seq++)).toISOString();
   const folderKey = (r) => [r.brandFolder || 'Generale', r.modelFolder || 'Universale', r.projectFolder || ''].join('/');
   const alive = () => Array.from(drive.files.values()).filter((f) => !f.trashed);
@@ -73,7 +73,7 @@ function createFakeBridge() {
     switch (req.action) {
       case 'ping': {
         const out = { ok: true, folderName: 'PartVault E2E', version: drive.version, geminiEnabled: false, publicCatalogEnabled: false, pinUnlockEnabled: false };
-        if (drive.version >= '9.3.4') { out.capabilities = ['listProjectFiles', 'fileMeta', 'uploadFilesBatch', 'folderPinning', 'pathConfinement']; out.folderPinned = true; } else if (drive.version >= '9.3.2') out.capabilities = ['listProjectFiles', 'fileMeta', 'uploadFilesBatch'];
+        if (versionGte(drive.version, '9.3.4')) { out.capabilities = ['listProjectFiles', 'fileMeta', 'uploadFilesBatch', 'folderPinning', 'pathConfinement']; out.folderPinned = true; } else if (versionGte(drive.version, '9.3.2')) out.capabilities = ['listProjectFiles', 'fileMeta', 'uploadFilesBatch'];
         return out;
       }
       case 'checkMeta':
@@ -107,7 +107,7 @@ function createFakeBridge() {
         return { ok: true, trashedCount: n };
       }
       case 'listProjectFiles': {
-        if (drive.version < '9.3.2') return { ok: false, error: 'Azione non riconosciuta: listProjectFiles' };
+        if (!versionGte(drive.version, '9.3.2')) return { ok: false, error: 'Azione non riconosciuta: listProjectFiles' };
         const folder = folderKey(req);
         return { ok: true, found: true, files: alive().filter((f) => f.folder === folder).map((f) => ({ fileId: f.id, name: f.name, mime: f.mime, size: Buffer.from(f.base64 || '', 'base64').length, modifiedTime: f.createdTime, createdTime: f.createdTime, meta: f.meta })) };
       }
@@ -121,6 +121,8 @@ function createFakeBridge() {
 // ---------------- utilità ----------------
 const PNG_1x1 = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 const stl = (label) => Buffer.from(`solid ${label}\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 10 0 0\nvertex 0 10 0\nendloop\nendfacet\nendsolid ${label}\n`);
+// Confronto numerico: come testo "9.3.13" risulterebbe piu' vecchia di "9.3.4"
+const versionGte = (a, b) => a.localeCompare(b, undefined, { numeric: true }) >= 0;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let failures = 0;
 const log = [];
@@ -154,7 +156,7 @@ async function openDevice(browser, baseUrl, bridge, label) {
   await page.goto(baseUrl, { waitUntil: 'networkidle' });
   await unlock(page);
   // configurazione Drive Bridge dall'interfaccia, come farebbe l'operatore
-  await page.evaluate(() => PVApp.switchView('settings'));
+  await openSettings(page);
   await page.evaluate(({ folder, url, secret }) => {
     document.getElementById('s-drive-folder-url').value = folder;
     document.getElementById('s-bridge-url').value = url;
@@ -168,6 +170,12 @@ async function openDevice(browser, baseUrl, bridge, label) {
   await sleep(400);
   page.label = label;
   return { ctx, page };
+}
+
+// Il cambio vista e' animato: i campi si compilano un istante dopo
+async function openSettings(page) {
+  await page.evaluate(() => PVApp.switchView('settings'));
+  await page.waitForTimeout(400);
 }
 
 async function unlock(page) {
@@ -185,7 +193,7 @@ async function unlock(page) {
 
 async function runSync(page, bridge) {
   const before = bridge.drive.log.length;
-  await page.evaluate(() => PVApp.switchView('settings'));
+  await openSettings(page);
   await page.evaluate(() => document.getElementById('btn-run-bridge-sync').click());
   await waitFor(() => bridge.drive.log.slice(before).includes('readCatalog'), { what: 'readCatalog ' + page.label });
   // attende la fine di sync + coda media (nessuna nuova chiamata per 1,5 s)
@@ -340,7 +348,7 @@ async function relabelModalText(page) {
       await PartDB.savePart(p);
       await PartDB.deleteFile(lost);
     }, { id: PART_ID, lost: lostId });
-    await pc.page.evaluate(() => PVApp.switchView('settings'));
+    await openSettings(pc.page);
     await pc.page.evaluate(() => document.getElementById('btn-rebuild-revisions').click());
     await pc.page.waitForTimeout(300);
     await pc.page.click('#confirm-ok-btn');
@@ -363,7 +371,7 @@ async function relabelModalText(page) {
       p.attachments = p.attachments.filter((a) => a.id !== lost);
       await PartDB.savePart(p);
     }, { id: PART_ID, lost: ipadLostId });
-    await ipad.page.evaluate(() => PVApp.switchView('settings'));
+    await openSettings(ipad.page);
     await ipad.page.evaluate(() => document.getElementById('btn-rebuild-revisions').click());
     await ipad.page.waitForTimeout(300);
     await ipad.page.click('#confirm-ok-btn');
@@ -372,7 +380,7 @@ async function relabelModalText(page) {
     check(rebuiltLocal && rebuiltLocal.revision === 'Rev. D' && rebuiltLocal.revisionId === revD.id, 'Bridge 9.2.0: ricostruzione dai file locali, file ricollegato a Rev. D');
     check(bridge.drive.log.filter((a) => a === 'listProjectFiles').length === listCalls, 'Bridge 9.2.0: nessuna chiamata listProjectFiles');
     const status = await ipad.page.evaluate(() => document.getElementById('bridge-version-status').textContent);
-    check(/9\.2\.0/.test(status) && /9\.3\.13/.test(status), 'Impostazioni: avviso versione Bridge → "' + status + '"');
+    check(/9\.2\.0/.test(status) && /9\.4\.0/.test(status), 'Impostazioni: avviso versione Bridge → "' + status + '"');
 
     const errs = [].concat(pc.page.errors, ipad.page.errors);
     check(errs.length === 0, 'nessun errore JavaScript' + (errs.length ? ': ' + errs.join(' | ') : ''));

@@ -778,91 +778,13 @@ const SpoolmanDB = (() => {
     return t;
   }
 
+  // Codice Bambu a 5 cifre -> materiale e colore veri (tabella ufficiale in spool_codes.js)
   function decodeSpoolSku(rawCode) {
-    const s = String(rawCode || '').trim();
-    if (!s) return null;
-
-    // Bambu Lab 5-digit material/color SKU (e.g. 11101 = PLA Basic Black, 33102 = PETG HF Grey)
-    const mBambu = s.match(/\b([1-8]\d)(\d{3})\b/);
-    if (mBambu) {
-      const prefix = mBambu[1];
-      const suffix = mBambu[2];
-      const matTable = {
-        '10': 'PLA',
-        '11': 'PLA',
-        '12': 'PLA Matte',
-        '13': 'PLA Silk',
-        '14': 'PLA-CF',
-        '15': 'PLA Aero',
-        '16': 'PLA Tough',
-        '17': 'PLA Galaxy',
-        '18': 'PLA Glow',
-        '19': 'PLA Metal',
-        '21': 'Support PLA/PETG',
-        '31': 'PETG',
-        '32': 'PETG-CF',
-        '33': 'PETG HF',
-        '34': 'PETG Translucent',
-        '41': 'ABS',
-        '42': 'ABS-GF',
-        '45': 'ASA',
-        '46': 'ASA-CF',
-        '51': 'TPU 95A HF',
-        '52': 'TPU for AMS',
-        '53': 'TPU 95A',
-        '61': 'PAHT-CF',
-        '62': 'PA6-CF',
-        '63': 'PA6-GF',
-        '64': 'PET-CF',
-        '71': 'PC',
-        '72': 'PC FR',
-        '81': 'PPA-CF',
-        '82': 'PPS-CF'
-      };
-      const colTable = {
-        '100': 'Bianco',
-        '101': 'Nero',
-        '102': 'Grigio',
-        '103': 'Argento',
-        '104': 'Grigio Scuro',
-        '105': 'Grigio Chiaro',
-        '106': 'Nero Opaco',
-        '107': 'Bianco Avorio',
-        '200': 'Rosso',
-        '201': 'Rosa',
-        '202': 'Bordeaux',
-        '203': 'Magenta',
-        '300': 'Arancione',
-        '301': 'Pesca',
-        '400': 'Giallo',
-        '401': 'Oro',
-        '402': 'Giallo Lime',
-        '500': 'Verde',
-        '501': 'Verde Bosco',
-        '502': 'Verde Menta',
-        '503': 'Verde Oliva',
-        '600': 'Blu',
-        '601': 'Azzurro',
-        '602': 'Blu Marino',
-        '603': 'Ciano',
-        '604': 'Turchese',
-        '700': 'Viola',
-        '701': 'Lavanda',
-        '800': 'Marrone',
-        '801': 'Beige',
-        '802': 'Bronzo',
-        '803': 'Rame',
-        '900': 'Trasparente'
-      };
-      if (matTable[prefix]) {
-        return {
-          brand: 'Bambu Lab',
-          material: matTable[prefix],
-          colorName: colTable[suffix] || '',
-          sku: mBambu[0],
-          label: `Bambu Lab ${matTable[prefix]}${colTable[suffix] ? ' ' + colTable[suffix] : ''} (SKU ${mBambu[0]})`
-        };
-      }
+    const C = typeof window !== 'undefined' ? window.PVBambuCodes : null;
+    if (!C) return null;
+    for (const m of String(rawCode || '').matchAll(/\b\d{5}\b/g)) {
+      const r = C.get(m[0]);
+      if (r) return { brand: 'Bambu Lab', material: r.type, colorName: r.it, colorHex: r.hex, sku: r.code, label: `Bambu Lab ${r.type} ${r.it} (${r.code})` };
     }
     return null;
   }

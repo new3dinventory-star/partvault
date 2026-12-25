@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content">
   <title>PartVault Studio — officina 3D</title>
-  <meta name="theme-color" content="#13212D">
+  <meta name="theme-color" content="#0C1824">
   <meta name="description" content="PartVault Studio: catalogo ricambi, bobine e coda di stampa dell'officina 3D, sincronizzati con Google Drive.">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" type="image/svg+xml" href="icons/favicon.svg">
@@ -22,12 +22,11 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="PartVault">
   <meta name="format-detection" content="telephone=no">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://cdn.jsdelivr.net https://accounts.google.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' blob:; worker-src 'self' blob: https://cdn.jsdelivr.net; frame-src 'self' https://accounts.google.com; connect-src 'self' blob: data: https://script.google.com https://script.googleusercontent.com https://www.googleapis.com https://accounts.google.com https://generativelanguage.googleapis.com https://donkie.github.io https://cdn.jsdelivr.net https://tessdata.projectnaptha.com https://world.openproductsfacts.org https://api.upcitemdb.com; object-src 'none'; base-uri 'self'; form-action 'self'">
-  <link rel="preload" href="fonts/FiraSans-Regular.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="preload" href="fonts/FiraSans-SemiBold.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="preload" href="fonts/FiraSans-Bold.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="app.css?v=9.3.21">
-  <link rel="stylesheet" href="print.css?v=9.3.21" media="print">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://accounts.google.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' blob:; worker-src 'self' blob:; frame-src 'self' https://accounts.google.com; connect-src 'self' blob: data: https://script.google.com https://script.googleusercontent.com https://www.googleapis.com https://accounts.google.com https://generativelanguage.googleapis.com https://donkie.github.io https://world.openproductsfacts.org https://api.upcitemdb.com; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <link rel="preload" href="fonts/Archivo-Variable.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="app.css?v=9.4.0">
+  <link rel="stylesheet" href="look.css?v=9.4.0" media="screen">
+  <link rel="stylesheet" href="print.css?v=9.4.0" media="print">
 </head>
 <body class="is-pwa">
 
@@ -63,7 +62,7 @@
         <div class="sidebar-brand-text" style="min-width:0; flex:1;">
           <div class="brand-name" id="brand-name-display">PartVault Studio</div>
           <div class="brand-meta">
-            <span class="ver-pill">v9.3.21</span>
+            <span class="ver-pill">v9.4.0</span>
             <span id="sidebar-operator-label" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">Operatore</span>
           </div>
         </div>
@@ -198,7 +197,7 @@
 
         <div class="command-bar-right">
           <span class="operator-chip staff-only" id="topbar-view-label">Ricambi</span>
-          <button type="button" id="btn-desktop-scan-hub" class="btn btn-xs pv-desktop-scan-btn staff-only" title="Apri Hub Scansione (QR, Bobina AI Vision, Color Matcher)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/><line x1="7" y1="12" x2="17" y2="12"/></svg><span>Scansiona</span></button>
+          <button type="button" id="btn-desktop-scan-hub" class="btn btn-xs pv-desktop-scan-btn staff-only" title="Scansiona un codice, una bobina o un colore"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/><line x1="7" y1="12" x2="17" y2="12"/></svg><span>Scansiona</span></button>
           <button type="button" id="btn-reset-filters" class="btn btn-xs btn-ghost hidden">Azzera filtri</button>
           <div class="pv-popover-anchor pv-topbar-more-anchor">
             <button type="button" id="btn-topbar-more" class="btn btn-xs pv-more-trigger" title="Opzioni vista e scorciatoie" aria-haspopup="menu" aria-expanded="false" aria-label="Altre opzioni">⋯</button>
@@ -338,8 +337,8 @@
             <path d="M26 30L60 48L94 30M60 48V76" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
             <rect x="46" y="21" width="28" height="8" rx="2" fill="var(--tape)" stroke="var(--tape-ink)" stroke-width="1"/>
           </svg>
-          <h3>Nessun articolo trovato</h3>
-          <p id="empty-state-msg">Crea la prima scheda pezzo: trascina un file <code>.3mf</code> per autocompilare peso, tempo di stampa, materiale e anteprima, oppure carica l'esempio Panatta.</p>
+          <h3>Ancora nessun ricambio</h3>
+          <p id="empty-state-msg">Trascina qui un file .3mf: peso, tempo di stampa, materiale e anteprima si compilano da soli.</p>
           <div class="empty-actions">
             <button type="button" id="btn-empty-reset-filters" class="btn btn-copper hidden">Rimuovi filtri</button>
             <button type="button" id="btn-empty-new" class="btn btn-primary staff-only">+ Nuovo ricambio</button>
@@ -624,7 +623,7 @@
         <div class="view-header">
           <div>
             <h2>Archivio media &amp; database</h2>
-            <p>Ogni ricambio ha la propria cartella ordinata su Drive (<code>/Progetti/[Marca]/[Modello]/[Codice_Nome]/</code>) con foto, file 3D/CAD e documenti riuniti.</p>
+            <p>Foto, file 3D e documenti: ogni ricambio ha la sua cartella su Drive.</p>
           </div>
           <div style="display:flex; gap:8px; flex-wrap:wrap;">
             <button type="button" id="btn-clean-orphans" class="btn btn-sm" disabled><span>File senza ricambio</span><span>(<span id="orphan-count-btn">0</span>)</span></button>
@@ -660,7 +659,7 @@
             <strong>Ripartizione spazio per categoria file nei progetti</strong>
             <div class="storage-legend">
               <span><span class="legend-dot" style="background:var(--primary);"></span>Foto/: <strong id="leg-photo-size">0 B</strong></span>
-              <span><span class="legend-dot" style="background:var(--copper);"></span>File/: <strong id="leg-file-size">0 B</strong></span>
+              <span><span class="legend-dot" style="background:var(--azzurro);"></span>File/: <strong id="leg-file-size">0 B</strong></span>
               <span><span class="legend-dot" style="background:var(--violet);"></span>Asset/ (doc extra): <strong id="leg-asset-size">0 B</strong></span>
               <span>File sync Drive: <strong id="leg-synced-ratio">0 / 0</strong></span>
             </div>
@@ -679,7 +678,7 @@
           </div>
 
           <div class="toolbar-controls" id="asset-files-controls">
-            <select id="asset-type-filter" autocomplete="off" class="select-pill">
+            <select id="asset-type-filter" aria-label="Tipo di file" autocomplete="off" class="select-pill">
               <option value="all">Tutti gli elementi</option>
               <option value="has-media">Solo con media allegati</option>
               <option value="photo">Con foto (/Foto/)</option>
@@ -687,10 +686,10 @@
               <option value="asset">Con doc extra (/Asset/)</option>
               <option value="no-media">Senza media allegati</option>
             </select>
-            <select id="asset-brand-filter" autocomplete="off" class="select-pill">
+            <select id="asset-brand-filter" aria-label="Marca" autocomplete="off" class="select-pill">
               <option value="">Tutte le marche</option>
             </select>
-            <select id="asset-sync-filter" autocomplete="off" class="select-pill">
+            <select id="asset-sync-filter" aria-label="Stato su Drive" autocomplete="off" class="select-pill">
               <option value="all">Tutti gli stati Drive</option>
               <option value="synced">Completamente su Drive</option>
               <option value="local">Con file locali da inviare</option>
@@ -875,14 +874,14 @@
                 <button type="button" id="btn-run-bridge-sync" class="btn btn-sm btn-primary">Sincronizza ora</button>
                 <button type="button" id="btn-save-sync-config" class="btn btn-sm">Salva configurazione</button>
                 <button type="button" id="btn-test-bridge" class="btn btn-sm">Testa connessione</button>
-                <button type="button" id="btn-copy-apps-script" class="btn btn-sm">Copia Script v9.3.13 (.gs)</button>
+                <button type="button" id="btn-copy-apps-script" class="btn btn-sm">Copia script v9.4.0 (.gs)</button>
               </div>
 
               <details class="pv-adv-drawer">
                 <summary>Avanzate: guida installazione, struttura cartelle Drive &amp; recupero revisioni</summary>
                 <div class="pv-adv-drawer-body">
                   <div class="info-banner success" style="margin-bottom:10px;">
-                    <strong>Installazione Bridge (una volta sola):</strong> 1) Clicca <em>Copia Script v9.3.13 (.gs)</em> &rarr; 2) Incollalo su <strong>script.google.com</strong> (imposta <code>SECRET_KEY</code>) &rarr; 3) <em>Deployment &rarr; app web</em> &rarr; 4) Incolla URL e chiave qui sopra.
+                    <strong>Installazione Bridge (una volta sola):</strong> 1) Clicca <em>Copia script v9.4.0 (.gs)</em> &rarr; 2) Incollalo su <strong>script.google.com</strong> (imposta <code>SECRET_KEY</code>) &rarr; 3) <em>Deployment &rarr; app web</em> &rarr; 4) Incolla URL e chiave qui sopra.
                   </div>
                   <div class="drive-tree-preview">
                     <div class="tree-box">
@@ -996,9 +995,17 @@
               <div class="form-group">
                 <label for="s-theme">Tema interfaccia</label>
                 <select id="s-theme" class="form-control">
-                  <option value="auto">Automatico — segue il dispositivo (consigliato)</option>
-                  <option value="light">Chiaro — officina di giorno</option>
-                  <option value="dark">Scuro — Piano di Stampa</option>
+                  <option value="auto">Automatico, segue il dispositivo (consigliato)</option>
+                  <option value="light">Chiaro</option>
+                  <option value="dark">Scuro</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="s-animazioni">Animazioni <span class="opt">(solo su questo dispositivo)</span></label>
+                <select id="s-animazioni" class="form-control" autocomplete="off">
+                  <option value="complete">Complete</option>
+                  <option value="essenziali">Essenziali: solo passaggi tra schermate</option>
+                  <option value="spente">Spente</option>
                 </select>
               </div>
               <div class="form-group">
@@ -1032,16 +1039,12 @@
                 </select>
               </div>
               <div class="form-group full" style="margin-top:8px; padding-top:12px; border-top:1px solid var(--border);">
-                <label for="s-gemini-api-key">Gemini vision AI — team bridge o chiave locale <span class="opt">(con bridge Apps Script v9.3.7 è automatico per tutto il team)</span></label>
+                <label for="s-gemini-api-key">Lettura etichette con Gemini <span class="opt">(facoltativa)</span></label>
                 <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
-                  <input id="s-gemini-api-key" class="form-control pv-secret-input" type="text" name="pv-gemini-key" autocomplete="off" spellcheck="false" autocapitalize="off" autocorrect="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" placeholder="Lascia vuoto se usi GEMINI_API_KEY nel Bridge Team, oppure inserisci chiave locale AIzaSy..." style="flex:1 1 260px;">
-                  <select id="s-gemini-model" class="form-control" style="flex:0 1 240px;" aria-label="Modello Gemini Vision">
-                    <option value="gemini-3.5-flash-lite">Gemini 3.5 Flash-Lite (Free · veloce)</option>
-                    <option value="gemini-3.8-flash">Gemini 3.8 Flash (Free · alta precisione)</option>
-                  </select>
-                  <button type="button" id="btn-test-gemini" class="btn btn-sm btn-copper">Testa / verifica</button>
+                  <input id="s-gemini-api-key" class="form-control pv-secret-input" type="text" name="pv-gemini-key" autocomplete="off" spellcheck="false" autocapitalize="off" autocorrect="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" placeholder="Chiave API per questo dispositivo" style="flex:1 1 260px;">
+                  <button type="button" id="btn-test-gemini" class="btn btn-sm btn-copper">Prova la chiave</button>
                 </div>
-                <small class="form-hint" id="s-gemini-status"><strong>Consigliato per tutto il team:</strong> incolla la chiave gratuita una sola volta in <code>GEMINI_API_KEY</code> dentro il tuo <strong>Apps Script Bridge</strong> (Cloud Drive → Copia Script v9.3.7) e aggiorna il deployment: tutti i colleghi (PC e PWA) useranno AI Vision automaticamente senza inserire chiavi né esporle su GitHub.</small>
+                <small class="form-hint" id="s-gemini-status">"Riconosci bobina" legge le etichette sul telefono anche senza chiave. Con Gemini riesce a leggere anche foto mosse o etichette rovinate. Per attivarlo a tutto il team metti la chiave una volta sola in <code>GEMINI_API_KEY</code>, nelle proprietà dello script Google, e pubblica lo script v9.4.0.</small>
               </div>
               <div class="form-group full" style="margin-top:8px; padding-top:12px; border-top:1px solid var(--border);">
                 <label>Vetrina Pubblica Clienti (<code>catalogo.html</code>) &amp; WhatsApp <span class="opt">(link separato dall'app operativa · sola lettura)</span></label>
@@ -1220,10 +1223,10 @@
       </div>
 
       <div class="ed-tabs-bar" id="editor-main-tabs" role="tablist" aria-label="Sezioni scheda ricambio">
-        <button type="button" class="ed-tab-btn active" role="tab" aria-selected="true" data-edtab="general">Generale &amp; Foto</button>
-        <button type="button" class="ed-tab-btn" role="tab" aria-selected="false" data-edtab="print">Stampa &amp; Costi</button>
-        <button type="button" class="ed-tab-btn" role="tab" aria-selected="false" data-edtab="files">File 3D &amp; Revisioni</button>
-        <button type="button" class="ed-tab-btn" role="tab" aria-selected="false" data-edtab="stock">Stock &amp; Note</button>
+        <button type="button" class="ed-tab-btn active" role="tab" aria-selected="true" data-edtab="general">Dati e foto</button>
+        <button type="button" class="ed-tab-btn" role="tab" aria-selected="false" data-edtab="print">Stampa e costi</button>
+        <button type="button" class="ed-tab-btn" role="tab" aria-selected="false" data-edtab="files">File 3D</button>
+        <button type="button" class="ed-tab-btn" role="tab" aria-selected="false" data-edtab="stock">Giacenza e note</button>
       </div>
       <form id="part-form" class="drawer-body" autocomplete="off">
         <div class="editor-split" id="editor-split-root" data-ed-active-tab="general">
@@ -1487,7 +1490,7 @@
 
               <details class="ed-accordion" id="acc-client">
                 <summary class="ed-acc-summary" id="tab-btn-client" data-ntab="client">
-                  <span class="ed-acc-left"><span class="note-dot"></span>Descrizione Cliente</span>
+                  <span class="ed-acc-left"><span class="note-dot"></span>Descrizione per il cliente</span>
                   <span class="ed-acc-caret">▾</span>
                 </summary>
                 <div class="ed-acc-body">
@@ -1497,7 +1500,7 @@
 
               <details class="ed-accordion" id="acc-revisions">
                 <summary class="ed-acc-summary" id="tab-btn-revisions" data-ntab="revisions">
-                  <span class="ed-acc-left"><span class="note-dot"></span>Storico Revisioni (<span id="rev-tab-badge">Rev. A</span>)</span>
+                  <span class="ed-acc-left"><span class="note-dot"></span>Storico revisioni (<span id="rev-tab-badge">Rev. A</span>)</span>
                   <span class="ed-acc-caret">▾</span>
                 </summary>
                 <div class="ed-acc-body" id="f-revisions-panel">
@@ -1616,15 +1619,21 @@
       </form>
 
       <div class="drawer-footer">
-        <div style="display:flex; gap:7px; flex-wrap:wrap;">
-          <button type="button" id="btn-delete-part" class="btn btn-sm btn-danger hidden">Elimina scheda &amp; file Drive</button>
-          <button type="button" id="btn-duplicate-part" class="btn btn-sm hidden">Duplica</button>
-          <button type="button" id="btn-preview-client" class="btn btn-sm hidden">Anteprima cliente</button>
+        <div class="pv-popover-anchor pv-popover-up">
+          <button type="button" id="btn-editor-more" class="btn pv-more-trigger" aria-haspopup="menu" aria-expanded="false" aria-label="Altre azioni sulla scheda">⋯</button>
+          <div id="editor-more-menu" class="pv-popover-menu pv-popover-menu-left hidden" role="menu">
+            <button type="button" id="btn-preview-client" class="btn pv-popover-item hidden" role="menuitem">Anteprima cliente</button>
+            <button type="button" id="btn-duplicate-part" class="btn pv-popover-item hidden" role="menuitem">Duplica</button>
+            <button type="button" class="btn pv-popover-item solo-stretto" role="menuitem" data-inoltra="btn-editor-print-qr">Stampa etichetta QR</button>
+            <button type="button" class="btn pv-popover-item solo-stretto" role="menuitem" data-inoltra="btn-editor-mode-toggle">Cambia tra vista rapida e completa</button>
+            <div class="pv-popover-sep"></div>
+            <button type="button" id="btn-delete-part" class="btn pv-popover-item btn-danger hidden" role="menuitem">Elimina scheda e file su Drive</button>
+          </div>
         </div>
-        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <div class="pv-azioni">
           <button type="button" id="btn-editor-cancel" class="btn btn-sm">Annulla</button>
           <button type="button" id="btn-save-and-new" class="btn btn-sm btn-copper" title="Salva la scheda corrente e aprine una nuova">Salva e nuovo</button>
-          <button type="submit" form="part-form" class="btn btn-primary" style="padding:8px 20px;">Salva ricambio</button>
+          <button type="submit" form="part-form" class="btn btn-primary">Salva ricambio</button>
         </div>
       </div>
     </div>
@@ -1637,7 +1646,7 @@
     <div class="modal">
       <div class="modal-header">
         <h3 class="modal-title">
-          <span>Anteprima 3D interattiva</span>
+          <span>Vista 3D</span>
           <span id="v3d-filename" class="id-chip"></span>
         </h3>
         <button type="button" class="btn btn-sm" id="btn-close-v3d">Chiudi</button>
@@ -1679,7 +1688,7 @@
         </div>
         <div id="v3d-est-bar" class="v3d-est-bar staff-only hidden" aria-label="Stima Peso e Costo Shell+Core da Mesh 3D">
           <div class="v3d-est-top">
-            <span class="v3d-est-title">Stima peso &amp; costo (shell + core)</span>
+            <span class="v3d-est-title">Peso e costo stimati</span>
             <span id="v3d-est-geom" class="v3d-est-geom">Vol: — · Sup: —</span>
           </div>
           <div class="v3d-est-row">
@@ -1718,11 +1727,11 @@
       <div class="modal-footer" id="v3d-capture-footer">
         <div class="v3d-capture-bar">
           <div class="v3d-capture-left">
-            <label for="v3d-printer-plate" style="font-weight:700; color:var(--text-secondary); margin:0;">Piatto:</label>
+            <label for="v3d-printer-plate" style="font-weight:700; color:var(--text-secondary); margin:0;">Piatto</label>
             <select id="v3d-printer-plate" class="select-pill" aria-label="Seleziona piatto di stampa 3D">
               <option value="">Griglia libera (Auto)</option>
             </select>
-            <label for="v3d-shot-bg" style="font-weight:700; color:var(--text-secondary); margin:0 0 0 6px;">Sfondo:</label>
+            <label for="v3d-shot-bg" style="font-weight:700; color:var(--text-secondary); margin:0 0 0 6px;">Sfondo</label>
             <select id="v3d-shot-bg" class="select-pill" aria-label="Sfondo render 3D">
               <option value="studio-dark">Studio scuro</option>
               <option value="studio-light">Studio chiaro</option>
@@ -1731,7 +1740,7 @@
           </div>
           <div class="v3d-capture-right">
             <button type="button" id="btn-v3d-download-png" class="btn btn-sm" title="Scarica sul PC lo scatto PNG del modello 3D con lo sfondo selezionato">Scarica PNG</button>
-            <button type="button" id="btn-v3d-snapshot" class="btn btn-sm btn-primary staff-only" title="Cattura l'angolazione corrente del modello 3D e impostala come foto copertina della scheda">Scatta foto da 3D (copertina)</button>
+            <button type="button" id="btn-v3d-snapshot" class="btn btn-sm btn-primary staff-only" title="Cattura l'angolazione corrente del modello 3D e impostala come foto copertina della scheda">Usa come copertina</button>
           </div>
         </div>
       </div>
@@ -1747,7 +1756,7 @@
         <div class="drawer-title-group">
           <button type="button" class="btn btn-sm pv-back-btn" data-close-modal="quote-modal">← Indietro</button>
           <h3 class="modal-title">
-            <span>Preventivo Cliente</span>
+            <span>Preventivo</span>
             <span id="qm-count-chip" class="id-chip">0 articoli</span>
           </h3>
         </div>
@@ -1788,16 +1797,16 @@
         </div>
 
         <div class="quote-totals-box">
-          <div style="font-size:12px; color:var(--text-muted);" id="q-subtotal-breakdown">Subtotale: € 0,00</div>
+          <div id="q-subtotal-breakdown">Subtotale: € 0,00</div>
           <div style="text-align:right;">
-            <div style="font-size:12px; text-transform:uppercase; font-weight:800; color:var(--text-muted);">Totale Preventivo</div>
+            <div class="quote-total-lbl">Totale preventivo</div>
             <div class="quote-final-val" id="q-final-total">€ 0,00</div>
           </div>
         </div>
       </div>
       <div class="modal-footer">
         <span style="font-size:12px; color:var(--text-muted);">Costi di produzione, tempi stampa e note interne restano esclusi.</span>
-        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <div class="pv-azioni">
           <button type="button" id="btn-qm-reset" class="btn btn-sm btn-ghost">Pulisci campi</button>
           <button type="button" id="btn-qm-to-queue" class="btn btn-sm btn-copper staff-only" title="Accoda tutti gli articoli di questo preventivo nella Coda di Stampa">Invia in coda stampa</button>
           <button type="button" id="btn-qm-whatsapp" class="btn btn-sm" title="Copia riepilogo formattato per WhatsApp o Email">Copia riepilogo</button>
@@ -1871,7 +1880,7 @@
           <div class="psm-media-col">
             <img id="psm-main-photo" class="client-main-photo psm-main-photo" alt="Foto articolo">
             <div id="psm-thumbs" class="client-thumbs"></div>
-            <button type="button" id="psm-btn-3d" class="btn btn-sm btn-copper hidden" style="width:100%; margin-top:10px;">Esplora modello 3D interattivo</button>
+            <button type="button" id="psm-btn-3d" class="btn btn-sm btn-copper hidden">Vedi in 3D</button>
             <div id="psm-bambu-launch-row" class="psm-bambu-launch-row hidden">
               <button type="button" id="btn-psm-bambu-connect" class="btn btn-sm btn-primary" title="Invia questo .3mf direttamente a Bambu Connect (Bambu Handy resta attivo)">Invia a Bambu Connect</button>
               <button type="button" id="btn-psm-bambu-studio" class="btn btn-sm" title="Apri questo file 3D direttamente in Bambu Studio">Apri in Studio</button>
@@ -1928,7 +1937,7 @@
       <div class="modal-footer psm-footer psm-footer-clean">
         <div class="psm-footer-left">
           <div class="pv-popover-anchor pv-popover-up">
-            <button type="button" id="btn-psm-more" class="btn btn-sm pv-more-trigger" aria-haspopup="menu" aria-expanded="false">⋯ Altro</button>
+            <button type="button" id="btn-psm-more" class="btn btn-sm pv-more-trigger" aria-haspopup="menu" aria-expanded="false" aria-label="Altro">⋯<span class="solo-largo"> Altro</span></button>
             <div id="psm-more-menu" class="pv-popover-menu pv-popover-menu-left hidden" role="menu">
               <div class="pv-popover-caption">Stampa &amp; Condivisione</div>
               <button type="button" id="btn-psm-qr" class="pv-popover-item" role="menuitem">Stampa etichetta QR</button>
@@ -1968,7 +1977,7 @@
           <div class="client-media-col">
             <img id="cm-main-photo" class="client-main-photo" alt="Foto prodotto">
             <div id="cm-thumbs" class="client-thumbs"></div>
-            <button type="button" id="cm-btn-3d" class="btn btn-sm btn-copper hidden" style="width:100%; margin-top:10px;">Esplora modello 3D interattivo</button>
+            <button type="button" id="cm-btn-3d" class="btn btn-sm btn-copper hidden">Vedi in 3D</button>
           </div>
           <div class="client-info-col">
             <div class="client-eyebrow-row">
@@ -2027,7 +2036,7 @@
     <div class="modal modal-sm" style="max-width:610px;">
       <div class="modal-header">
         <h3 class="modal-title">
-          <span id="fm-title">Nuovo Filamento</span>
+          <span id="fm-title">Nuovo filamento</span>
           <span id="fm-code-badge" class="id-chip">MOD-TIP-COL</span>
         </h3>
         <button type="button" class="btn btn-sm" data-close-modal="filament-modal">Chiudi</button>
@@ -2039,16 +2048,16 @@
             <div class="smdb-head">
               <div class="smdb-head-left">
                 <span class="smdb-pill">SPOOLMANDB</span>
-                <span>Autocompila da database filamenti</span>
+                <span>Compila da sola</span>
               </div>
               <div class="smdb-head-right">
                 <span id="smdb-status">Caricamento...</span>
-                <button type="button" id="btn-fm-smart-rec" class="btn btn-xs btn-copper" title="Inquadra etichetta e filo per compilare automaticamente">Smart Scan</button>
+                <button type="button" id="btn-fm-smart-rec" class="btn btn-xs btn-copper" title="Inquadra l'etichetta: marca, materiale e colore si compilano da soli">Da una foto</button>
                 <button type="button" id="btn-smdb-refresh" class="btn btn-xs" title="Scarica l'elenco aggiornato da SpoolmanDB">&#8635;</button>
               </div>
             </div>
             <div class="smdb-search-row">
-              <input id="smdb-search-input" class="form-control" type="text" placeholder="Cerca marca o materiale (oppure clicca un colore qui sotto per filtrare solo quel colore)...">
+              <input id="smdb-search-input" class="form-control" type="text" placeholder="Oppure cerca nel catalogo: sunlu petg">
               <button type="button" id="btn-smdb-clear" class="btn btn-xs hidden" title="Pulisci ricerca">✕</button>
             </div>
             <div id="smdb-color-chip" class="smdb-color-chip hidden">
@@ -2302,48 +2311,39 @@
     <div class="modal modal-sm" style="max-width:480px;">
       <div class="modal-header">
         <h3 class="modal-title">
-          <span>Pesa Bobina</span>
+          <span>Pesa bobina</span>
           <span id="ws-code-badge" class="id-chip">MOD-TIP-COL</span>
         </h3>
         <button type="button" class="btn btn-sm" data-close-modal="weigh-spool-modal">Chiudi</button>
       </div>
       <form id="weigh-spool-form" class="modal-body" autocomplete="off">
-        <div class="weigh-header-spool">
-          <span id="ws-swatch" class="spool-swatch"></span>
-          <div style="min-width:0; flex:1;">
-            <div id="ws-title" style="font-weight:800; font-size:13.5px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;"></div>
-            <div id="ws-current-rem" style="font-size:12px; color:var(--text-muted); font-family:var(--mono);"></div>
+        <!-- la bobina si riempie o si svuota mentre si scrive il peso -->
+        <div class="ws-scena">
+          <span id="ws-swatch" class="pv-bobina" aria-hidden="true"></span>
+          <div class="ws-esito" aria-live="polite">
+            <div id="ws-net-big" class="ws-netto">— g</div>
+            <div id="ws-title" class="ws-nome"></div>
+            <div id="ws-current-rem" class="ws-prima"></div>
+            <span id="ws-next-status" class="badge">Disponibile</span>
           </div>
         </div>
 
         <div class="form-grid">
           <div class="form-group">
-            <label for="ws-gross-g">Peso lordo sulla bilancia (g) *</label>
-            <input id="ws-gross-g" class="form-control" type="number" inputmode="numeric" step="1" min="0" placeholder="Es. 640" style="font-family:var(--mono); font-size:15px; font-weight:800;" required>
+            <label for="ws-gross-g">Peso sulla bilancia (g) *</label>
+            <input id="ws-gross-g" class="form-control" type="number" inputmode="numeric" step="1" min="0" placeholder="Es. 640" required>
           </div>
           <div class="form-group">
-            <label for="ws-tare-g">Tara bobina vuota (g) *</label>
-            <input id="ws-tare-g" class="form-control" type="number" inputmode="numeric" step="1" min="0" value="250" placeholder="250" style="font-family:var(--mono); font-weight:700;" required>
+            <label for="ws-tare-g">Bobina vuota (g) *</label>
+            <input id="ws-tare-g" class="form-control" type="number" inputmode="numeric" step="1" min="0" value="250" placeholder="250" required>
           </div>
           <div class="form-group full">
-            <span style="font-size:12px; font-weight:700; color:var(--text-muted);">Preset tara rapida (1 clic):</span>
+            <span class="ws-tipi">Tipo di bobina vuota</span>
             <div id="ws-tare-presets" class="tare-presets-wrap"></div>
           </div>
         </div>
 
-        <div class="weigh-preview-card">
-          <div class="weigh-preview-top">
-            <div>
-              <div style="font-size:12px; font-weight:700; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.05em;">Filamento netto residuo</div>
-              <div id="ws-net-big" class="weigh-net-big">— g</div>
-            </div>
-            <span id="ws-next-status" class="badge">Disponibile</span>
-          </div>
-          <div id="ws-formula-line" class="weigh-formula-line">Inserisci il peso letto sulla bilancia per calcolare il residuo.</div>
-          <div class="spool-meter-track">
-            <div id="ws-preview-fill" class="spool-meter-fill" style="width:0%;"></div>
-          </div>
-        </div>
+        <p id="ws-formula-line" class="ws-conto">Metti la bobina sulla bilancia e scrivi il peso.</p>
       </form>
       <div class="modal-footer" style="justify-content:flex-end;">
         <button type="button" class="btn btn-sm" data-close-modal="weigh-spool-modal">Annulla</button>
@@ -2449,7 +2449,7 @@
     <div class="modal qm-modal-sheet">
       <div class="modal-header">
         <h3 class="modal-title">
-          <span id="jqm-title">Nuovo Ordine</span>
+          <span id="jqm-title">Nuovo ordine</span>
           <span id="jqm-status-chip" class="qbadge qbadge-queued">In coda</span>
         </h3>
         <button type="button" class="btn btn-sm" data-close-modal="queue-modal">Chiudi</button>
@@ -2741,8 +2741,8 @@
             </div>
 
             <div class="form-group full prnm-bambu-toggles">
-              <label class="pv-bambu-chk"><input type="checkbox" id="pm-bambu-auto" checked> Avanza e chiudi automaticamente l'ordine in coda a fine stampa</label>
-              <label class="pv-bambu-chk"><input type="checkbox" id="pm-bambu-stock" checked> Alla chiusura automatica aggiungi i pezzi allo stock (+qty)</label>
+              <label class="pv-bambu-chk"><input type="checkbox" id="pm-bambu-auto" checked> Avanza da solo l'ordine («In stampa», poi «Pronto») se il codice ricambio è nel nome del file</label>
+              <label class="pv-bambu-chk"><input type="checkbox" id="pm-bambu-stock" checked> Ordini di magazzino da 1 pezzo: a fine stampa aggiungi allo stock e chiudi</label>
             </div>
           </div>
         </div>
@@ -2767,8 +2767,7 @@
     <div class="modal qbm-modal-sheet">
       <div class="modal-header">
         <h3 class="modal-title">
-          <span id="qbm-title">Nuovo Ordine Kit / Bundle</span>
-          <span class="q-kit-badge">KIT</span>
+          <span id="qbm-title">Nuovo kit</span>
         </h3>
         <button type="button" class="btn btn-sm" data-close-modal="kit-bundle-modal">Chiudi</button>
       </div>
@@ -2943,7 +2942,7 @@
     <div class="cmd-dialog">
       <div class="cmd-search-head">
         <svg class="ico" style="color:var(--copper);" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
-        <input id="cmd-palette-input" type="text" autocomplete="off" placeholder="Cerca articolo, filamento, ordine o comando (es. Listino PDF, Coda, Nuovo)...">
+        <input id="cmd-palette-input" type="text" autocomplete="off" placeholder="Cerca o scrivi un comando">
         <kbd class="kbd-key">Esc</kbd>
       </div>
       <div id="cmd-palette-list" class="cmd-list"></div>
@@ -2995,24 +2994,26 @@
   <div id="toast-container" class="toast-container"></div>
 
   <!-- External MV3 Scripts -->
-  <script src="platform.js?v=9.3.21"></script>
-  <script src="db.js?v=9.3.21"></script>
-  <script src="combobox.js?v=9.3.21"></script>
-  <script src="parser3mf.js?v=9.3.21"></script>
-  <script src="viewer3d.js?v=9.3.21"></script>
-  <script src="qrcode.js?v=9.3.21"></script>
-  <script src="fuzzy_search.js?v=9.3.21"></script>
-  <script src="sync_merge.js?v=9.3.21"></script>
-  <script src="drive_sync.js?v=9.3.21"></script>
-  <script src="spoolmandb.js?v=9.3.21"></script>
-  <script src="team_config.js?v=9.3.21"></script>
-  <script src="app.js?v=9.3.21"></script>
+  <script src="platform.js?v=9.4.0"></script>
+  <script src="db.js?v=9.4.0"></script>
+  <script src="combobox.js?v=9.4.0"></script>
+  <script src="parser3mf.js?v=9.4.0"></script>
+  <script src="viewer3d.js?v=9.4.0"></script>
+  <script src="qrcode.js?v=9.4.0"></script>
+  <script src="fuzzy_search.js?v=9.4.0"></script>
+  <script src="sync_merge.js?v=9.4.0"></script>
+  <script src="drive_sync.js?v=9.4.0"></script>
+  <script src="spool_codes.js?v=9.4.0"></script>
+  <script src="spoolmandb.js?v=9.4.0"></script>
+  <script src="team_config.js?v=9.4.0"></script>
+  <script src="app.js?v=9.4.0"></script>
   <!-- v9.3.13 Instant App: qr_decoder, barcode1d, color_matcher, spool_recognizer, client_card_share caricati on-demand da PVLazy -->
-  <script src="pwa.js?v=9.3.21"></script>
-  <script src="layout_v8.js?v=9.3.21"></script>
-  <script src="bambu_bridge.js?v=9.3.21"></script>
-  <script src="updater.js?v=9.3.21"></script>
-  <script src="dashboard.js?v=9.3.21"></script>
-  <script src="showroom.js?v=9.3.21"></script>
+  <script src="pwa.js?v=9.4.0"></script>
+  <script src="layout_v8.js?v=9.4.0"></script>
+  <script src="bambu_bridge.js?v=9.4.0"></script>
+  <script src="updater.js?v=9.4.0"></script>
+  <script src="dashboard.js?v=9.4.0"></script>
+  <script src="showroom.js?v=9.4.0"></script>
+  <script src="motion.js?v=9.4.0"></script>
 </body>
 </html>

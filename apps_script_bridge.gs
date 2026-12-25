@@ -1,5 +1,5 @@
 // =========================================================================
-// PartVault v9.3.13 — Google Apps Script Bridge (Progetti/Marca/Modello/Progetto + AI Vision v3.1 High-Res & Foto-vs-Foto)
+// PartVault v9.4.0: Google Apps Script Bridge (Progetti/Marca/Modello/Progetto + lettura etichette bobine)
 // =========================================================================
 // STRUTTURA SU GOOGLE DRIVE:
 //   [Cartella Root]/
@@ -476,7 +476,7 @@ function invokeGeminiVisionOnce_(apiKey, model, imageBase64, labelCropBase64, in
   var sendReq = function(useHighRes) {
     var genCfg = {
       temperature: 0.1,
-      maxOutputTokens: 1280,
+      maxOutputTokens: 8192, // il ragionamento del modello conta nel limite: con 1280 la risposta usciva tagliata
       responseMimeType: 'application/json'
     };
     if (useHighRes) genCfg.mediaResolution = 'MEDIA_RESOLUTION_HIGH';
@@ -513,6 +513,62 @@ function invokeGeminiVisionOnce_(apiKey, model, imageBase64, labelCropBase64, in
   if (!outTxt.trim()) return { ok: false, httpStatus: 500, error: 'Risposta vuota da Gemini Vision.' };
   var parsed = parseGeminiJsonServer_(outTxt);
   return { ok: true, result: parsed, modelUsed: model };
+}
+
+// v9.4.0: l'AI legge soltanto l'etichetta. A quale bobina corrisponda lo decide l'app,
+// confrontando i dati letti con il magazzino.
+function leggiEtichettaGemini_(apiKey, model, labelBase64, imageBase64, semplice) {
+  var richiesta = [
+    'Le foto mostrano la stessa bobina di filamento per stampa 3D: la prima è l\'etichetta raddrizzata, la seconda la bobina intera.',
+    'Trascrivi quello che è scritto sull\'etichetta. Non dedurre e non completare: se una cosa non si legge lascia la stringa vuota.',
+    'testo: tutte le parole e i numeri leggibili, riga per riga.',
+    'marca: il produttore scritto sull\'etichetta.',
+    'linea: il nome del prodotto così come è scritto (per esempio "PETG HF", "PolyTerra PLA", "Hyper PLA").',
+    'materiale: la sigla del polimero con la variante (PLA, PLA Matte, PETG HF, PETG-CF, ASA, TPU 95A).',
+    'colore: il nome del colore come è scritto sull\'etichetta, nella lingua originale.',
+    'codice: il codice a 5 cifre del filamento Bambu Lab, se c\'è.',
+    'peso: i grammi di filamento, solo il numero.',
+    'filo: il colore esadecimale del filo avvolto visto nella seconda foto, corretto per la luce.',
+    'leggibile: da 0 a 100, quanto l\'etichetta è leggibile.'
+  ].join('\n');
+  if (semplice) richiesta += '\nRispondi solo con un oggetto JSON con queste chiavi.';
+  var parti = [{ text: richiesta }];
+  if (labelBase64) parti.push({ inline_data: { mime_type: 'image/jpeg', data: labelBase64 } });
+  parti.push({ inline_data: { mime_type: 'image/jpeg', data: imageBase64 } });
+  var gen = { maxOutputTokens: 8192, responseMimeType: 'application/json' };
+  if (!semplice) {
+    var campi = ['testo', 'marca', 'linea', 'materiale', 'colore', 'codice', 'peso', 'filo'];
+    var prop = { leggibile: { type: 'NUMBER' } };
+    for (var i = 0; i < campi.length; i++) prop[campi[i]] = { type: 'STRING' };
+    gen.responseSchema = { type: 'OBJECT', properties: prop, required: ['testo', 'marca', 'materiale', 'colore'] };
+    gen.thinkingConfig = { thinkingLevel: 'low' };
+  }
+  var res = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent', {
+    method: 'post',
+    contentType: 'application/json',
+    headers: { 'x-goog-api-key': apiKey },
+    payload: JSON.stringify({ contents: [{ parts: parti }], generationConfig: gen }),
+    muteHttpExceptions: true
+  });
+  var code = res.getResponseCode();
+  var corpo = res.getContentText() || '';
+  if (code < 200 || code >= 300) {
+    var msg = 'Errore Gemini HTTP ' + code;
+    try { msg = JSON.parse(corpo).error.message || msg; } catch (e1) {}
+    return { ok: false, httpStatus: code, error: msg };
+  }
+  var cand = (JSON.parse(corpo).candidates || [])[0] || {};
+  var pezzi = (cand.content && cand.content.parts) || [];
+  var testo = '';
+  for (var k = 0; k < pezzi.length; k++) if (pezzi[k] && pezzi[k].text && !pezzi[k].thought) testo += pezzi[k].text;
+  var a = testo.indexOf('{');
+  var b = testo.lastIndexOf('}');
+  if (a < 0 || b <= a) return { ok: false, httpStatus: 500, error: 'Risposta di Gemini vuota o tagliata.' };
+  try {
+    return { ok: true, result: JSON.parse(testo.slice(a, b + 1)), modelUsed: model };
+  } catch (e2) {
+    return { ok: false, httpStatus: 500, error: 'Risposta di Gemini non leggibile.' };
+  }
 }
 
 function cleanSeg(name, fallback) {
@@ -587,7 +643,7 @@ function trashFolderIfEmpty(folder, rootId) {
   }
 }
 
-var BRIDGE_VERSION = '9.3.13';
+var BRIDGE_VERSION = '9.4.0';
 
 // v9.3.2: metadati PartVault salvati nella descrizione del file Drive
 function applyFileMeta_(file, meta) {
@@ -839,7 +895,7 @@ function doPost(e) {
         ok: true,
         folderName: root.getName(),
         version: BRIDGE_VERSION,
-        capabilities: ['listProjectFiles', 'fileMeta', 'uploadFilesBatch', 'folderPinning', 'pathConfinement', 'geminiVisionV2', 'geminiVisionV3', 'geminiVisionHighRes'],
+        capabilities: ['listProjectFiles', 'fileMeta', 'uploadFilesBatch', 'folderPinning', 'pathConfinement', 'geminiVisionV2', 'geminiVisionV3', 'geminiVisionHighRes', 'geminiLettura'],
         folderPinned: !!getPinnedFolderId_(),
         geminiEnabled: !!getGeminiApiKey_(),
         publicCatalogEnabled: !!getPublicCatalogToken_(),
@@ -859,6 +915,17 @@ function doPost(e) {
       var imgB64 = String(req.imageBase64 || '').trim();
       if (!imgB64 || imgB64.length < 100) {
         return jsonOut({ ok: false, error: 'Immagine bobina mancante o non valida.' });
+      }
+      if (req.lettura) {
+        var cropL = String(req.labelCropBase64 || '').trim();
+        var let1 = leggiEtichettaGemini_(gKey, 'gemini-3.8-flash', cropL, imgB64, false);
+        if (!let1.ok && let1.httpStatus === 400) let1 = leggiEtichettaGemini_(gKey, 'gemini-3.8-flash', cropL, imgB64, true);
+        if (!let1.ok) {
+          var let2 = leggiEtichettaGemini_(gKey, 'gemini-3.5-flash-lite', cropL, imgB64, true);
+          if (let2.ok) let1 = let2;
+        }
+        if (!let1.ok) return jsonOut({ ok: false, httpStatus: let1.httpStatus || 500, error: let1.error });
+        return jsonOut({ ok: true, lettura: true, result: let1.result, modelUsed: let1.modelUsed });
       }
       var rawReqModel = String(req.model || 'gemini-3.8-flash').trim();
       // v9.3.13: migra modelli dismessi e usa gemini-3.8-flash di default per massima precisione visiva

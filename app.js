@@ -1884,39 +1884,14 @@
     return part.photos.find((ph) => ph.isCover) || part.photos[0];
   }
 
-  function withViewTransition(fn) {
-    const canVT = typeof document.startViewTransition === 'function'
-      && document.body.dataset.pvAppReady === '1'
-      && !document.hidden
-      && !(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
-    if (!canVT) {
-      fn();
-      return;
-    }
-    try {
-      document.startViewTransition(() => { fn(); });
-    } catch {
-      fn();
-    }
-  }
-
+  // Entrata e uscita delle finestre sono in look.css (transizioni sulla classe .hidden).
   function openModal(id) {
     const el = $(id);
-    if (!el) return;
-    if (id === 'part-summary-modal' && el.classList.contains('hidden')) {
-      withViewTransition(() => el.classList.remove('hidden'));
-    } else {
-      el.classList.remove('hidden');
-    }
+    if (el) el.classList.remove('hidden');
   }
   function closeModal(id) {
     const el = $(id);
-    if (!el) return;
-    if (id === 'part-summary-modal' && !el.classList.contains('hidden')) {
-      withViewTransition(() => el.classList.add('hidden'));
-    } else {
-      el.classList.add('hidden');
-    }
+    if (el) el.classList.add('hidden');
   }
 
   function setEditorDirty(flag) {
@@ -1925,6 +1900,7 @@
   }
 
   async function markPendingSync() {
+    state.dirtySeq = (state.dirtySeq || 0) + 1;
     state.settings.hasPendingSync = true;
     await Platform.setStorage('settings', state.settings);
     updateSyncStatusUI();
@@ -2258,7 +2234,7 @@
       }
     };
 
-    if (prevView && prevView !== viewName) withViewTransition(applyViewAndContent);
+    if (prevView && prevView !== viewName && window.PVMotion) window.PVMotion.cambioVista(prevView, viewName, applyViewAndContent);
     else applyViewAndContent();
   }
 
@@ -2520,10 +2496,8 @@
       qBadge.classList.toggle('badge-ready', readyJobs > 0);
     }
 
-    const lowSpools = getActiveFilaments().filter((f) => {
-      const av = normalizeFilamentAvailability(f.availability);
-      return av === 'In esaurimento' || av === 'Esaurito';
-    }).length;
+    // v9.3.22: si conta il filamento (somma delle sue bobine), come nella Dashboard
+    const lowSpools = getFilamentGroups().filter((g) => g.level !== 'ok').length;
     if (fBadge) {
       fBadge.textContent = String(lowSpools);
       fBadge.classList.toggle('hidden', lowSpools === 0);
@@ -2636,7 +2610,6 @@
         setClientMode(false);
         showToast('Modalità Operativa ripristinata.', 'success');
       } else {
-        showToast('Accesso sbloccato.', 'success');
         if (state.settings.autoSyncEnabled !== false && DriveSync.isConfigured(state.settings)) {
           runDriveSyncFlow({ silent: true, checkMetaFirst: false });
         }
@@ -2792,7 +2765,7 @@
     $('theme-toggle-label').textContent = isDark ? 'Chiaro' : 'Scuro';
 
     const metaTheme = document.querySelector('meta[name="theme-color"]');
-    if (metaTheme) metaTheme.setAttribute('content', isDark ? '#0A131B' : '#13212D');
+    if (metaTheme) metaTheme.setAttribute('content', isDark ? '#0B1520' : '#E9EEF3');
 
     const isCompact = state.settings.density === 'compact';
     document.body.classList.toggle('density-compact', isCompact);
@@ -3115,7 +3088,8 @@
       if (pillEl) {
         const lowNow = isPartLowStock(part);
         pillEl.className = 'cat-stock-pill staff-only' + (lowNow ? ' is-low' : next > 0 ? ' is-ok' : ' is-zero');
-        pillEl.textContent = lowNow ? `Stock ${next} !` : `Stock ${next}`;
+        pillEl.textContent = `${next} pz`;
+        pillEl.title = lowNow ? 'Sotto scorta' : 'Giacenza';
       }
       const sRow = cardEl.querySelector('.card-stock-row');
       if (sRow) {
@@ -3873,6 +3847,8 @@
       el.textContent = info.folderPinned
         ? `Bridge v${info.version}: sicuro (cartella Drive vincolata) e lettura cartelle attiva.`
         : `Bridge v${info.version}: lettura cartelle attiva (esegui un Sync per vincolare la cartella Drive).`;
+    } else if (info.hasSecurityHardening) {
+      el.textContent = `Script Google v${info.version}: tutto funziona. Con la v${info.requiredVersion} migliora la lettura delle etichette con Gemini.`;
     } else if (info.canListFiles) {
       el.textContent = `Bridge v${info.version}: lettura cartelle attiva, ma aggiorna lo script alla v${info.requiredVersion} per la protezione cartella (ALLOWED_FOLDER_ID).`;
     } else {
@@ -3888,7 +3864,14 @@
       const info = await DriveSync.getBridgeInfo(state.settings);
       renderBridgeVersionStatus(info);
       if (!info.upToDate) {
-        showToast(`Script Bridge v${info.version} non aggiornato: in Impostazioni → Sync copia e pubblica lo script v${info.requiredVersion}.`, 'info');
+        // Una volta sola per versione: dopo resta scritto in Impostazioni
+        const chiave = 'pv_bridge_avviso';
+        let gia = '';
+        try { gia = localStorage.getItem(chiave) || ''; } catch (e) { /* memoria non disponibile */ }
+        if (gia !== info.requiredVersion) {
+          showToast(`C'è uno script Google più recente (v${info.requiredVersion}): copialo da Impostazioni → Sync e pubblicalo.`, 'info');
+          try { localStorage.setItem(chiave, info.requiredVersion); } catch (e) { /* memoria non disponibile */ }
+        }
       }
     } catch (e) {
       bridgeVersionWarned = false;
@@ -4499,10 +4482,11 @@
       $('btn-empty-reset-filters').classList.toggle('hidden', !isFilteredEmpty);
       $('btn-empty-new').classList.toggle('hidden', isFilteredEmpty);
       $('btn-load-demo').classList.toggle('hidden', isFilteredEmpty);
+      emptyEl.querySelector('h3').textContent = isFilteredEmpty ? 'Nessun ricambio trovato' : 'Ancora nessun ricambio';
       $('empty-state-msg').textContent =
         !isFilteredEmpty
-          ? 'Crea la prima scheda pezzo: trascina un file .3mf per autocompilare peso, tempo di stampa, materiale e anteprima, oppure carica l\'esempio Panatta.'
-          : 'Nessuna scheda corrisponde ai filtri o alla ricerca corrente.';
+          ? 'Trascina qui un file .3mf: peso, tempo di stampa, materiale e anteprima si compilano da soli.'
+          : 'Prova con un\'altra parola o togli i filtri.';
       return;
     }
 
@@ -4590,7 +4574,7 @@
             const b3d = document.createElement('button');
             b3d.type = 'button';
             b3d.className = 'card-3d-pill';
-            b3d.textContent = '3D ↻';
+            b3d.textContent = '3D';
             b3d.title = 'Apri Anteprima 3D interattiva';
             b3d.dataset.action = 'view-3d';
             b3d.dataset.partId = part.id;
@@ -4630,7 +4614,8 @@
           const stkPill = document.createElement('span');
           stkPill.className = 'cat-stock-pill staff-only' + (low ? ' is-low' : stkVal > 0 ? ' is-ok' : ' is-zero');
           stkPill.dataset.stockPill = part.id;
-          stkPill.textContent = low ? `Stock ${stkVal} !` : `Stock ${stkVal}`;
+          stkPill.textContent = `${stkVal} pz`;
+          stkPill.title = low ? 'Sotto scorta' : 'Giacenza';
           headRow.appendChild(stkPill);
         } else if (part.status !== 'Da sistemare') {
           const statusBadge = document.createElement('span');
@@ -4711,7 +4696,12 @@
         card.append(media, body);
         frag.appendChild(card);
       }
-      if (append) gridEl.appendChild(frag); else gridEl.replaceChildren(frag);
+      if (append) gridEl.appendChild(frag);
+      else {
+        const arrange = window.PVMotion ? window.PVMotion.flip(gridEl, '.part-card', ['partId']) : null;
+        gridEl.replaceChildren(frag);
+        if (arrange) arrange();
+      }
     } else {
       gridEl.classList.add('hidden');
       tableWrap.classList.remove('hidden');
@@ -4945,7 +4935,7 @@
     const dt = new Date(y, m - 1, d);
     const shortDt = dt.toLocaleDateString('it-IT', { weekday: 'short', day: 'numeric', month: 'short' });
     if (isClosed) return { text: shortDt, cls: 'due-muted', urgent: false, diff };
-    if (diff < 0) return { text: `Scaduto · ${Math.abs(diff)}g`, cls: 'due-overdue', urgent: true, diff };
+    if (diff < 0) return { text: diff === -1 ? 'Scaduto ieri' : `Scaduto da ${Math.abs(diff)} giorni`, cls: 'due-overdue', urgent: true, diff };
     if (diff === 0) return { text: 'Oggi', cls: 'due-today', urgent: true, diff };
     if (diff === 1) return { text: 'Domani', cls: 'due-soon', urgent: false, diff };
     if (diff <= 3) return { text: shortDt, cls: 'due-soon', urgent: false, diff };
@@ -5325,6 +5315,7 @@
 
     const listEl = $('queue-list');
     const emptyEl = $('queue-empty');
+    const arrange = window.PVMotion ? window.PVMotion.flip(listEl, '.queue-card', ['jobId', 'bundleId']) : null;
     listEl.innerHTML = '';
 
     if (filtered.length === 0) {
@@ -5514,6 +5505,20 @@
         }
       }
 
+      // Senza telemetria Bambu l'avanzamento è stimato dal tempo di stampa.
+      if (job.status === 'In stampa' && !bambuSlot.innerHTML && window.PVDashboard && window.PVDashboard.progressOf) {
+        const pr = window.PVDashboard.progressOf(job);
+        if (!pr.unknown) {
+          const filo = document.createElement('div');
+          filo.className = 'q2-filo';
+          filo.style.setProperty('--fatto', pr.pct.toFixed(1));
+          filo.appendChild(document.createElement('i'));
+          const cap = document.createElement('small');
+          cap.textContent = pr.text;
+          bambuSlot.append(filo, cap);
+        }
+      }
+
       // Optional single-line note
       let noteEl = null;
       if (job.notes) {
@@ -5540,14 +5545,14 @@
         const bStart = document.createElement('button');
         bStart.type = 'button';
         bStart.className = 'btn btn-xs btn-primary';
-        bStart.textContent = '▶ Avvia';
+        bStart.textContent = 'Avvia';
         bStart.addEventListener('click', (ev) => { ev.stopPropagation(); updateJobStatus(job.id, 'In stampa'); });
         acts.appendChild(bStart);
       } else if (job.status === 'In stampa') {
         const bReady = document.createElement('button');
         bReady.type = 'button';
         bReady.className = 'btn btn-xs btn-primary';
-        bReady.textContent = '✓ Pronto';
+        bReady.textContent = 'Pronto';
         bReady.addEventListener('click', (ev) => { ev.stopPropagation(); updateJobStatus(job.id, 'Pronto'); });
         acts.appendChild(bReady);
       } else if (job.status === 'Pronto') {
@@ -5693,7 +5698,7 @@
           bAll.textContent = `Avvia (${queuedInGrp.length})`;
           bAll.addEventListener('click', async () => {
             const now = new Date().toISOString();
-            for (const qj of queuedInGrp) { qj.status = 'In stampa'; qj.updatedAt = now; }
+            for (const qj of queuedInGrp) { qj.status = 'In stampa'; qj.updatedAt = now; qj.startedAt = now; }
             await savePrintQueueToStorage(true);
             renderQueueView();
             showToast(`${queuedInGrp.length} ordini di ${g.client} avviati!`, 'success');
@@ -5717,6 +5722,7 @@
         frag.appendChild(box);
       }
       listEl.replaceChildren(frag);
+      if (arrange) arrange();
       return;
     }
 
@@ -5821,6 +5827,7 @@
       tbl.appendChild(tb);
       wrap.appendChild(tbl);
       listEl.replaceChildren(wrap);
+      if (arrange) arrange();
       return;
     }
 
@@ -6038,18 +6045,18 @@
           const bDeliv = document.createElement('button');
           bDeliv.type = 'button';
           bDeliv.className = 'btn btn-xs btn-primary';
-          bDeliv.textContent = '✓ Consegna Kit';
+          bDeliv.textContent = 'Consegna kit';
           bDeliv.addEventListener('click', (ev) => { ev.stopPropagation(); completeBundleOrder(bid); });
           acts.appendChild(bDeliv);
         } else if (queuedParts.length > 0 && aggStatus !== 'Completato') {
           const bStartAll = document.createElement('button');
           bStartAll.type = 'button';
           bStartAll.className = 'btn btn-xs btn-primary';
-          bStartAll.textContent = `▶ Avvia (${queuedParts.length})`;
+          bStartAll.textContent = `Avvia (${queuedParts.length})`;
           bStartAll.addEventListener('click', async (ev) => {
             ev.stopPropagation();
             const now = new Date().toISOString();
-            for (const qj of queuedParts) { qj.status = 'In stampa'; qj.updatedAt = now; }
+            for (const qj of queuedParts) { qj.status = 'In stampa'; qj.updatedAt = now; qj.startedAt = now; }
             await savePrintQueueToStorage(true);
             renderQueueView();
             showToast(`Avviati ${queuedParts.length} componenti di "${first.bundleName || 'Kit'}".`, 'success');
@@ -6199,6 +6206,7 @@
       }
 
       listEl.replaceChildren(boardFrag);
+      if (arrange) arrange();
     } else {
       listEl.classList.add('queue-mode-single');
       const qFrag = document.createDocumentFragment();
@@ -6206,6 +6214,7 @@
         qFrag.appendChild(buildQueueCard(job, { hideStatusBadge: false }));
       }
       listEl.replaceChildren(qFrag);
+      if (arrange) arrange();
     }
   }
 
@@ -6269,10 +6278,12 @@
 
     job.status = newStatus;
     job.updatedAt = new Date().toISOString();
+    if (newStatus === 'In stampa') job.startedAt = job.updatedAt; // la Dashboard stima da qui l'avanzamento
     await savePrintQueueToStorage(true);
     renderQueueView();
     updateNavCounts();
     playWorkshopBeep('ok');
+    if (newStatus === 'Pronto' && prevStatus === 'In stampa' && window.PVMotion) window.PVMotion.festa();
     if (opts && opts.skipUndo) {
       showToast(`Ordine ${job.partId} ripristinato su ${newStatus}.`, 'info');
     } else {
@@ -6292,15 +6303,20 @@
     const qty = Math.max(1, parseInt(job.qty || 1, 10) || 1);
     const now = new Date().toISOString();
     const part = job.partId ? await PartDB.getPart(job.partId) : null;
+    // v9.3.22: componente di un Kit preso "Da stock": cala la giacenza, non il filamento
+    const fromStock = !!job.fromStock;
+    let stockDelta = 0;
 
-    if (incrementStock && part) {
+    if ((incrementStock || fromStock) && part) {
       const curStock = parseInt(part.stock || 0, 10) || 0;
-      part.stock = curStock + qty;
+      if (!fromStock) stockDelta = qty;
+      else if (!incrementStock) stockDelta = -Math.min(qty, curStock);
+      part.stock = curStock + stockDelta;
       part.stockUpdatedAt = now;
       part.updatedAt = now;
       part.updatedBy = state.settings.operatorName || 'Operatore';
       await PartDB.savePart(part);
-      job.closedResolution = `+${qty} in Stock`;
+      job.closedResolution = !fromStock ? `+${qty} in Stock` : incrementStock ? 'Rimasto a scaffale' : 'Prelevato da stock · Consegnato';
     } else {
       job.closedResolution = 'Consegnato al cliente';
     }
@@ -6312,7 +6328,7 @@
     const targetFilId = job.filamentId || (part && part.filamentId) || '';
     const unitWeight = part && part.weight !== '' && part.weight !== null && !isNaN(Number(part.weight)) ? Number(part.weight) : 0;
     const consumedGrams = Math.round(qty * unitWeight * 10) / 10;
-    if (targetFilId && consumedGrams > 0 && !job.filamentDeductedGrams) {
+    if (!fromStock && targetFilId && consumedGrams > 0 && !job.filamentDeductedGrams) {
       const order = resolveConsumptionOrder(targetFilId);
       if (order.length) {
         let left = consumedGrams;
@@ -6371,9 +6387,12 @@
     job.updatedAt = now;
     await savePrintQueueToStorage(true);
     await reloadData();
+    if (window.PVMotion) window.PVMotion.festa();
 
     playWorkshopBeep('ok');
-    const baseMsg = incrementStock
+    const baseMsg = fromStock
+      ? `Ordine ${job.partId} chiuso: ${incrementStock ? 'il pezzo resta a scaffale' : `${qty} pz presi dallo stock`}.`
+      : incrementStock
       ? `Ordine completato: +${qty} pz aggiunti allo stock di ${job.partId}.`
       : `Ordine ${job.partId} chiuso come consegnato.`;
     showToast(notesExtra.length > 0 ? `${baseMsg} ${notesExtra.join(' · ')}` : baseMsg, 'success', {
@@ -6383,10 +6402,10 @@
         job.status = prevStatus || 'Pronto';
         delete job.completedAt;
         delete job.closedResolution;
-        if (incrementStock && part) {
+        if (stockDelta !== 0 && part) {
           const freshPart = await PartDB.getPart(part.id);
           if (freshPart) {
-            freshPart.stock = Math.max(0, (parseInt(freshPart.stock || 0, 10) || 0) - qty);
+            freshPart.stock = Math.max(0, (parseInt(freshPart.stock || 0, 10) || 0) - stockDelta);
             freshPart.stockUpdatedAt = undoNow;
             freshPart.updatedAt = undoNow;
             await PartDB.savePart(freshPart);
@@ -6451,13 +6470,23 @@
     }
   }
 
+  // v9.3.22: modificando un ordine il prezzo concordato resta; si torna al listino solo
+  // per un ordine nuovo o se si cambia ricambio.
+  function resolveJobUnitPrice(job, part) {
+    if (job && part && job.partId === part.id && job.unitPrice !== undefined && job.unitPrice !== '' && !isNaN(Number(job.unitPrice))) {
+      return Number(job.unitPrice);
+    }
+    return part && part.price !== '' && part.price !== null && !isNaN(Number(part.price)) ? Number(part.price) : '';
+  }
+
   function updateQueueModalEstimate() {
     const pid = $('jq-part-id').value;
     const qty = Math.max(1, parseInt($('jq-qty').value || '1', 10) || 1);
     const part = state.parts.find((p) => p.id === pid);
     const unitMins = part ? (parseInt(part.printTimeMinutes || 0, 10) || 0) : 0;
     const unitW = part && part.weight !== '' && part.weight !== null && !isNaN(Number(part.weight)) ? Number(part.weight) : 0;
-    const unitP = part && part.price !== '' && part.price !== null && !isNaN(Number(part.price)) ? Number(part.price) : 0;
+    const editedJob = state.editingJobId ? state.printQueue.find((j) => j.id === state.editingJobId) : null;
+    const unitP = Number(resolveJobUnitPrice(editedJob, part)) || 0;
 
     $('jq-est-time').textContent = unitMins > 0
       ? `${formatPrintTime(unitMins * qty)}`
@@ -6580,7 +6609,7 @@
         prefPart ? (prefPart.printerId || (defPrn ? defPrn.id : '')) : (defPrn ? defPrn.id : '')
       );
       refreshQueueClientDatalist();
-      $('jqm-title').textContent = 'Nuovo Ordine';
+      $('jqm-title').textContent = 'Nuovo ordine';
       $('jq-client').value = '';
       if ($('jq-order-ref')) $('jq-order-ref').value = '';
       $('jq-qty').value = '1';
@@ -6597,7 +6626,7 @@
       if (!job) return;
       refreshQueueClientDatalist();
       populateQueueModalDropdowns(job.partId || '', job.filamentId || '', job.printerId || '');
-      $('jqm-title').textContent = 'Modifica Ordine';
+      $('jqm-title').textContent = 'Modifica ordine';
       $('jq-client').value = job.client || '';
       if ($('jq-order-ref')) $('jq-order-ref').value = job.orderRef || '';
       $('jq-qty').value = String(job.qty || 1);
@@ -6630,12 +6659,18 @@
     const qty = Math.max(1, parseInt($('jq-qty').value || '1', 10) || 1);
     const filamentId = $('jq-filament-id').value || '';
     const printerId = $('jq-printer-id').value || '';
-    const status = $('jq-status').value || 'In coda';
+    const editedJob = state.editingJobId ? state.printQueue.find((j) => j.id === state.editingJobId) : null;
+    const chosenStatus = $('jq-status').value || 'In coda';
+    // v9.3.22: scegliere "Completato" qui segue la stessa chiusura di "Consegnato" (filamento, ore
+    // macchina, data di chiusura e Annulla). Prima cambiava solo l'etichetta.
+    const closeAfterSave = chosenStatus === 'Completato' && (!editedJob || editedJob.status !== 'Completato');
+    const status = closeAfterSave ? (editedJob ? editedJob.status : 'Pronto') : chosenStatus;
     const priority = normalizeJobPriority($('jq-priority') ? $('jq-priority').value : 'normale');
     const dueDate = $('jq-due-date') ? $('jq-due-date').value.trim() : '';
     const notes = $('jq-notes').value.trim();
-    const unitPrice = part.price !== '' && part.price !== null && !isNaN(Number(part.price)) ? Number(part.price) : '';
+    const unitPrice = resolveJobUnitPrice(editedJob, part);
     const now = new Date().toISOString();
+    const savedJobId = state.editingJobId || randomFileId('job');
 
     if (state.editingJobId) {
       const idx = state.printQueue.findIndex((j) => j.id === state.editingJobId);
@@ -6643,12 +6678,14 @@
         state.printQueue[idx] = Object.assign({}, state.printQueue[idx], {
           partId, partName: part.name, unitMinutes: part.printTimeMinutes || 0,
           unitPrice, client, orderRef, qty, filamentId, printerId, status,
-          priority, dueDate, notes, updatedAt: now, deleted: false
+          priority, dueDate, notes, updatedAt: now, deleted: false,
+          startedAt: status !== 'In stampa' ? (editedJob && editedJob.startedAt) || ''
+            : editedJob && editedJob.status === 'In stampa' ? editedJob.startedAt || editedJob.updatedAt || now : now
         });
       }
     } else {
       state.printQueue.push({
-        id: randomFileId('job'),
+        id: savedJobId,
         partId,
         partName: part.name,
         unitMinutes: part.printTimeMinutes || 0,
@@ -6664,13 +6701,18 @@
         notes,
         createdAt: now,
         updatedAt: now,
+        startedAt: status === 'In stampa' ? now : '',
         createdBy: state.settings.operatorName || 'Operatore',
         deleted: false
       });
     }
 
-    await savePrintQueueToStorage(true);
+    await savePrintQueueToStorage(!closeAfterSave);
     closeModal('queue-modal');
+    if (closeAfterSave) {
+      await completeJobOrder(savedJobId, false);
+      return;
+    }
     if (state.activeView === 'queue') renderQueueView();
     showToast(`Ordine ${part.id} (×${qty}) salvato in coda.`, 'success');
   }
@@ -6924,7 +6966,9 @@
     }
   }
 
-  function openBundleModal() {
+  // v9.3.22: si chiamava openBundleModal come la finestra dell'Archivio (piu' sotto), che la
+  // sovrascriveva: "+ Nuovo Kit / Bundle" non apriva nulla.
+  function openKitModal() {
     if (state.parts.length === 0) {
       showToast('Crea prima almeno una scheda pezzo in Progetti.', 'info');
       return;
@@ -7032,11 +7076,16 @@
       ? `ORD-${String(nowDt.getFullYear()).slice(-2)}${pad2(nowDt.getMonth() + 1)}${pad2(nowDt.getDate())}-${pad2(nowDt.getHours())}${pad2(nowDt.getMinutes())}`
       : '';
     let count = 0;
+    const { discPct } = computeQuoteTotals();
 
     for (const item of state.quoteDraftItems) {
       const part = state.parts.find((p) => p.id === item.partId);
       if (!part) continue;
-      const unitPrice = part.price !== '' && part.price !== null && !isNaN(Number(part.price)) ? Number(part.price) : '';
+      // v9.3.22: vale il prezzo del preventivo, sconto compreso (prima tornava quello di listino).
+      // 4 decimali: il totale dell'ordine coincide con quello del preventivo.
+      const unitPrice = item.unitPrice !== '' && !isNaN(Number(item.unitPrice))
+        ? Number((Number(item.unitPrice) * (1 - discPct / 100)).toFixed(4))
+        : '';
       state.printQueue.push({
         id: randomFileId('job'),
         partId: part.id,
@@ -7916,7 +7965,8 @@
     else if (g.level === 'warn') flags.appendChild(fgEl('span', 'fs-flag is-warn', 'Sotto scorta'));
     if (g.ordered) flags.appendChild(fgEl('span', 'fs-flag is-info', 'In ordine'));
     band.appendChild(flags);
-    const reel = fgEl('span', 'fs-reel');
+    const reel = fgEl('span', 'fs-reel pv-bobina');
+    reel.style.setProperty('--q', String(Math.round(g.pct || 0)));
     reel.setAttribute('aria-hidden', 'true');
     band.appendChild(reel);
 
@@ -8027,9 +8077,9 @@
     const grip = fgEl('span', 'fd-grip');
     grip.setAttribute('aria-hidden', 'true');
     const head = fgEl('div', 'fd-head');
-    const sw = fgEl('span', 'fg-swatch fd-swatch');
+    const sw = fgEl('span', 'fd-swatch pv-bobina');
     sw.style.setProperty('--c', g.colorHex || '#6b7280');
-    sw.style.setProperty('--p', `${g.pct}%`);
+    sw.style.setProperty('--q', String(Math.round(g.pct || 0)));
     const tt = fgEl('div', 'fd-title');
     tt.append(fgEl('h3', '', `${g.model}${g.type ? ' ' + g.type : ''}`), fgEl('p', '', `${g.colorName} · ${g.code}`));
     const close = fgEl('button', 'fd-close', '×');
@@ -8189,7 +8239,7 @@
     const f = state.filAvailabilityFilter;
     const tiles = [
       { key: 'all', label: 'A scaffale', value: `${(totG / 1000).toLocaleString('it-IT', { maximumFractionDigits: 1 })} kg`, sub: `${allGroups.length} ${allGroups.length === 1 ? 'filamento' : 'filamenti'} · ${active.length} ${active.length === 1 ? 'bobina' : 'bobine'}` },
-      { key: null, label: 'Valore a scaffale', value: totVal > 0 ? formatMoney(totVal) : '—', sub: avgKg !== null ? `media ${formatMoney(avgKg)}/kg` : 'aggiungi i prezzi' },
+      { key: null, label: 'Valore', value: totVal > 0 ? formatMoney(totVal) : '—', sub: avgKg !== null ? `media ${formatMoney(avgKg)}/kg` : 'aggiungi i prezzi' },
       { key: 'reorder', label: 'Da riordinare', value: String(nReorder), sub: nReorder ? 'sotto scorta o finiti' : 'tutto in ordine', tone: nReorder ? 'warn' : '' },
       { key: 'In ordine', label: 'In arrivo', value: String(nOrdered), sub: nOrdered ? 'riordini segnati' : 'nessun riordino', tone: nOrdered ? 'info' : '' }
     ];
@@ -8369,11 +8419,13 @@
         const g = groupByKey.get(k);
         if (g) fFrag.appendChild(buildFilamentShelfCard(g, idx));
       });
+      const arrange = window.PVMotion ? window.PVMotion.flip(gridEl, '.fs-card', ['groupKey']) : null;
       gridEl.replaceChildren(fFrag);
       const sel = state.filSelectedGroup ? groupByKey.get(state.filSelectedGroup) : null;
       if (sel) renderFilamentDetail(sel);
       else state.filSelectedGroup = null;
       syncFilamentDetailChrome(!!sel);
+      if (arrange) arrange();
     } else {
       syncFilamentDetailChrome(false);
       gridEl.classList.add('hidden');
@@ -8754,25 +8806,24 @@
     if (!res) return;
     const big = $('ws-net-big');
     const fLine = $('ws-formula-line');
-    const fill = $('ws-preview-fill');
+    const rocchetto = $('ws-swatch');
     const stEl = $('ws-next-status');
 
+    big.classList.toggle('is-prima', !res.valid);
     if (!res.valid) {
-      big.textContent = '— g';
-      fLine.textContent = 'Inserisci il peso lordo letto sulla bilancia per calcolare il residuo.';
-      fill.style.width = '0%';
-      fill.className = 'spool-meter-fill';
-      stEl.className = 'badge';
-      stEl.textContent = 'In attesa';
+      big.textContent = rocchetto.dataset.grammi || '— g';
+      fLine.textContent = 'Metti la bobina sulla bilancia e scrivi il peso.';
+      rocchetto.style.setProperty('--q', rocchetto.dataset.prima || '0');
+      stEl.className = 'badge hidden';
       return;
     }
 
-    big.textContent = `${res.net} g (${res.pct}%)`;
+    big.textContent = `${res.net} g`;
     fLine.textContent = res.belowTare
-      ? `Attenzione: peso lordo (${res.gross} g) inferiore alla tara (${res.tare} g) -> impostato a 0 g.`
-      : `${res.gross} g (bilancia) − ${res.tare} g (tara) = ${res.net} g netti su ${res.initial} g`;
-    fill.style.width = `${res.pct}%`;
-    fill.className = 'spool-meter-fill' + (res.level !== 'ok' ? ' ' + res.level : '');
+      ? `Pesa meno della bobina vuota (${res.tare} g): controlla il tipo di bobina. Per ora segno 0 g.`
+      : `${res.gross} g meno ${res.tare} g di bobina vuota: resta il ${res.pct}% di ${res.initial} g.`;
+    fLine.classList.toggle('is-warn', !!res.belowTare);
+    rocchetto.style.setProperty('--q', String(Math.max(0, Math.min(100, res.pct))));
     stEl.className = filamentAvailabilityBadgeClass(res.nextStatus);
     stEl.textContent = res.nextStatus;
   }
@@ -8818,9 +8869,12 @@
 
     state.weighContext = ctx;
     $('ws-code-badge').textContent = ctx.code;
-    $('ws-swatch').style.background = ctx.colorHex;
+    const rocchetto = $('ws-swatch');
+    rocchetto.style.setProperty('--c', ctx.colorHex || '#6b7280');
+    rocchetto.dataset.grammi = `${Math.round(Number(ctx.currentRem) || 0)} g`;
+    rocchetto.dataset.prima = String(Math.max(0, Math.min(100, Math.round(((Number(ctx.currentRem) || 0) / Math.max(1, Number(ctx.initial) || 1000)) * 100))));
     $('ws-title').textContent = ctx.title;
-    $('ws-current-rem').textContent = `Residuo attuale: ${ctx.currentRem} / ${ctx.initial} g`;
+    $('ws-current-rem').textContent = `Prima: ${ctx.currentRem} g su ${ctx.initial}`;
     $('ws-gross-g').value = '';
     $('ws-tare-g').value = String(ctx.tare);
     renderWeighTarePresets(ctx.tare);
@@ -9290,6 +9344,7 @@
       pvNotify();
       return true;
     },
+    setInUse: (filId) => setFilamentSpoolInUse(filId),
     quickRefillSpool: async (filId) => {
       if (!filId) return null;
       const idx = state.filaments.findIndex((f) => f && f.id === filId && !f.deleted);
@@ -10610,7 +10665,7 @@
         $('btn-editor-print-qr').classList.add('hidden');
         $('btn-regen-id').classList.add('hidden');
       } else {
-        $('editor-title').textContent = 'Modifica Ricambio';
+        $('editor-title').textContent = 'Modifica ricambio';
         $('f-id').value = part.id;
         $('f-name').value = part.name || '';
         state.editorRevision = part.revision || 'Rev. A';
@@ -11617,7 +11672,7 @@
 
       <div class="cat-dp-media" id="cat-dp-media-box">
         ${coverRef ? `<img id="cat-dp-cover-img" alt="${escapeHtml(part.name)}">` : `<div class="cat-dp-no-photo">Nessuna foto</div>`}
-        ${ref3D ? `<button type="button" class="card-3d-pill cat-dp-3d-btn" data-dp-act="view-3d">Anteprima 3D ↻</button>` : ''}
+        ${ref3D ? `<button type="button" class="card-3d-pill cat-dp-3d-btn" data-dp-act="view-3d">Anteprima 3D</button>` : ''}
       </div>
 
       <div class="cat-dp-title-block">
@@ -11659,7 +11714,7 @@
 
       ${hasBambu3mf ? `
         <button type="button" class="btn btn-sm cat-dp-bambu-btn" data-dp-act="open-bambu">
-          Apri ${escapeHtml(ref3D.name || '.3mf')} in Bambu Studio
+          Apri in Bambu Studio
         </button>` : ''}
 
       <div class="cat-dp-specs-box">
@@ -11715,6 +11770,14 @@
         }
       });
     });
+  }
+
+  // v9.3.22: funzione mancante, il pulsante del filamento nel pannello rapido dava errore
+  function openFilamentDetailFromCatalog(filId) {
+    const g = getFilamentGroupOf(filId);
+    if (!g) { showToast('Filamento non trovato in magazzino.', 'info'); return; }
+    switchView('filaments');
+    openFilamentDetail(g.key);
   }
 
   // ---------- 4-TAB EDITOR CONTROLLER (v9.3.21) ----------
@@ -12194,6 +12257,29 @@
     return changed;
   }
 
+  // v9.3.22: il risultato della sync si UNISCE allo stato attuale (vince il piu' recente per id).
+  // Prima lo sostituiva: un ordine, una bobina o una stampante aggiunti mentre la sync scriveva
+  // su Drive sparivano dallo schermo, dal dispositivo e da Drive.
+  async function applySyncedLists(src) {
+    markSelfStorageWrite();
+    if (src.taxonomy) {
+      state.taxonomy = DriveSync.mergeTaxonomies(state.taxonomy, src.taxonomy);
+      await Platform.setStorage('taxonomy_v4', state.taxonomy);
+    }
+    if (Array.isArray(src.filaments)) {
+      state.filaments = DriveSync.mergeFilaments(state.filaments, src.filaments);
+      await Platform.setStorage('filaments_v1', state.filaments);
+    }
+    if (Array.isArray(src.printers) && src.printers.length > 0) {
+      state.printers = DriveSync.mergeByIdTimestamp(state.printers, src.printers);
+      await Platform.setStorage('printers_v1', state.printers);
+    }
+    if (Array.isArray(src.printQueue)) {
+      state.printQueue = DriveSync.mergeByIdTimestamp(state.printQueue, src.printQueue);
+      await Platform.setStorage('printQueue_v1', state.printQueue);
+    }
+  }
+
   async function runBackgroundMediaQueue(engine, tasks, oauthContext, silent) {
     const total = (tasks.pendingUploads ? tasks.pendingUploads.length : 0) +
                   (tasks.pendingDownloads ? tasks.pendingDownloads.length : 0);
@@ -12213,23 +12299,7 @@
       );
 
       if (mRes.resynced && mRes.resyncData) {
-        markSelfStorageWrite();
-        if (mRes.resyncData.taxonomy) {
-          state.taxonomy = DriveSync.normalizeTaxonomy(mRes.resyncData.taxonomy);
-          await Platform.setStorage('taxonomy_v4', state.taxonomy);
-        }
-        if (Array.isArray(mRes.resyncData.filaments)) {
-          state.filaments = mRes.resyncData.filaments;
-          await Platform.setStorage('filaments_v1', state.filaments);
-        }
-        if (Array.isArray(mRes.resyncData.printers) && mRes.resyncData.printers.length > 0) {
-          state.printers = mRes.resyncData.printers;
-          await Platform.setStorage('printers_v1', state.printers);
-        }
-        if (Array.isArray(mRes.resyncData.printQueue)) {
-          state.printQueue = mRes.resyncData.printQueue;
-          await Platform.setStorage('printQueue_v1', state.printQueue);
-        }
+        await applySyncedLists(mRes.resyncData);
         if (applySyncedTeamMeta(mRes.resyncData)) {
           await Platform.setStorage('settings', state.settings);
         }
@@ -12264,6 +12334,8 @@
     if (typeof navigator !== 'undefined' && navigator.locks && typeof navigator.locks.request === 'function') {
       return navigator.locks.request('partvault_drive_sync_v1', { ifAvailable: true }, async (lock) => {
         if (!lock) {
+          // v9.3.22: modifica arrivata durante una sync di questa finestra: va ripetuta appena finisce
+          if (state.syncInFlight) state.syncQueuedAfterFlight = true;
           if (!opts.silent) showToast("Sincronizzazione già in corso in un'altra finestra di PartVault.", 'info');
           return;
         }
@@ -12317,6 +12389,8 @@
     }
 
     state.syncInFlight = true;
+    const dirtyAtStart = state.dirtySeq || 0;
+    const sentDeletions = state.pendingDriveDeletions.slice();
     updateSyncStatusUI();
 
     try {
@@ -12332,39 +12406,25 @@
       if (!silent) setSyncProgress('Sync rapido catalogo Google Drive...', 10);
 
       const res = await DriveSync.syncCatalogFast(
-        state.settings, state.taxonomy, state.filaments, state.printers, state.printQueue, engine, state.pendingDriveDeletions,
+        state.settings, state.taxonomy, state.filaments, state.printers, state.printQueue, engine, sentDeletions,
         (msg, pct) => { if (!silent) setSyncProgress(msg, pct); }
       );
 
-      if (res.deletionsCleared && state.pendingDriveDeletions.length > 0) {
-        state.pendingDriveDeletions = [];
-        await Platform.setStorage('pendingDriveDeletions', []);
+      if (res.deletionsCleared && sentDeletions.length > 0) {
+        state.pendingDriveDeletions = state.pendingDriveDeletions.filter((d) => !sentDeletions.includes(d));
+        await Platform.setStorage('pendingDriveDeletions', state.pendingDriveDeletions);
       }
 
-      markSelfStorageWrite();
-      if (res.taxonomy) {
-        state.taxonomy = DriveSync.normalizeTaxonomy(res.taxonomy);
-        await Platform.setStorage('taxonomy_v4', state.taxonomy);
-      }
-      if (Array.isArray(res.filaments)) {
-        state.filaments = res.filaments;
-        await Platform.setStorage('filaments_v1', state.filaments);
-      }
+      await applySyncedLists(res);
       if (Array.isArray(res.printers) && res.printers.length > 0) {
-        state.printers = res.printers;
-        await Platform.setStorage('printers_v1', state.printers);
         refreshPrinterPickerOptions();
         renderPrintersSettingsList();
         renderMaintenanceBanner();
       }
-      if (Array.isArray(res.printQueue)) {
-        state.printQueue = res.printQueue;
-        await Platform.setStorage('printQueue_v1', state.printQueue);
-      }
       applySyncedTeamMeta(res);
       state.settings.lastSyncAt = res.syncedAt;
       if (res.remoteModifiedTime) state.settings.lastRemoteModifiedTime = res.remoteModifiedTime;
-      state.settings.hasPendingSync = false;
+      state.settings.hasPendingSync = (state.dirtySeq || 0) !== dirtyAtStart;
       await saveSettings();
       await reloadData();
       if (Array.isArray(res.relabels) && res.relabels.length > 0) {
@@ -12459,7 +12519,7 @@
       };
       const manifest = {
         app: 'PartVault',
-        version: '9.3.21',
+        version: '9.4.0',
         format: 'zip-v1',
         exportedAt: new Date().toISOString(),
         studioPrefs,
@@ -12724,9 +12784,9 @@
     if (!state.clientMode) {
       actions.push(
         { id: 'act-new-part', group: 'Azioni rapide', title: 'Nuovo ricambio', sub: 'Crea un nuovo ricambio in magazzino', badge: 'N', run: () => openEditor(null) },
-        { id: 'act-new-job', group: 'Azioni rapide', title: 'Nuovo Ordine in Coda di Stampa', sub: 'Pianifica un pezzo da stampare per un cliente', badge: 'Coda', run: () => openQueueModal(null, null) },
-        { id: 'act-smart-spool', group: 'Azioni rapide', title: 'Riconosci bobina (Smart Scan)', sub: 'Identifica o registra bobine da Barcode, QR, Colore CIEDE2000 e NFC', badge: 'SMART', run: () => { if (window.PVSpoolRecognizer) window.PVSpoolRecognizer.open({ tab: 'local' }); } },
-        { id: 'act-new-fil', group: 'Azioni rapide', title: 'Nuovo Filamento in Libreria', sub: 'Registra una bobina con codice Modello-Tipo-Colore', badge: 'Bobina', run: () => openFilamentModal(null, false) },
+        { id: 'act-new-job', group: 'Azioni rapide', title: 'Nuovo ordine in coda di stampa', sub: 'Pianifica un pezzo da stampare per un cliente', badge: 'Coda', run: () => openQueueModal(null, null) },
+        { id: 'act-smart-spool', group: 'Azioni rapide', title: 'Riconosci bobina', sub: 'Con una foto dell\'etichetta, un codice o un tag NFC', badge: 'Foto', run: () => { if (window.PVSpoolRecognizer) window.PVSpoolRecognizer.open({ tab: 'local' }); } },
+        { id: 'act-new-fil', group: 'Azioni rapide', title: 'Nuova bobina in libreria', sub: 'Registra una bobina con codice Modello-Tipo-Colore', badge: 'Bobina', run: () => openFilamentModal(null, false) },
         { id: 'act-cat-pdf', group: 'Azioni rapide', title: 'Esporta Listino Catalogo PDF', sub: 'Genera catalogo commerciale multi-pagina filtrato', badge: 'PDF', run: () => openCatalogPdfModal() },
         { id: 'act-sync', group: 'Azioni rapide', title: 'Sincronizza Google Drive Ora', sub: 'Allinea catalogo, filamenti, coda e file per marca', badge: 'Drive', run: () => runDriveSyncFlow({ silent: false, checkMetaFirst: false }) },
         { id: 'act-client-mode', group: 'Azioni rapide', title: 'Attiva Vista Cliente', sub: 'Oscura costi interni, tempi e note riservate', badge: 'Showroom', run: () => { setClientMode(true); showToast('Vista Cliente attiva.', 'info'); } },
@@ -12949,7 +13009,10 @@
 
     $('btn-theme-toggle').addEventListener('click', async () => {
       state.settings.theme = state.settings.theme === 'light' ? 'dark' : 'light';
-      await saveSettings();
+      // Il tema cambia subito, con la luce che parte dal pulsante; poi si salva.
+      if (window.PVMotion) window.PVMotion.tema(applyThemeAndBrand);
+      await Platform.setStorage('settings', state.settings);
+      if (!window.PVMotion) applyThemeAndBrand();
       if (state.activeView === 'settings') $('s-theme').value = state.settings.theme;
     });
 
@@ -13196,7 +13259,7 @@
 
     // Print Job Queue View & Modal Controls
     $('btn-new-job').addEventListener('click', () => openQueueModal(null, null));
-    if ($('btn-new-bundle')) $('btn-new-bundle').addEventListener('click', openBundleModal);
+    if ($('btn-new-bundle')) $('btn-new-bundle').addEventListener('click', () => openKitModal());
     if ($('bundle-form')) $('bundle-form').addEventListener('submit', saveBundleForm);
     if ($('kit-bundle-modal')) $('kit-bundle-modal').addEventListener('click', (e) => { if (e.target === $('kit-bundle-modal')) closeModal('kit-bundle-modal'); });
     if ($('btn-qbm-qty-dec')) $('btn-qbm-qty-dec').addEventListener('click', () => {
@@ -14458,7 +14521,7 @@
         renderBridgeVersionStatus(bInfo);
         showToast(`Connessione riuscita! Cartella: "${res.folderName}" · Bridge v${bInfo.version}${res.geminiEnabled ? ' · Gemini AI' : ''}${res.publicCatalogEnabled ? ' · Vetrina Clienti' : ''}${res.pinUnlockEnabled ? ' · Sblocco PIN remoto' : ''}`, 'success');
         if (!bInfo.upToDate) {
-          setTimeout(() => showToast(`Lo script Bridge è alla v${bInfo.version}: copia e pubblica lo script v${bInfo.requiredVersion} per proteggere i nomi file e abilitare "Ricostruisci revisioni da Drive".`, 'info'), 900);
+          setTimeout(() => showToast(`Lo script Bridge è alla v${bInfo.version}: copia e pubblica lo script v${bInfo.requiredVersion} ${bInfo.hasSecurityHardening ? 'per leggere meglio le etichette delle bobine' : 'per proteggere i nomi file e abilitare "Ricostruisci revisioni da Drive"'}.`, 'info'), 900);
         }
       } catch (err) {
         setSyncProgress('Errore: ' + err.message, null);
@@ -14541,7 +14604,7 @@
     if ($('btn-test-gemini')) {
       $('btn-test-gemini').addEventListener('click', async () => {
         const key = ($('s-gemini-api-key') && $('s-gemini-api-key').value.trim()) || '';
-        const model = (typeof DriveSync.normalizeGeminiModel === 'function' ? DriveSync.normalizeGeminiModel($('s-gemini-model') && $('s-gemini-model').value) : (($('s-gemini-model') && $('s-gemini-model').value) || 'gemini-3.5-flash-lite'));
+        const model = 'gemini-3.8-flash';
         if (!key) {
           if (DriveSync.hasBridgeConfigured && DriveSync.hasBridgeConfigured(state.settings)) {
             const btn = $('btn-test-gemini');
@@ -14553,17 +14616,17 @@
               state.settings.geminiModel = model;
               await saveSettings();
               if (pingRes && pingRes.geminiEnabled) {
-                if (stEl) stEl.textContent = `✓ Modalità Team attiva via Apps Script Bridge (chiave protetta lato server) · Modello: ${model}.`;
-                showToast('Gemini Vision Team attivo sul Bridge Apps Script per tutti i dispositivi!', 'success');
+                if (stEl) stEl.textContent = 'Attivo per tutto il team: la chiave sta nello script Google.';
+                showToast('Gemini attivo per tutto il team.', 'success');
               } else {
-                if (stEl) stEl.textContent = 'Bridge connesso, ma GEMINI_API_KEY non è ancora impostata nello script Apps Script (v9.3.7).';
-                showToast('Imposta GEMINI_API_KEY nelle Proprietà script del Bridge (v9.3.7) e pubblica una nuova versione.', 'info');
+                if (stEl) stEl.textContent = 'Script Google collegato, ma GEMINI_API_KEY non è ancora impostata.';
+                showToast('Imposta GEMINI_API_KEY nelle proprietà dello script Google e pubblica una nuova versione.', 'info');
               }
             } catch (err) {
               showToast('Errore test Bridge Team: ' + (err && err.message ? err.message : String(err)), 'error');
             } finally {
               btn.disabled = false;
-              btn.textContent = 'Testa / verifica';
+              btn.textContent = 'Prova la chiave';
             }
             return;
           }
@@ -14592,14 +14655,14 @@
           state.settings.geminiApiKey = key;
           state.settings.geminiModel = model;
           await saveSettings();
-          if (stEl) stEl.textContent = `Chiave verificata e salvata localmente · Modello attivo: ${model}.`;
-          showToast(`Gemini API attiva (${model})! Chiave salvata in locale.`, 'success');
+          if (stEl) stEl.textContent = 'Chiave funzionante, salvata su questo dispositivo.';
+          showToast('Chiave Gemini funzionante.', 'success');
         } catch (err) {
           if (stEl) stEl.textContent = 'Errore verifica Gemini API: ' + (err && err.message ? err.message : String(err));
           showToast('Verifica Gemini fallita: ' + (err && err.message ? err.message : String(err)), 'error');
         } finally {
           btn.disabled = false;
-          btn.textContent = 'Testa / verifica';
+          btn.textContent = 'Prova la chiave';
         }
       });
     }
@@ -14927,6 +14990,9 @@
     };
     wirePopover('btn-topbar-more', 'topbar-more-menu');
     wirePopover('btn-psm-more', 'psm-more-menu');
+    wirePopover('btn-editor-more', 'editor-more-menu');
+    // Sul telefono alcune azioni della scheda stanno nel menu: premono il pulsante originale.
+    document.querySelectorAll('[data-inoltra]').forEach((b) => b.addEventListener('click', () => { const t = $(b.dataset.inoltra); if (t) t.click(); }));
     document.addEventListener('click', (e) => {
       if (!e.target.closest('.pv-popover-anchor')) closeAllPopovers();
     });
@@ -15155,7 +15221,6 @@
       setClientMode(false);
       showToast('Modalità Operativa ripristinata (biometria).', 'success');
     } else {
-      showToast('Accesso sbloccato (biometria).', 'success');
       if (state.settings.autoSyncEnabled !== false && DriveSync.isConfigured(state.settings)) {
         runDriveSyncFlow({ silent: true, checkMetaFirst: false });
       }
@@ -15171,10 +15236,8 @@
     const dueMaintenancePrinters = getActivePrinters()
       .map((pr) => ({ id: pr.id, name: pr.name || 'Stampante', info: getPrinterMaintenanceInfo(pr) }))
       .filter((x) => x.info && x.info.due);
-    const lowSpools = getActiveFilaments().filter((f) => {
-      const av = normalizeFilamentAvailability(f.availability);
-      return av === 'In esaurimento' || av === 'Esaurito';
-    }).map((f) => ({ id: f.id, code: f.code || '', label: [f.model, f.type, f.colorName].filter(Boolean).join(' ') || f.code || 'Bobina', availability: normalizeFilamentAvailability(f.availability) }));
+    const lowSpools = getFilamentGroups().filter((g) => g.level !== 'ok')
+      .map((g) => ({ id: g.rep.id, code: g.code || '', label: [g.model, g.type, g.colorName].filter(Boolean).join(' ') || g.code || 'Filamento', availability: g.level === 'err' ? 'Esaurito' : 'In esaurimento' }));
     const lowStockParts = (state.parts || []).filter((p) => p && !p.deleted && isPartLowStock(p))
       .map((p) => ({ id: p.id, name: p.name || p.id, stock: Number(p.stock || 0), minStock: Number(p.minStock || 0) }));
     return {
@@ -15223,7 +15286,7 @@
     getPendingRelabelCount: () => getPendingRelabelNotices().length,
     getAttentionMetrics,
     newJobForPart: (id) => openQueueModal(null, id),
-    setJobStatus: (jobId, status) => updateJobStatus(jobId, status),
+    setJobStatus: (jobId, status, opts) => updateJobStatus(jobId, status, opts),
     closeJob: (jobId, toStock) => completeJobOrder(jobId, !!toStock),
     openJob: (jobId) => { switchView('queue'); openQueueModal(jobId); },
     openFilament: (id) => { switchView('filaments'); openFilamentModal(id); },

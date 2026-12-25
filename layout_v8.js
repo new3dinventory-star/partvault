@@ -169,41 +169,18 @@
     });
   }
 
-  function buildScanHero() {
-    if ($('pv-scan-hero')) return;
-    const anchor = $('pv-hero');
-    if (!anchor) return;
-    const wrap = document.createElement('section');
-    wrap.id = 'pv-scan-hero';
-    wrap.setAttribute('aria-label', 'Scansione rapida');
-    wrap.innerHTML = `
-      <button type="button" class="pv-scan-hero-main" data-scan="qr">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/><line x1="7" y1="12" x2="17" y2="12"/></svg>
-        <span class="pv-scan-hero-text"><strong>Scansiona</strong><small>Etichetta QR di un ricambio</small></span>
-      </button>
-      <button type="button" class="pv-scan-hero-alt" data-scan="spoolrec">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/></svg>
-        <span>Bobina</span>
-      </button>
-      <button type="button" class="pv-scan-hero-alt" data-scan="colormatch">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m2 22 1-1h3l9-9"/><path d="M3 21v-3l9-9"/><path d="m15 6 3.4-3.4a2.1 2.1 0 1 1 3 3L18 9l.4.4a2.1 2.1 0 1 1-3 3l-3.8-3.8a2.1 2.1 0 1 1 3-3l.4.4Z"/></svg>
-        <span>Colore</span>
-      </button>`;
-    anchor.insertAdjacentElement('afterend', wrap);
-    wrap.addEventListener('click', (e) => {
-      const b = e.target.closest('[data-scan]');
-      if (!b) return;
-      const kind = b.dataset.scan;
-      if (kind === 'qr') {
-        if (window.PVScanActions && window.PVScanActions.qr) window.PVScanActions.qr();
-        else { const item = $('pv-nav-scan-center'); if (item) item.click(); }
-      } else if (kind === 'spoolrec') {
-        if (window.PVScanActions && window.PVScanActions.spool) window.PVScanActions.spool();
-        else if (window.PVSpoolRecognizer) window.PVSpoolRecognizer.open({ tab: 'local' });
-      } else if (kind === 'colormatch') {
-        if (window.PVScanActions && window.PVScanActions.color) window.PVScanActions.color();
-      }
-    });
+  // Telefono: "Listino PDF" sale sulla riga del riepilogo, così sopra le foto resta una riga in meno.
+  function dockPhone() {
+    const pdf = $('btn-open-catalog-pdf');
+    const bar = $('catalog-summary-bar');
+    if (!pdf || !bar) return;
+    if (!pdf.dataset.casa) {
+      pdf.dataset.casa = '1';
+      dockPhone.anchor = document.createComment('listino');
+      pdf.before(dockPhone.anchor);
+    }
+    if (mqPhone.matches) { if (pdf.parentElement !== bar) bar.appendChild(pdf); }
+    else if (pdf.parentElement === bar) dockPhone.anchor.after(pdf);
   }
 
   function init() {
@@ -235,13 +212,12 @@
       if (sec) new MutationObserver(syncView).observe(sec, { attributes: true, attributeFilter: ['class'] });
     });
     new MutationObserver(syncDetailState).observe(document.body, { attributes: true, attributeFilter: ['class'] });
-    const onMq = () => { syncDetailState(); if (mqPhone.matches) buildScanHero(); };
+    const onMq = () => { syncDetailState(); dockPhone(); };
     if (mqDesk.addEventListener) { mqDesk.addEventListener('change', onMq); mqPhone.addEventListener('change', onMq); }
     bindKeys();
     syncView();
     syncDetailState();
-    // pwa.js costruisce #pv-hero all'avvio: attende un tick prima di agganciarsi.
-    setTimeout(() => { if (mqPhone.matches) buildScanHero(); }, 0);
+    dockPhone();
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);

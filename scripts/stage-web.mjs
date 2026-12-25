@@ -6,7 +6,7 @@ const root = process.cwd();
 const out = path.join(root, '.tauri-dist');
 const SKIP_DIRS = new Set(['.git', '.github', '.tauri-dist', 'src-tauri', 'node_modules', 'scripts', 'tests']);
 const ALLOWED_EXT = new Set([
-  '.html', '.js', '.css', '.webmanifest', '.gs', '.svg', '.png', '.jpg', '.jpeg', '.webp', '.woff', '.woff2', '.txt', '.json'
+  '.html', '.js', '.css', '.webmanifest', '.gs', '.svg', '.png', '.jpg', '.jpeg', '.webp', '.woff', '.woff2', '.txt', '.json', '.gz'
 ]);
 const SKIP_FILES = new Set(['package.json', 'package-lock.json']);
 

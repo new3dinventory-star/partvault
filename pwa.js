@@ -1,4 +1,4 @@
-// PartVault Studio v9.3.21 — Desktop App (Tauri v2), Orders Redesign & Instant PWA
+// PartVault Studio v9.4.0 — Desktop App (Tauri v2), Orders Redesign & Instant PWA
 // Non modifica app.js: mantiene 100% compatibilità con l'estensione Chrome.
 // Novità v4.3.7-app:
 //  - Condivisione nativa Foto + Scheda su WhatsApp (navigator.share con File)
@@ -583,15 +583,15 @@
     wrap.setAttribute('aria-label', 'Scansiona etichetta QR');
     wrap.innerHTML = `
       <div class="pwa-scan-top">
-        <strong>Hub Scansione</strong>
+        <strong>Scansiona</strong>
         <div class="pwa-scan-top-acts">
           <button type="button" class="btn btn-sm pwa-torch-btn hidden" id="pwa-scan-torch" aria-label="Accendi o spegni torcia" aria-pressed="false">${ICON.torch}<span>Torcia</span></button>
           <button type="button" class="btn btn-sm" id="pwa-scan-close">Chiudi</button>
         </div>
       </div>
       <div class="pv-scan-hub-tabs" role="tablist" aria-label="Modalità scansione">
-        <button type="button" class="pv-scan-hub-tab active" data-hub="qr">${ICON.scan}<span>QR / Codice</span></button>
-        <button type="button" class="pv-scan-hub-tab" data-hub="spool">${ICON.spool}<span>Bobina AI</span></button>
+        <button type="button" class="pv-scan-hub-tab active" data-hub="qr">${ICON.scan}<span>Codice</span></button>
+        <button type="button" class="pv-scan-hub-tab" data-hub="spool">${ICON.spool}<span>Bobina</span></button>
         <button type="button" class="pv-scan-hub-tab" data-hub="color">${ICON.pipette}<span>Colore</span></button>
       </div>
       <div class="pwa-scan-stage">
@@ -603,7 +603,7 @@
       <form id="pwa-scan-form" class="pwa-scan-form" autocomplete="off">
         <label for="pwa-scan-code">Oppure scrivi il codice</label>
         <div class="pwa-scan-row">
-          <input id="pwa-scan-code" class="form-control" type="text" placeholder="PAN-MON-001, BAM-PETGCF-NER o EAN-13" autocapitalize="characters" enterkeyhint="go">
+          <input id="pwa-scan-code" class="form-control" type="text" placeholder="PAN-MON-001" autocapitalize="characters" enterkeyhint="go">
           <button type="submit" class="btn btn-primary">Apri</button>
         </div>
       </form>`;
@@ -740,7 +740,7 @@
 
     if (engEl) {
       const has1D = useNativeDetector && supportedNativeFormats.some((f) => f !== 'qr_code');
-      engEl.textContent = has1D ? 'Scanner QR + Barcode (EAN/UPC)' : (useNativeDetector ? 'Scanner QR HD' : 'Scanner QR locale (iOS / Safari)');
+      engEl.textContent = has1D ? 'Inquadra un QR o un codice a barre' : 'Inquadra un codice QR';
       engEl.classList.remove('hidden');
     }
 
@@ -878,7 +878,8 @@
     torch: SVG('<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>'),
     sun: SVG('<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>'),
     gloves: SVG('<path d="M18 11V6a2 2 0 0 0-4 0v4M14 10V4a2 2 0 0 0-4 0v6M10 10.5V6a2 2 0 0 0-4 0v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.9-5.9-2.4L3.3 16a2 2 0 0 1 2.9-2.8L6 13.5"/>'),
-    filter: SVG('<polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/>'),
+    filter: SVG('<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/>'),
+    kit: SVG('<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/>'),
     edit: SVG('<path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>'),
     queue: SVG('<polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/>'),
     qr: SVG('<rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M14 14h3v3h-3zM18 18h3v3h-3zM14 20h2"/>'),
@@ -1026,7 +1027,7 @@
       : 'icons/icon-192.png';
     bar.innerHTML = `
       <img class="pv-logo" src="${initLogoSrc}" alt="">
-      <div class="pv-bar-title" id="pv-bar-title" aria-live="polite">Ricambi</div>
+      <div class="pv-bar-title" id="pv-bar-title" role="heading" aria-level="1">Ricambi</div>
       <button type="button" class="pv-icon-btn" id="pv-act-sync" aria-label="Sincronizza con Google Drive">${ICON.sync}<span class="pv-dot"></span></button>
       <button type="button" class="pv-icon-btn" id="pv-act-more" aria-label="Altre azioni" aria-haspopup="dialog">${ICON.more}</button>
       <button type="button" class="pv-icon-btn" id="pv-act-exit">Esci</button>`;
@@ -1045,6 +1046,7 @@
     fab.className = 'hidden';
     fab.innerHTML = `${ICON.plus}<span class="pv-fab-label"></span>`;
     document.body.appendChild(fab);
+    buildFabMenu();
 
     const ptr = document.createElement('div');
     ptr.id = 'pv-ptr';
@@ -1145,7 +1147,13 @@
         location.reload();
       });
     }
-    fab.addEventListener('click', () => { buzz(10); const b = fabTarget && $(fabTarget); if (b) b.click(); });
+    fab.addEventListener('click', () => {
+      buzz(10);
+      // Negli Ordini il "+" apre due scelte (ordine o kit); altrove crea subito.
+      if (mqPhone.matches && currentView() === 'queue') { toggleFabMenu(); return; }
+      const b = fabTarget && $(fabTarget);
+      if (b) b.click();
+    });
     back.addEventListener('click', (e) => { if (e.target === back) closeMenu(); });
     back.querySelectorAll('[data-pv]').forEach((item) => item.addEventListener('click', () => {
       const act = item.dataset.pv;
@@ -1288,6 +1296,37 @@
     refreshMenu();
   }
 
+  // Scelte del pulsante "+" negli Ordini (telefono): nuovo ordine o nuovo kit.
+  function buildFabMenu() {
+    const velo = document.createElement('div');
+    velo.className = 'pv-fab-velo';
+    const box = document.createElement('div');
+    box.className = 'pv-fab-voci';
+    box.id = 'pv-fab-voci';
+    box.innerHTML = `
+      <button type="button" data-fab="btn-new-bundle">${ICON.kit}<span>Nuovo kit</span></button>
+      <button type="button" data-fab="btn-new-job">${ICON.queue}<span>Nuovo ordine</span></button>`;
+    document.body.append(velo, box);
+    velo.addEventListener('click', () => toggleFabMenu(false));
+    box.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-fab]');
+      if (!b) return;
+      toggleFabMenu(false);
+      const target = $(b.dataset.fab);
+      if (target) target.click();
+    });
+  }
+  function toggleFabMenu(force) {
+    const box = $('pv-fab-voci');
+    const velo = document.querySelector('.pv-fab-velo');
+    const fab = $('pv-fab');
+    if (!box || !velo || !fab) return;
+    const open = force === undefined ? !box.classList.contains('aperto') : force;
+    box.classList.toggle('aperto', open);
+    velo.classList.toggle('aperto', open);
+    fab.setAttribute('aria-expanded', open ? 'true' : 'false');
+  }
+
   function currentView() {
     const a = document.querySelector('#main-nav-tabs .nav-item.active');
     return (a && a.dataset.view) || 'dashboard';
@@ -1315,6 +1354,7 @@
       fab.querySelector('.pv-fab-label').textContent = meta.fab ? meta.fab[1] : '';
       fab.setAttribute('aria-label', meta.fab ? meta.fab[1] : '');
     }
+    toggleFabMenu(false);
     updateAllFilterBadges();
   }
 
@@ -1579,6 +1619,13 @@
       slot.btn.classList.toggle('pv-has-filters', n > 0);
       if (slot.viewId === 'view-' + activeV) curViewActiveFilters = n;
     }
+    // Telefono: il pulsante Filtri sta accanto alla ricerca, uno solo per tutte le viste.
+    const cmdF = $('pv-cmd-filter');
+    if (cmdF) {
+      cmdF.hidden = !filterSlots.some((s) => s.viewId === 'view-' + activeV);
+      cmdF.querySelector('b').textContent = curViewActiveFilters > 0 ? String(curViewActiveFilters) : '';
+      cmdF.setAttribute('aria-label', curViewActiveFilters > 0 ? `Filtri, ${curViewActiveFilters} attivi` : 'Filtri e ordinamento');
+    }
     const swWrap = document.querySelector('.search-wrap');
     if (swWrap) {
       let pill = $('pv-search-filter-pill');
@@ -1662,6 +1709,19 @@
       { viewId: 'view-filaments', title: 'Filtri Filamenti', selectIds: ['fil-type-filter', 'fil-model-filter', 'fil-color-filter', 'fil-grade-filter', 'fil-location-filter', 'fil-sort-select'] },
       { viewId: 'view-queue', title: 'Filtri Coda', selectIds: ['queue-priority-filter', 'queue-printer-filter', 'queue-sort-select'] }
     ];
+
+    const right = document.querySelector('.command-bar-right');
+    if (right && !$('pv-cmd-filter')) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.id = 'pv-cmd-filter';
+      b.innerHTML = `${ICON.filter}<b aria-hidden="true"></b>`;
+      b.addEventListener('click', () => {
+        const slot = filterSlots.find((s) => s.viewId === 'view-' + currentView());
+        if (slot) openFiltersSheet(slot);
+      });
+      right.appendChild(b);
+    }
 
     for (const cfg of configs) {
       const viewEl = $(cfg.viewId);
@@ -1829,75 +1889,18 @@
       if (mqPhone.addEventListener) mqPhone.addEventListener('change', place);
     }
 
-    if (!sheet || !header || $('pv-editor-tabs')) return;
-    const tabs = document.createElement('div');
-    tabs.id = 'pv-editor-tabs';
-    tabs.className = 'pv-editor-tabs';
-    tabs.setAttribute('role', 'tablist');
-    tabs.innerHTML = `
-      <button type="button" class="pv-etab active" data-etab="info">Dati</button>
-      <button type="button" class="pv-etab" data-etab="costs">Stampa &amp; Costi</button>
-      <button type="button" class="pv-etab" data-etab="media">Media <span id="pv-etab-media-cnt" class="pv-etab-cnt">0</span></button>`;
-    header.insertAdjacentElement('afterend', tabs);
-
-    const setETab = (name) => {
-      sheet.dataset.pvEtab = name;
-      tabs.querySelectorAll('.pv-etab').forEach((b) => b.classList.toggle('active', b.dataset.etab === name));
-      const form = $('part-form');
-      if (name === 'costs' && form && form.classList.contains('editor-quick-mode')) {
-        const expBtn = $('btn-editor-expand-adv');
-        if (expBtn) expBtn.click();
-        else form.classList.remove('editor-quick-mode');
-      }
-      if (form) form.scrollTop = 0;
-    };
-    setETab('info');
-
-    tabs.addEventListener('click', (e) => {
-      const b = e.target.closest('[data-etab]');
-      if (!b) return;
-      buzz(5);
-      setETab(b.dataset.etab);
-    });
-
-    const edModal = $('editor-modal');
-    if (edModal) {
-      new MutationObserver(() => {
-        if (!edModal.classList.contains('hidden')) setETab('info');
-      }).observe(edModal, { attributes: true, attributeFilter: ['class'] });
-    }
-
+    // Un campo obbligatorio vuoto in una sezione nascosta: si apre la sezione giusta.
+    // (Fino alla 9.3.22 sul telefono c'erano due file di linguette, una dentro l'altra.)
     const form = $('part-form');
-    if (form) {
-      form.addEventListener('invalid', (e) => {
-        if (!mqPhone.matches) return;
-        const target = e.target;
-        if (!target || !target.closest) return;
-        if (target.closest('.editor-side')) setETab('media');
-        else {
-          const panel = target.closest('.studio-panel, .status-footer-panel');
-          const col1 = form.querySelector('.editor-split > div:first-child');
-          if (panel && col1) {
-            const kids = Array.from(col1.children);
-            const idx = kids.indexOf(panel);
-            setETab((idx === 1 || idx === 2) ? 'costs' : 'info');
-          }
-        }
-      }, true);
-    }
-
-    const updateMediaCnt = () => {
-      const n = (parseInt(textOf('cnt-tab-photo'), 10) || 0)
-        + (parseInt(textOf('cnt-tab-file'), 10) || 0)
-        + (parseInt(textOf('cnt-tab-asset'), 10) || 0);
-      const el = $('pv-etab-media-cnt');
-      if (el) el.textContent = String(n);
-    };
-    ['cnt-tab-photo', 'cnt-tab-file', 'cnt-tab-asset'].forEach((id) => {
-      const el = $(id);
-      if (el) new MutationObserver(updateMediaCnt).observe(el, { childList: true, characterData: true, subtree: true });
-    });
-    updateMediaCnt();
+    if (!sheet || !form) return;
+    form.addEventListener('invalid', (e) => {
+      const target = e.target;
+      if (!target || !target.closest) return;
+      const panel = target.closest('[data-ed-panel]');
+      const name = !panel ? 'general' : panel.dataset.edPanel === 'cost' ? 'print' : panel.dataset.edPanel;
+      const tab = document.querySelector(`#editor-main-tabs [data-edtab="${name}"]`);
+      if (tab && !tab.classList.contains('active')) tab.click();
+    }, true);
   }
 
   function setupKeypad() {
@@ -2781,10 +2784,10 @@
       const top = m.lowSpools.slice(0, 2).map((s) => s.label).join(', ');
       maybeNotify(
         'spools_low_' + m.lowSpools.length,
-        'PartVault · Bobine in esaurimento',
+        'PartVault · Filamenti in esaurimento',
         m.lowSpools.length === 1
-          ? `Bobina sotto soglia: ${top}.`
-          : `${m.lowSpools.length} bobine in esaurimento/esaurite (${top}${m.lowSpools.length > 2 ? '…' : ''}).`,
+          ? `Filamento sotto soglia: ${top}.`
+          : `${m.lowSpools.length} filamenti in esaurimento o finiti (${top}${m.lowSpools.length > 2 ? '…' : ''}).`,
         'filaments'
       );
     }
@@ -3327,7 +3330,7 @@
       metaTheme.setAttribute('content', '#000000');
     } else {
       const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
-      metaTheme.setAttribute('content', isDark ? '#0A131B' : '#13212D');
+      metaTheme.setAttribute('content', !isUnlocked() ? '#0C1824' : isDark ? '#0B1520' : '#E9EEF3');
     }
     const camOpen = !!(
       ($('pwa-scan') && !$('pwa-scan').classList.contains('hidden')) ||
@@ -3343,7 +3346,7 @@
     // Osserviamo SOLO i 3 nodi overlay fissi + data-theme, e esponiamo PVSyncThemeColor per i moduli lazy.
     window.PVSyncThemeColor = syncDynamicThemeColor;
     const obs = new MutationObserver(() => syncDynamicThemeColor());
-    ['lightbox', 'pwa-scan', 'viewer3d-modal'].forEach((id) => {
+    ['lightbox', 'pwa-scan', 'viewer3d-modal', 'lock-screen'].forEach((id) => {
       const el = $(id);
       if (el) obs.observe(el, { attributes: true, attributeFilter: ['class'] });
     });

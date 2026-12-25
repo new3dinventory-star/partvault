@@ -39,23 +39,50 @@
 
   function formatMoney(val) {
     if (val === null || val === undefined || val === '' || isNaN(Number(val)) || Number(val) <= 0) return 'Prezzo su richiesta';
-    return '€ ' + Number(val).toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    return Number(val).toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €';
   }
 
   function compat(it) {
     return [it.brand, it.model].filter(Boolean).join(' ');
   }
 
+  // ---------- La foto passa dalla griglia alla scheda e torna indietro ----------
+  function conVolo(pubId, cambia) {
+    const card = document.querySelector(`[data-photo-box="${CSS.escape(pubId || '')}"]`);
+    const grande = $('pub-d-photo');
+    const calmo = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const vista = card && card.querySelector('img') && card.getBoundingClientRect().bottom > 0 && card.getBoundingClientRect().top < innerHeight;
+    document.documentElement.classList.remove('volo');
+    if (!document.startViewTransition || calmo || !vista) { cambia(); return; }
+    const apre = $('pub-detail-back').classList.contains('hidden');
+    const da = apre ? card : grande;
+    const a = apre ? grande : card;
+    da.style.viewTransitionName = 'foto';
+    const t = document.startViewTransition(() => {
+      da.style.viewTransitionName = '';
+      document.documentElement.classList.add('volo'); // la scheda è già animata dal volo
+      cambia();
+      a.style.viewTransitionName = 'foto';
+    });
+    t.finished.finally(() => { a.style.viewTransitionName = ''; }).catch(() => {});
+  }
+
   // ---------- Tema Chiaro / Scuro ----------
+  function coloreBarra() {
+    const m = document.querySelector('meta[name="theme-color"]');
+    if (m) m.content = document.documentElement.getAttribute('data-theme') === 'dark' ? '#0B1520' : '#E9EEF3';
+  }
   function initTheme() {
     let pref = '';
     try { pref = localStorage.getItem(THEME_KEY) || ''; } catch { /* ignore */ }
     const dark = pref ? pref === 'dark' : !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
     document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+    coloreBarra();
   }
   function toggleTheme() {
     const next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
     document.documentElement.setAttribute('data-theme', next);
+    coloreBarra();
     try { localStorage.setItem(THEME_KEY, next); } catch { /* ignore */ }
   }
 
@@ -354,7 +381,11 @@
           if (seq !== renderSeq) return;
           if (u) {
             const box = grid.querySelector(`[data-photo-box="${CSS.escape(item.pubId)}"]`);
-            if (box) box.innerHTML = `<img src="${esc(u)}" alt="${esc(item.name)}" loading="lazy">`;
+            if (box) {
+              box.innerHTML = `<img src="${esc(u)}" alt="${esc(item.name)}">`;
+              box.classList.add('stampa');
+              setTimeout(() => box.classList.remove('stampa'), 1100);
+            }
           }
         }
       }
@@ -390,8 +421,11 @@
 
     const photoBox = $('pub-d-photo');
     const thumbs = $('pub-d-thumbs');
-    photoBox.innerHTML = '<span class="pub-ph" aria-hidden="true"></span>';
+    const sorted = (it.photos || []).slice().sort((a, b) => (b.isCover ? 1 : 0) - (a.isCover ? 1 : 0));
+    const pronta = sorted.length ? st.photoUrlCache.get(sorted[0].fileId) : '';
+    photoBox.innerHTML = pronta ? `<img src="${esc(pronta)}" alt="${esc(it.name)}">` : '<span class="pub-ph" aria-hidden="true"></span>';
     thumbs.innerHTML = '';
+    $('pub-detail-back').querySelector('.pub-detail').scrollTop = 0;
     showSheet('pub-detail-back');
 
     // Reflect ?p= in URL without reloading
@@ -401,14 +435,13 @@
       history.replaceState(null, '', u.toString());
     } catch { /* ignore */ }
 
-    const sorted = (it.photos || []).slice().sort((a, b) => (b.isCover ? 1 : 0) - (a.isCover ? 1 : 0));
     const urls = [];
     for (const ph of sorted) {
       const url = await fetchPublicPhotoUrl(ph.fileId);
       if (st.openPubId !== pubId) return;
       if (url) {
         urls.push(url);
-        if (urls.length === 1) {
+        if (urls.length === 1 && !pronta) {
           photoBox.innerHTML = `<img src="${esc(url)}" alt="${esc(it.name)}">`;
         }
       }
@@ -451,8 +484,8 @@
     $('pub-b-empty').classList.toggle('hidden', st.basket.size > 0);
     $('pub-b-send').disabled = st.basket.size === 0;
     $('pub-b-copy').disabled = st.basket.size === 0;
-    $('pub-b-total').textContent = st.basket.size
-      ? (total > 0 ? `Totale indicativo ${formatMoney(total)}${allPriced ? '' : ' + voci su richiesta'}` : 'Prezzo su richiesta')
+    $('pub-b-total').innerHTML = st.basket.size
+      ? (total > 0 ? `<small>Totale indicativo${allPriced ? '' : ', più le voci su richiesta'}</small>${esc(formatMoney(total))}` : '<small>Totale</small>Su richiesta')
       : '';
     $('pub-basket-count').textContent = String(count);
     $('pub-basket-open').classList.toggle('has-items', count > 0);
@@ -482,7 +515,7 @@
     }
     try {
       await navigator.clipboard.writeText(url);
-      toast('Link prodotto copiato negli appunti!');
+      toast('Link copiato');
     } catch {
       toast('Impossibile copiare il link.');
     }
@@ -506,6 +539,11 @@
       }
     } catch { /* ignore */ }
     if (st.lastFocus && st.lastFocus.focus) st.lastFocus.focus();
+  }
+
+  function chiudi() {
+    if (st.openPubId && !$('pub-detail-back').classList.contains('hidden')) conVolo(st.openPubId, hideSheets);
+    else hideSheets();
   }
 
   function showErrorState(title, message, showRetry = true) {
@@ -598,21 +636,25 @@
     document.body.addEventListener('click', async (e) => {
       const b = e.target.closest('button, [data-open]');
       if (!b) {
-        if (e.target.classList.contains('pub-sheet-back')) hideSheets();
+        if (e.target.classList.contains('pub-sheet-back')) chiudi();
         return;
       }
       if (b.hasAttribute('data-brand')) { st.brand = b.dataset.brand; st.model = ''; renderChips(); renderGrid(); }
       else if (b.hasAttribute('data-model')) { st.model = b.dataset.model; renderChips(); renderGrid(); }
-      else if (b.dataset.open) openDetail(b.dataset.open);
-      else if (b.hasAttribute('data-pub-close')) hideSheets();
+      else if (b.dataset.open) conVolo(b.dataset.open, () => openDetail(b.dataset.open));
+      else if (b.hasAttribute('data-pub-close')) chiudi();
       else if (b.dataset.dQty) {
         const o = $('pub-d-qty');
         o.textContent = String(Math.max(1, Math.min(999, (Number(o.textContent) || 1) + Number(b.dataset.dQty))));
       } else if (b.id === 'pub-d-add') {
         st.basket.set(st.openPubId, Number($('pub-d-qty').textContent) || 1);
         renderBasket();
-        toast('Prodotto aggiunto alla richiesta!');
-        hideSheets();
+        toast('Aggiunto alla richiesta');
+        chiudi();
+        const cesto = $('pub-basket-open');
+        cesto.classList.remove('salta');
+        void cesto.offsetWidth;
+        cesto.classList.add('salta');
       } else if (b.id === 'pub-d-share') {
         shareCurrentProductLink();
       } else if (b.dataset.bQty) {
@@ -628,7 +670,7 @@
       } else if (b.id === 'pub-b-copy') {
         try {
           await navigator.clipboard.writeText(buildBasketMessage());
-          toast('Richiesta copiata negli appunti!');
+          toast('Richiesta copiata');
         } catch { toast('Impossibile copiare negli appunti.'); }
       }
     });
@@ -636,7 +678,7 @@
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
         if (!$('pub-detail-back').classList.contains('hidden') || !$('pub-basket-back').classList.contains('hidden')) {
-          hideSheets();
+          chiudi();
         }
       }
     });

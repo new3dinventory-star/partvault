@@ -1,0 +1,3 @@
+Lettore di testo usato da "Riconosci bobina" (gira sul dispositivo, non manda nulla in rete).
+tesseract.js 5.1.1, tesseract.js-core 5.1.1, dati della lingua inglese tessdata 4.0.0 best_int.
+Licenza Apache 2.0, testo in LICENSE.txt.

@@ -1,3 +1,5 @@
+@layer forza, base;
+@layer base {
 /* PartVault Studio v9.3.0 — Unified Print Stylesheet (A4, Preventivi & Etichette QR) */
 @media print{
   body > *:not(#print-sheet){display:none !important}
@@ -104,4 +106,6 @@
   #print-sheet .qr-label-code{color:#13212D !important}
   #print-sheet .qr-label-meta{color:#2A3B49 !important}
   html,html body,html body.is-pwa{background:#ffffff !important}
+}
+
 }

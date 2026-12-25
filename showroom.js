@@ -54,7 +54,7 @@
         <div class="sr-brand"><img id="sr-logo" alt=""><strong id="sr-company"></strong></div>
         <label class="sr-search">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-          <input id="sr-q" type="search" placeholder="Cerca un prodotto, una marca o un modello" autocomplete="off" aria-label="Cerca nel catalogo">
+          <input id="sr-q" type="search" placeholder="Cerca un prodotto o una marca" autocomplete="off" aria-label="Cerca nel catalogo">
         </label>
         <button type="button" class="sr-basket-btn" id="sr-basket-open" aria-label="La tua richiesta">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11l-1.5 9h-11z"/><path d="M9 6 8 3H4"/><circle cx="10" cy="20" r="1.4"/><circle cx="17" cy="20" r="1.4"/></svg>
