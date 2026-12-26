@@ -29,6 +29,14 @@
   const MAX_RELABEL_NOTICES = 30;
   const COLLECTIONS = ['photos', 'attachments', 'assets'];
 
+  // I movimenti di magazzino: nel browser li carica index.html prima di questo file
+  /* global require */
+  const MOV = (typeof window !== 'undefined' && window.PVMovimenti) || (typeof require === 'function' ? require('./movimenti.js') : null);
+
+  // Campi nati con la 9.6 e la 9.7. Una versione precedente salva la scheda senza riportarli: se mancano del tutto
+  // non sono stati svuotati, si sono persi per strada, e si riprendono dall'altra copia.
+  const CAMPI_NUOVI = ['compat', 'platePieces', 'plateMinutes', 'misure'];
+
   // ---------- utilità ----------
   function ts(v) {
     const n = Date.parse(v || 0);
@@ -366,13 +374,20 @@
     const W = localWins ? local : remote;
     const O = localWins ? remote : local;
 
-    const merged = Object.assign({}, W);
-
-    // Magazzino: vince la giacenza aggiornata più di recente
-    if (ts(O.stockUpdatedAt) > ts(W.stockUpdatedAt)) {
+    // Magazzino: i movimenti dei due dispositivi si sommano. Dove non ce ne sono ancora vince la
+    // giacenza aggiornata più di recente, come prima.
+    const merged = Object.assign({}, MOV ? MOV.unisciIn(W, local, remote, 'ricambio', nowMs) : W);
+    if (!merged.mov && ts(O.stockUpdatedAt) > ts(W.stockUpdatedAt)) {
       merged.stock = O.stock;
       merged.stockUpdatedAt = O.stockUpdatedAt;
     }
+
+    let ripresi = false;
+    for (const k of CAMPI_NUOVI) {
+      if (W[k] === undefined && O[k] !== undefined) { merged[k] = O[k]; ripresi = true; }
+    }
+    // un istante più avanti: così anche il dispositivo con la versione precedente prende questa copia
+    if (ripresi) merged.updatedAt = new Date(Math.max(lTime, rTime) + 1).toISOString();
 
     // Tombstone: unione + conservazione minima 6 mesi
     const tombMap = normalizeTombstones([].concat(local.tombstones || [], remote.tombstones || []));
@@ -423,7 +438,7 @@
       part: merged,
       relabels: resolved.events,
       changedVsLocal: !sameRecord(merged, localIn),
-      changedVsRemote: !sameRecord(merged, remoteIn),
+      changedVsRemote: !sameRecord(MOV ? MOV.perConfronto(merged, remoteIn, 'ricambio') : merged, remoteIn),
       winner: localWins ? 'local' : 'remote'
     };
   }
@@ -558,6 +573,26 @@
     return { part: p, added, revisionsCreated, relabels: resolved.events };
   }
 
+  // Stesso codice ma due pezzi diversi, creati su due dispositivi prima di sincronizzarsi: unirli ne
+  // farebbe sparire uno. La data di creazione segue la scheda per sempre; il nome uguale vuol dire che
+  // lo stesso pezzo è stato inserito due volte, e allora si unisce.
+  function schedeDiverse(a, b) {
+    if (!a || !b || !a.createdAt || !b.createdAt || ts(a.createdAt) === ts(b.createdAt)) return false;
+    const nome = (p) => String(p.name || '').trim().toLowerCase().replace(/\s+/g, ' ');
+    return nome(a) !== nome(b);
+  }
+
+  // Il primo codice libero con lo stesso prefisso (PAN-MON-005 -> PAN-MON-006). usati: Set in maiuscolo.
+  function codiceLibero(id, usati) {
+    const m = /^(.*-)([^-]*)$/.exec(String(id || '')) || [null, String(id || 'GEN') + '-', '1'];
+    const cifre = /^\d+$/.test(m[2]);
+    let n = cifre ? parseInt(m[2], 10) : 2;
+    for (;; n++) {
+      const cand = cifre ? m[1] + String(n).padStart(Math.max(3, m[2].length), '0') : `${m[1]}${m[2]}${n}`;
+      if (!usati.has(cand.toUpperCase())) return cand;
+    }
+  }
+
   function shortId(id) {
     return hashHex(String(id || '')).slice(0, 6);
   }
@@ -576,6 +611,8 @@
     inferKind,
     stableStringify,
     sameRecord,
+    schedeDiverse,
+    codiceLibero,
     shortId,
     hashHex
   };

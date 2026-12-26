@@ -24,8 +24,11 @@
     const v = p.price;
     return v !== '' && v !== null && v !== undefined && !isNaN(Number(v)) && Number(v) > 0 ? A().formatMoney(v) : 'Prezzo su richiesta';
   }
-  function compat(p) {
-    return [p.brand, p.model].filter(Boolean).join(' ');
+  const T = window.PVAttrezzi;
+  // L'attrezzo che il cliente sta cercando viene per primo; gli altri si contano
+  function compat(p, n = 1) {
+    const { primo, altri } = T.inTesta(p, ui.brand, ui.model);
+    return primo ? T.testo([primo].concat(altri), n) : '';
   }
   async function coverUrl(p) {
     const photos = (p.photos || []).slice().sort((a, b) => (b.isCover ? 1 : 0) - (a.isCover ? 1 : 0));
@@ -133,19 +136,18 @@
   function visibleParts() {
     const q = ui.q.trim().toLowerCase();
     return A().clientParts().filter((p) => {
-      if (ui.brand && p.brand !== ui.brand) return false;
-      if (ui.model && p.model !== ui.model) return false;
+      if (!T.vaBene(p, ui.brand, ui.model)) return false;
       if (!q) return true;
-      return [p.name, p.brand, p.model, p.dimensions, p.clientNotes].filter(Boolean).join(' ').toLowerCase().includes(q);
+      return [p.name, p.brand, p.model, T.ricerca(p), p.dimensions, p.clientNotes].filter(Boolean).join(' ').toLowerCase().includes(q);
     }).sort((a, b) => String(a.brand || '').localeCompare(String(b.brand || '')) || String(a.name || '').localeCompare(String(b.name || '')));
   }
 
   function renderChips() {
     const all = A().clientParts();
-    const brands = [...new Set(all.map((p) => p.brand).filter(Boolean))].sort();
+    const brands = T.marche(all);
     $('sr-brands').innerHTML = [`<button type="button" class="sr-chip${!ui.brand ? ' is-on' : ''}" data-brand="">Tutte le marche</button>`]
       .concat(brands.map((b) => `<button type="button" class="sr-chip${ui.brand === b ? ' is-on' : ''}" data-brand="${esc(b)}">${esc(b)}</button>`)).join('');
-    const models = ui.brand ? [...new Set(all.filter((p) => p.brand === ui.brand).map((p) => p.model).filter(Boolean))].sort() : [];
+    const models = ui.brand ? T.modelli(all, ui.brand) : [];
     $('sr-models').innerHTML = models.length > 1
       ? [`<button type="button" class="sr-chip${!ui.model ? ' is-on' : ''}" data-model="">Tutti i modelli</button>`]
         .concat(models.map((m) => `<button type="button" class="sr-chip${ui.model === m ? ' is-on' : ''}" data-model="${esc(m)}">${esc(m)}</button>`)).join('')
@@ -203,7 +205,7 @@
     if (!p) return;
     ui.openId = id;
     const av = availability(p);
-    $('sr-d-compat').textContent = compat(p) ? `Compatibile con ${compat(p)}` : '';
+    $('sr-d-compat').textContent = compat(p) ? `Va bene per ${compat(p, 9)}` : '';
     $('sr-d-name').textContent = p.name || 'Ricambio';
     $('sr-d-avail').className = `sr-d-avail sr-avail is-${av.key}`;
     $('sr-d-avail').textContent = av.label;
@@ -213,6 +215,7 @@
     const rows = [
       ['Marca', p.brand],
       ['Modello / linea', p.model],
+      ['Va bene anche per', T.testo(T.altri(p))],
       ['Dimensioni', p.dimensions]
     ].filter((r) => r[1]);
     $('sr-d-specs').innerHTML = rows.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('');

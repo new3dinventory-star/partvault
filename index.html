@@ -24,9 +24,9 @@
   <meta name="format-detection" content="telephone=no">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://accounts.google.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' blob:; worker-src 'self' blob:; frame-src 'self' https://accounts.google.com; connect-src 'self' blob: data: https://script.google.com https://script.googleusercontent.com https://www.googleapis.com https://accounts.google.com https://generativelanguage.googleapis.com https://donkie.github.io https://world.openproductsfacts.org https://api.upcitemdb.com; object-src 'none'; base-uri 'self'; form-action 'self'">
   <link rel="preload" href="fonts/Archivo-Variable.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="app.css?v=9.4.0">
-  <link rel="stylesheet" href="look.css?v=9.4.0" media="screen">
-  <link rel="stylesheet" href="print.css?v=9.4.0" media="print">
+  <link rel="stylesheet" href="app.css?v=9.7.0">
+  <link rel="stylesheet" href="look.css?v=9.7.0" media="screen">
+  <link rel="stylesheet" href="print.css?v=9.7.0" media="print">
 </head>
 <body class="is-pwa">
 
@@ -62,7 +62,7 @@
         <div class="sidebar-brand-text" style="min-width:0; flex:1;">
           <div class="brand-name" id="brand-name-display">PartVault Studio</div>
           <div class="brand-meta">
-            <span class="ver-pill">v9.4.0</span>
+            <span class="ver-pill">v9.7.0</span>
             <span id="sidebar-operator-label" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">Operatore</span>
           </div>
         </div>
@@ -411,6 +411,7 @@
               <button type="button" class="seg-btn" data-qstatus="Pronto">Pronto</button>
               <button type="button" class="seg-btn" data-qstatus="Completato">Completati</button>
               <button type="button" class="seg-btn" data-qstatus="all">Tutti</button>
+              <button type="button" class="seg-btn" data-qstatus="storico">Storico</button>
             </div>
           </div>
 
@@ -874,14 +875,14 @@
                 <button type="button" id="btn-run-bridge-sync" class="btn btn-sm btn-primary">Sincronizza ora</button>
                 <button type="button" id="btn-save-sync-config" class="btn btn-sm">Salva configurazione</button>
                 <button type="button" id="btn-test-bridge" class="btn btn-sm">Testa connessione</button>
-                <button type="button" id="btn-copy-apps-script" class="btn btn-sm">Copia script v9.4.0 (.gs)</button>
+                <button type="button" id="btn-copy-apps-script" class="btn btn-sm">Copia script v9.6.0 (.gs)</button>
               </div>
 
               <details class="pv-adv-drawer">
                 <summary>Avanzate: guida installazione, struttura cartelle Drive &amp; recupero revisioni</summary>
                 <div class="pv-adv-drawer-body">
                   <div class="info-banner success" style="margin-bottom:10px;">
-                    <strong>Installazione Bridge (una volta sola):</strong> 1) Clicca <em>Copia script v9.4.0 (.gs)</em> &rarr; 2) Incollalo su <strong>script.google.com</strong> (imposta <code>SECRET_KEY</code>) &rarr; 3) <em>Deployment &rarr; app web</em> &rarr; 4) Incolla URL e chiave qui sopra.
+                    <strong>Installazione Bridge (una volta sola):</strong> 1) Clicca <em>Copia script v9.6.0 (.gs)</em> &rarr; 2) Incollalo su <strong>script.google.com</strong> (imposta <code>SECRET_KEY</code>) &rarr; 3) <em>Deployment &rarr; app web</em> &rarr; 4) Incolla URL e chiave qui sopra.
                   </div>
                   <div class="drive-tree-preview">
                     <div class="tree-box">
@@ -991,6 +992,13 @@
               <div class="form-group">
                 <label for="s-energy-rate">Tariffa corrente elettrica (€/kWh)</label>
                 <input id="s-energy-rate" class="form-control" type="number" inputmode="decimal" step="0.01" min="0" value="0.30">
+              </div>
+              <div class="form-group">
+                <label for="s-work-from">Qualcuno in officina <span class="opt">(per cambiare piatto)</span></label>
+                <div class="ore-officina">
+                  <span>dalle</span><select id="s-work-from" class="form-control" aria-label="Dalle ore"></select>
+                  <span>alle</span><select id="s-work-to" class="form-control" aria-label="Alle ore"></select>
+                </div>
               </div>
               <div class="form-group">
                 <label for="s-theme">Tema interfaccia</label>
@@ -1145,7 +1153,19 @@
                 </div>
               </div>
             </div>
-            <hr style="border:none; border-top:1px solid var(--border); margin:14px 0;">
+            <div id="copie-box" class="copie-box">
+              <div class="copie-testa">
+                <div>
+                  <strong>Copie automatiche</strong>
+                  <p id="copie-dove" class="form-hint"></p>
+                </div>
+                <label class="copie-interruttore"><input type="checkbox" id="copie-attive"> <span>Attive</span></label>
+              </div>
+              <ul id="copie-lista" class="copie-lista"></ul>
+              <p id="copie-vuote" class="form-hint">Ancora nessuna copia. La prima parte da sola nei prossimi minuti.</p>
+              <button type="button" id="btn-copia-ora" class="btn btn-sm">Fai una copia adesso</button>
+              <p class="form-hint">Contengono ricambi, ordini, bobine, stampanti, Kit e impostazioni. Foto e file 3D sono già su Drive uno per uno: per averli in un file solo usa <em>Esporta backup</em>.</p>
+            </div>
             <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
               <button type="button" id="btn-export-json" class="btn btn-sm btn-primary">Esporta backup (.zip)</button>
               <button type="button" id="btn-import-merge" class="btn btn-sm">Importa e unisci</button>
@@ -1232,6 +1252,10 @@
         <div class="editor-split" id="editor-split-root" data-ed-active-tab="general">
           <!-- LEFT COLUMN -->
           <div class="editor-main-col">
+            <button type="button" id="btn-mis-nuovo" class="mis-invito hidden" data-ed-panel="general">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h18v8H3zM7 8v3M11 8v4M15 8v3M19 8v4"/></svg>
+              <span><strong>Crealo dalle misure</strong><small>Boccole, distanziali, pulegge, tappi, paracolpi, pomelli</small></span>
+            </button>
             <!-- 01. Identità, Codice & Revisione -->
             <div class="studio-panel" data-ed-panel="general">
               <div class="panel-heading">
@@ -1281,6 +1305,40 @@
                   </div>
                 </div>
               </div>
+
+              <div class="att-anche" id="f-anche" role="group" aria-labelledby="f-anche-et">
+                <span class="att-anche-et" id="f-anche-et">Va bene anche per <span class="opt">(altri attrezzi che montano lo stesso pezzo)</span></span>
+                <div class="att-lista" id="f-anche-lista"></div>
+                <button type="button" class="btn btn-sm" id="btn-anche-nuovo">Aggiungi attrezzo</button>
+                <div class="att-nuovo hidden" id="f-anche-nuovo">
+                  <div class="form-grid">
+                    <div class="form-group">
+                      <label for="f-anche-marca">Marca</label>
+                      <div class="combobox">
+                        <div class="combobox-input-wrap">
+                          <input id="f-anche-marca" class="form-control" type="text" placeholder="Es. Technogym">
+                          <button type="button" id="f-anche-marca-toggle" class="combobox-toggle" aria-label="Menu marche"><svg class="ico ico-sm" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>
+                        </div>
+                        <div id="f-anche-marca-menu" class="combobox-menu hidden"></div>
+                      </div>
+                    </div>
+                    <div class="form-group">
+                      <label for="f-anche-modello">Modello <span class="opt">(vuoto: tutta la marca)</span></label>
+                      <div class="combobox">
+                        <div class="combobox-input-wrap">
+                          <input id="f-anche-modello" class="form-control" type="text" placeholder="Es. Selection">
+                          <button type="button" id="f-anche-modello-toggle" class="combobox-toggle" aria-label="Menu modelli"><svg class="ico ico-sm" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>
+                        </div>
+                        <div id="f-anche-modello-menu" class="combobox-menu hidden"></div>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="att-nuovo-azioni">
+                    <button type="button" class="btn btn-sm" id="btn-anche-annulla">Annulla</button>
+                    <button type="button" class="btn btn-sm btn-primary" id="btn-anche-ok">Aggiungi</button>
+                  </div>
+                </div>
+              </div>
             </div>
 
             <!-- 02. Specifiche di Stampa & Link CAD -->
@@ -1291,7 +1349,7 @@
               </div>
               <div class="form-grid-4">
                 <div class="form-group">
-                  <label for="f-material">Materiale consigliato</label>
+                  <label for="f-material">Materiale</label>
                   <div class="combobox">
                     <div class="combobox-input-wrap">
                       <input id="f-material" class="form-control" type="text" placeholder="Es. PETG, ASA, TPU...">
@@ -1326,6 +1384,30 @@
                   <label for="f-dimensions">Misure <span class="opt">(opz.)</span></label>
                   <input id="f-dimensions" class="form-control" type="text" placeholder="Ø 90×24 mm">
                 </div>
+              </div>
+
+              <div class="piatto-riga">
+                <div class="form-group">
+                  <label for="f-plate-pieces">Pezzi per piatto <span class="opt">(opz.)</span></label>
+                  <div class="input-row">
+                    <input id="f-plate-pieces" class="form-control" type="number" inputmode="numeric" min="1" step="1" placeholder="Es. 6">
+                    <button type="button" class="btn btn-sm hidden" id="btn-plate-stima"></button>
+                  </div>
+                </div>
+                <div class="form-group">
+                  <label for="f-plate-h">Tempo a piatto pieno <span class="opt">(opz.)</span></label>
+                  <div class="time-pair">
+                    <div class="unit-wrap">
+                      <input id="f-plate-h" class="form-control" type="number" inputmode="numeric" min="0" max="999" step="1" placeholder="0">
+                      <span class="unit-lbl">h</span>
+                    </div>
+                    <div class="unit-wrap">
+                      <input id="f-plate-m" class="form-control" type="number" inputmode="numeric" min="0" max="9999" step="1" placeholder="0" aria-label="Minuti a piatto pieno">
+                      <span class="unit-lbl">m</span>
+                    </div>
+                  </div>
+                </div>
+                <p class="piatto-conto" id="f-plate-conto" aria-live="polite"></p>
               </div>
 
               <div class="form-group" style="margin-top:8px;">
@@ -1464,7 +1546,10 @@
               <div class="form-grid-3">
                 <div class="form-group">
                   <label for="f-stock">Pezzi pronti a scaffale</label>
-                  <input id="f-stock" class="form-control" type="number" inputmode="numeric" min="0" step="1" placeholder="Es. 4">
+                  <div class="input-row">
+                    <input id="f-stock" class="form-control" type="number" inputmode="numeric" min="0" step="1" placeholder="Es. 4">
+                    <button type="button" id="btn-f-movimenti" class="btn btn-xs" title="Carichi e scarichi di questo ricambio">Movimenti</button>
+                  </div>
                 </div>
                 <div class="form-group">
                   <label for="f-stock-min">Soglia scorta minima</label>
@@ -1590,6 +1675,10 @@
                   <div>Trascina <strong>.3mf / .stl / .f3d / .step</strong> qui</div>
                   <div class="dropzone-hint">I <code>.3mf</code> estraggono peso, tempo, materiale e 3D; i <code>.f3d</code> estraggono nome e anteprima Fusion.</div>
                   <input id="attach-input" type="file" multiple class="hidden">
+                </div>
+                <div id="f-misure" class="mis-legame hidden">
+                  <span><strong id="f-misure-tipo"></strong><small id="f-misure-testo"></small></span>
+                  <button type="button" class="btn btn-sm" id="btn-f-misure">Cambia misure</button>
                 </div>
                 <div id="attach-archive-bar" class="archive-filter-bar hidden">
                   <span id="attach-rev-summary">File attivi</span>
@@ -1890,6 +1979,7 @@
             <div id="psm-status-wrap" style="margin-bottom:6px;"></div>
             <h2 id="psm-name" class="psm-name"></h2>
             <div id="psm-brand-model" class="psm-brand-model"></div>
+            <p id="psm-anche" class="psm-anche hidden"></p>
 
             <div class="psm-kpi-strip">
               <div class="psm-kpi">
@@ -1901,7 +1991,7 @@
                 <strong id="psm-cost-margin" class="psm-kpi-val">—</strong>
               </div>
               <div class="psm-kpi psm-kpi-stock">
-                <span class="psm-kpi-lbl">Giacenza</span>
+                <button type="button" id="btn-psm-movimenti" class="psm-kpi-lbl psm-kpi-apri" title="Carichi e scarichi">Giacenza e movimenti</button>
                 <div class="psm-stock-stepper">
                   <button type="button" id="btn-psm-stock-dec" class="stock-step-btn" title="Rimuovi 1 pezzo" aria-label="Rimuovi 1 pezzo">−</button>
                   <strong id="psm-stock-val" class="psm-kpi-val">0</strong>
@@ -1916,10 +2006,13 @@
                 <tr id="psm-row-filament"><td>Filamento</td><td id="psm-spec-filament"></td></tr>
                 <tr id="psm-row-printer"><td>Stampante</td><td id="psm-spec-printer"></td></tr>
                 <tr id="psm-row-time"><td>Tempo stampa</td><td id="psm-spec-time"></td></tr>
+                <tr id="psm-row-plate"><td>Piatto pieno</td><td id="psm-spec-plate"></td></tr>
                 <tr id="psm-row-weight"><td>Peso</td><td id="psm-spec-weight"></td></tr>
                 <tr id="psm-row-dims"><td>Misure</td><td id="psm-spec-dims"></td></tr>
+                <tr id="psm-row-misure"><td>Su misura</td><td><span id="psm-spec-misure"></span> <button type="button" class="mis-link" id="btn-psm-misure">Cambia misure</button></td></tr>
                 <tr id="psm-row-loc"><td>Posizione</td><td id="psm-spec-loc"></td></tr>
                 <tr id="psm-row-files"><td>Allegati</td><td id="psm-spec-files"></td></tr>
+                <tr id="psm-row-fallite"><td>Stampe fallite</td><td id="psm-spec-fallite"></td></tr>
               </tbody>
             </table>
 
@@ -1999,6 +2092,10 @@
               <div class="client-meta-tile" id="cm-row-model">
                 <span class="client-meta-lbl">Modello / Linea</span>
                 <strong class="client-meta-val" id="cm-spec-model">—</strong>
+              </div>
+              <div class="client-meta-tile" id="cm-row-anche">
+                <span class="client-meta-lbl">Va bene anche per</span>
+                <strong class="client-meta-val" id="cm-spec-anche"></strong>
               </div>
               <div class="client-meta-tile" id="cm-row-dims">
                 <span class="client-meta-lbl">Dimensioni</span>
@@ -2354,6 +2451,161 @@
 
 
   <!-- =========================================================
+       MOVIMENTI DI MAGAZZINO (ricambi e bobine)
+  ========================================================== -->
+  <div id="mov-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Movimenti di magazzino">
+    <div class="modal modal-sm" style="max-width:520px;">
+      <div class="modal-header">
+        <h3 class="modal-title">
+          <span>Movimenti</span>
+          <span id="mov-code" class="id-chip"></span>
+        </h3>
+        <button type="button" class="btn btn-sm" data-close-modal="mov-modal">Chiudi</button>
+      </div>
+      <div class="modal-body">
+        <div class="mov-testa">
+          <div id="mov-nome" class="mov-nome"></div>
+          <div class="mov-ora" aria-live="polite"><strong id="mov-tot">0</strong> <span id="mov-unita">pezzi</span></div>
+        </div>
+        <form id="mov-form" class="mov-form" autocomplete="off">
+          <div class="segmented mov-verso" id="mov-verso" role="group" aria-label="Tipo di movimento">
+            <button type="button" class="seg-btn active" data-verso="piu" aria-pressed="true">Carico</button>
+            <button type="button" class="seg-btn" data-verso="meno" aria-pressed="false">Scarico</button>
+            <button type="button" class="seg-btn" data-verso="conta" aria-pressed="false">Conta</button>
+          </div>
+          <div class="form-group">
+            <label for="mov-qta" id="mov-qta-et">Pezzi</label>
+            <div class="mov-qta">
+              <button type="button" class="stock-step-btn" data-passo="-1" aria-label="Meno">−</button>
+              <input id="mov-qta" class="form-control" type="number" inputmode="decimal" min="0" step="any">
+              <button type="button" class="stock-step-btn" data-passo="1" aria-label="Più">+</button>
+            </div>
+          </div>
+          <div id="mov-voci" class="mov-voci" role="group" aria-label="Motivo"></div>
+          <button type="button" id="mov-bilancia" class="btn hidden">Pesa sulla bilancia</button>
+          <div class="form-group">
+            <label for="mov-nota">Nota <span class="opt">(opz.)</span></label>
+            <input id="mov-nota" class="form-control" type="text" maxlength="80" placeholder="Es. per Mario, cassetto B2">
+          </div>
+          <button type="submit" id="mov-salva" class="btn btn-primary">Carica</button>
+        </form>
+        <h4 class="mov-titolo">Cosa è successo</h4>
+        <p id="mov-vuota" class="mov-vuota">Ancora nessun movimento. Da ora ogni carico e scarico resta scritto qui, con chi l'ha fatto e quando.</p>
+        <ol id="mov-lista" class="mov-lista"></ol>
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================================================
+       PEZZO SU MISURA (v9.7): misure del calibro, disegno quotato, file e scheda
+  ========================================================== -->
+  <div id="mis-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="mis-titolo" style="z-index:186;" data-passo="tipo">
+    <div class="modal mis-foglio">
+      <div class="modal-header">
+        <h3 class="modal-title">
+          <span id="mis-titolo">Pezzo su misura</span>
+          <span id="mis-codice" class="id-chip"></span>
+        </h3>
+        <button type="button" class="btn btn-sm" id="mis-chiudi" data-close-modal="mis-modal">Chiudi</button>
+      </div>
+      <div class="modal-body mis-corpo">
+        <div class="mis-passo-tipo">
+          <p class="mis-intro">Scegli il tipo, scrivi le misure prese col calibro e ottieni il file da stampare. Al gioco ci pensa la ricetta.</p>
+          <div id="mis-tipi" class="mis-tipi"></div>
+        </div>
+        <div class="mis-passo-misure">
+          <div class="mis-vista">
+            <div class="mis-tavola">
+              <div id="mis-disegno" class="mis-disegno"></div>
+              <canvas id="mis-3d" class="mis-3d hidden" aria-label="Anteprima 3D, si gira col dito"></canvas>
+              <div id="mis-carico" class="mis-carico hidden" role="status">Preparo il pezzo…</div>
+              <div id="mis-viste" class="segmented mis-viste" role="group" aria-label="Vista">
+                <button type="button" class="seg-btn active" data-vista="sezione" aria-pressed="true">Sezione</button>
+                <button type="button" class="seg-btn hidden" data-vista="sopra" aria-pressed="false">Da sopra</button>
+                <button type="button" class="seg-btn" data-vista="3d" aria-pressed="false">3D</button>
+              </div>
+            </div>
+            <dl class="mis-numeri">
+              <div><dt>Ingombro</dt><dd id="mis-n-ingombro">—</dd></div>
+              <div><dt>Peso</dt><dd id="mis-n-peso">—</dd></div>
+              <div><dt>Tempo</dt><dd id="mis-n-tempo">—</dd></div>
+              <div><dt>Filamento</dt><dd id="mis-n-costo">—</dd></div>
+            </dl>
+          </div>
+          <form id="mis-form" class="mis-form" autocomplete="off" onsubmit="return false">
+            <div id="mis-campi" class="mis-campi"></div>
+            <ul id="mis-avvisi" class="mis-avvisi" aria-live="polite"></ul>
+            <div class="mis-stampa">
+              <div class="form-group">
+                <label for="mis-materiale">Materiale</label>
+                <select id="mis-materiale" class="form-control"></select>
+              </div>
+              <div class="form-group">
+                <label for="mis-riempimento">Riempimento</label>
+                <select id="mis-riempimento" class="form-control">
+                  <option value="15">15%, leggero</option>
+                  <option value="30">30%, normale</option>
+                  <option value="50">50%, robusto</option>
+                  <option value="100">100%, pieno</option>
+                </select>
+              </div>
+              <p class="mis-aiuto">Peso, tempo e costo sono stime, con 4 pareti: quelli veri li dà Bambu Studio.</p>
+            </div>
+          </form>
+        </div>
+      </div>
+      <div class="modal-footer mis-piede">
+        <button type="button" class="btn" id="mis-cambia-tipo">Altro tipo</button>
+        <button type="button" class="btn" id="mis-scarica" data-fil-menu-anchor>Scarica</button>
+        <button type="button" class="btn btn-primary" id="mis-crea">Crea la scheda</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================================================
+       STAMPA FALLITA (v9.6): quanto era avanti, quanto filamento è andato, perché
+  ========================================================== -->
+  <div id="fallita-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="fal-titolo" style="z-index:188;">
+    <div class="modal modal-sm" style="max-width:520px;">
+      <div class="modal-header">
+        <h3 class="modal-title">
+          <span id="fal-titolo">Stampa fallita</span>
+          <span id="fal-code" class="id-chip"></span>
+        </h3>
+        <button type="button" class="btn btn-sm" data-close-modal="fallita-modal">Chiudi</button>
+      </div>
+      <form id="fal-form" class="modal-body fal-form" autocomplete="off">
+        <div class="fal-testa">
+          <div class="fal-pezzo" id="fal-pezzo" aria-hidden="true"><i></i></div>
+          <div class="fal-quanto">
+            <div class="fal-nome" id="fal-nome"></div>
+            <label for="fal-pct">Era arrivata al <output id="fal-pct-val" for="fal-pct">50%</output></label>
+            <input id="fal-pct" type="range" min="1" max="100" step="1" value="50">
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="fal-g">Filamento buttato (grammi)</label>
+          <input id="fal-g" class="form-control" type="number" inputmode="decimal" min="0" step="0.1" aria-describedby="fal-bobina">
+          <p class="fal-sotto" id="fal-bobina"></p>
+        </div>
+        <div class="form-group">
+          <span class="fal-et" id="fal-perche-et">Perché</span>
+          <div id="fal-motivi" class="mov-voci" role="group" aria-labelledby="fal-perche-et"></div>
+        </div>
+        <div class="form-group">
+          <label for="fal-nota">Cosa cambiare la prossima volta <span class="opt">(opz.)</span></label>
+          <input id="fal-nota" class="form-control" type="text" maxlength="120" placeholder="Es. brim da 5 mm, piatto a 65 °C" aria-describedby="fal-nota-sotto">
+          <p class="fal-sotto" id="fal-nota-sotto">Lo rivedi quando avvii di nuovo questo ricambio.</p>
+        </div>
+        <div class="fal-azioni">
+          <button type="button" class="btn" id="fal-coda">Segna e rimetti in coda</button>
+          <button type="submit" class="btn btn-primary" id="fal-ristampa">Segna e ristampa</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- =========================================================
        THERMAL & A4 QR LABEL PRINT MODAL (50x30 / 62x29 / 57x32 / A4 — v4.3)
   ========================================================== -->
   <div id="label-print-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Stampa Etichette QR">
@@ -2457,8 +2709,12 @@
       <form id="queue-form" class="modal-body" autocomplete="off">
         <div class="qm-summary-strip" id="jq-live-summary">
           <div class="qm-sum-cell">
-            <span class="qm-sum-lbl">Tempo totale</span>
+            <span class="qm-sum-lbl" id="jq-est-time-et">Tempo totale</span>
             <strong id="jq-est-time" class="qm-sum-val">—</strong>
+          </div>
+          <div class="qm-sum-cell">
+            <span class="qm-sum-lbl">Pronto</span>
+            <strong id="jq-est-fine" class="qm-sum-val">—</strong>
           </div>
           <div class="qm-sum-cell">
             <span class="qm-sum-lbl">Filamento stimato</span>
@@ -2534,6 +2790,7 @@
                 <button type="button" class="btn btn-xs btn-ghost" data-due-clear="1" title="Rimuovi scadenza">×</button>
               </div>
             </div>
+            <p class="qm-tardi hidden" id="jq-tardi" role="status"></p>
           </div>
 
           <div class="form-group full">
@@ -2813,7 +3070,7 @@
             </div>
           </div>
           <div class="form-group">
-            <label for="qbm-price">Prezzo totale Kit (€) <span class="opt">(opz. — vuoto = somma pezzi)</span></label>
+            <label for="qbm-price">Prezzo di un kit (€) <span class="opt">(vuoto = somma dei pezzi)</span></label>
             <input id="qbm-price" class="form-control" type="number" inputmode="decimal" step="0.50" min="0" placeholder="Auto">
           </div>
           <div class="form-group">
@@ -2994,26 +3251,33 @@
   <div id="toast-container" class="toast-container"></div>
 
   <!-- External MV3 Scripts -->
-  <script src="platform.js?v=9.4.0"></script>
-  <script src="db.js?v=9.4.0"></script>
-  <script src="combobox.js?v=9.4.0"></script>
-  <script src="parser3mf.js?v=9.4.0"></script>
-  <script src="viewer3d.js?v=9.4.0"></script>
-  <script src="qrcode.js?v=9.4.0"></script>
-  <script src="fuzzy_search.js?v=9.4.0"></script>
-  <script src="sync_merge.js?v=9.4.0"></script>
-  <script src="drive_sync.js?v=9.4.0"></script>
-  <script src="spool_codes.js?v=9.4.0"></script>
-  <script src="spoolmandb.js?v=9.4.0"></script>
-  <script src="team_config.js?v=9.4.0"></script>
-  <script src="app.js?v=9.4.0"></script>
+  <script src="platform.js?v=9.7.0"></script>
+  <script src="db.js?v=9.7.0"></script>
+  <script src="combobox.js?v=9.7.0"></script>
+  <script src="parser3mf.js?v=9.7.0"></script>
+  <script src="viewer3d.js?v=9.7.0"></script>
+  <script src="qrcode.js?v=9.7.0"></script>
+  <script src="fuzzy_search.js?v=9.7.0"></script>
+  <script src="movimenti.js?v=9.7.0"></script>
+  <script src="attrezzi.js?v=9.7.0"></script>
+  <script src="pezzi_ricette.js?v=9.7.0"></script>
+  <script src="piatti.js?v=9.7.0"></script>
+  <script src="sync_merge.js?v=9.7.0"></script>
+  <script src="drive_sync.js?v=9.7.0"></script>
+  <script src="spool_codes.js?v=9.7.0"></script>
+  <script src="spoolmandb.js?v=9.7.0"></script>
+  <script src="team_config.js?v=9.7.0"></script>
+  <script src="app.js?v=9.7.0"></script>
+  <script src="magazzino.js?v=9.7.0"></script>
+  <script src="pezzi.js?v=9.7.0"></script>
+  <script src="copie.js?v=9.7.0"></script>
   <!-- v9.3.13 Instant App: qr_decoder, barcode1d, color_matcher, spool_recognizer, client_card_share caricati on-demand da PVLazy -->
-  <script src="pwa.js?v=9.4.0"></script>
-  <script src="layout_v8.js?v=9.4.0"></script>
-  <script src="bambu_bridge.js?v=9.4.0"></script>
-  <script src="updater.js?v=9.4.0"></script>
-  <script src="dashboard.js?v=9.4.0"></script>
-  <script src="showroom.js?v=9.4.0"></script>
-  <script src="motion.js?v=9.4.0"></script>
+  <script src="pwa.js?v=9.7.0"></script>
+  <script src="layout_v8.js?v=9.7.0"></script>
+  <script src="bambu_bridge.js?v=9.7.0"></script>
+  <script src="updater.js?v=9.7.0"></script>
+  <script src="dashboard.js?v=9.7.0"></script>
+  <script src="showroom.js?v=9.7.0"></script>
+  <script src="motion.js?v=9.7.0"></script>
 </body>
 </html>

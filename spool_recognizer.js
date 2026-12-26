@@ -25,7 +25,8 @@ window.PVSpoolRecognizer = (() => {
   const st = {
     aperto: false, fase: '', tab: 'local', stream: null, torcia: false, giro: null, quieto: 0, autoScatto: true, ultimoCodice: '',
     foto: null, piccola: null, lettura: null, fatti: null, colore: null, codici: [], esito: null, memorie: null, bobine: [],
-    onClose: null, ocr: null, ocrModo: '', turno: 0, nfc: null, voce: null, wake: null, detector: null, liveCodice: '', liveVolte: 0
+    onClose: null, ocr: null, ocrModo: '', turno: 0, nfc: null, voce: null, wake: null, detector: null, liveCodice: '', liveVolte: 0,
+    impronta: null, giaVista: null, scritto: false
   };
 
   const azioni = () => window.PartVaultSpoolActions || {};
@@ -142,6 +143,7 @@ window.PVSpoolRecognizer = (() => {
     $('rb-foto').classList.add('hidden');
     $('rb-video').classList.remove('hidden');
     st.autoScatto = true;
+    st.scritto = false;
     st.quieto = 0;
     const niente = (t) => {
       senza.classList.remove('hidden');
@@ -230,6 +232,23 @@ window.PVSpoolRecognizer = (() => {
     return n ? s / n : 0;
   }
 
+  // L'inquadratura in 12 x 12 quadretti di luce, per capire se è ancora la stessa di prima
+  function impronta(im) {
+    const N = 12;
+    const s = new Float32Array(N * N);
+    const n = new Float32Array(N * N);
+    for (let y = 0; y < im.height; y += 4) {
+      for (let x = 0; x < im.width; x += 4) {
+        const o = (y * im.width + x) * 4;
+        const q = Math.floor((y * N) / im.height) * N + Math.floor((x * N) / im.width);
+        s[q] += im.data[o] * 0.3 + im.data[o + 1] * 0.59 + im.data[o + 2] * 0.11;
+        n[q]++;
+      }
+    }
+    return s.map((v, i) => v / Math.max(1, n[i]));
+  }
+  const cambiata = (a, b) => a.reduce((t, v, i) => t + Math.abs(v - b[i]), 0) / a.length > 14;
+
   // Ogni mezzo secondo guarda l'inquadratura e dice una cosa sola da correggere.
   // Tre inquadrature buone di fila: scatta da sola. L'anello del pulsante mostra a che punto è.
   async function guida() {
@@ -241,16 +260,21 @@ window.PVSpoolRecognizer = (() => {
       let lum = 0;
       for (let i = 0; i < im.data.length; i += 64) lum += im.data[i + 1];
       lum /= im.data.length / 64;
-      const et = E.trovaEtichetta(im);
+      const et = await fuori('trovaEtichetta', { width: im.width, height: im.height, data: im.data });
+      if (!st.aperto || st.fase !== 'mira' || !st.stream) return;
       const v = et && et.viste[0];
       const quota = v ? v.w / Math.max(im.width, im.height) : 0;
       const centro = v ? Math.hypot(v.cx / im.width - 0.5, v.cy / im.height - 0.5) : 1;
+      st.impronta = impronta(im);
+      // Dopo "Altra bobina" aspetta che cambi l'inquadratura, altrimenti rifotografa quella di prima
+      if (st.giaVista && (!v || cambiata(st.impronta, st.giaVista))) st.giaVista = null;
       let bene = false;
       if (lum < 34) consiglio(st.torcia || $('rb-torcia').classList.contains('hidden') ? 'Serve più luce' : 'Troppo buio: accendi la torcia', 'male');
       else if (!v) consiglio("Inquadra l'etichetta della bobina");
       else if (quota < 0.24) consiglio('Avvicinati un po\'', 'quasi');
       else if (quota > 1.05) consiglio('Allontanati un po\'', 'quasi');
       else if (centro > 0.3) consiglio("Porta l'etichetta al centro", 'quasi');
+      else if (st.giaVista) consiglio('Inquadra la prossima bobina, oppure scatta tu', 'quasi');
       else { bene = true; consiglio('Fermo così', 'bene'); }
       disegnaRiquadro(v, im.width, im.height);
       st.quieto = bene && st.autoScatto ? st.quieto + 1 : 0;
@@ -307,11 +331,66 @@ window.PVSpoolRecognizer = (() => {
     if (st.detector) {
       try { for (const h of await st.detector.detect(canvas)) if (h.rawValue) out.push(h.rawValue); } catch { /* si passa ai lettori interni */ }
     }
-    if (!out.length && im) {
+    if (!out.length && im) out.push(...await fuori('codici', im, aFondo));
+    return [...new Set(out)];
+  }
+
+  // ===========================================================================
+  // I calcoli pesanti girano in spool_worker.js: lo schermo resta libero.
+  // Dove i worker non ci sono si fanno qui, come prima.
+  // ===========================================================================
+  const VERSIONE = (() => { try { return new URL(document.currentScript.src).search; } catch { return ''; } })();
+  const operaio = { w: null, rotto: false, attese: new Map(), n: 0, foto: null };
+  const QUI = {
+    foto: () => {},
+    riduci: (lato) => E.riduci(operaio.foto, lato),
+    trovaEtichetta: (im) => E.trovaEtichetta(im),
+    coloriAttorno: (im, et) => E.coloriAttorno(im, et),
+    leggiEtichetta: (opz) => E.leggiEtichetta(operaio.foto, leggi, opz),
+    codici: (im, aFondo) => {
+      const out = [];
       try { const q = window.QRCodeDecoder && window.QRCodeDecoder.decode(im.data, im.width, im.height); if (q && q.data) out.push(q.data); } catch { /* nessun QR */ }
       if (aFondo) { try { const b = window.Barcode1DDecoder && window.Barcode1DDecoder.decodeImageData(im.data, im.width, im.height, null); if (b && b.code) out.push(b.code); } catch { /* nessun codice a barre */ } }
+      return out;
     }
-    return [...new Set(out)];
+  };
+  function licenzia(rotto) {
+    if (rotto) operaio.rotto = true;
+    if (operaio.w) operaio.w.terminate();
+    operaio.w = null;
+    for (const a of operaio.attese.values()) { if (rotto) a.rifai(); else a.no(new Error('chiuso')); }
+    operaio.attese.clear();
+  }
+  function assumi() {
+    if (operaio.w || operaio.rotto || typeof Worker !== 'function') return operaio.w;
+    try {
+      const w = new Worker('spool_worker.js' + VERSIONE);
+      w.onmessage = async (ev) => {
+        const m = ev.data;
+        if (m.leggi) {
+          try { w.postMessage({ letto: m.leggi, r: await leggi(m.im, m.modo) }); } catch (e) { w.postMessage({ letto: m.leggi, errore: (e && e.message) || String(e) }); }
+          return;
+        }
+        const a = operaio.attese.get(m.id);
+        operaio.attese.delete(m.id);
+        if (a) { if (m.errore) a.no(new Error(m.errore)); else a.ok(m.r); }
+      };
+      w.onerror = (e) => { if (e.preventDefault) e.preventDefault(); if (operaio.w === w) licenzia(true); };
+      operaio.w = w;
+      if (operaio.foto) w.postMessage({ id: 0, op: 'foto', args: [operaio.foto] });
+    } catch { operaio.rotto = true; }
+    return operaio.w;
+  }
+  async function fuori(op, ...args) {
+    if (op === 'foto') operaio.foto = args[0];
+    const w = assumi();
+    if (!w) return QUI[op](...args);
+    return new Promise((ok, no) => {
+      const id = ++operaio.n;
+      // se il worker si rompe a metà, il calcolo si rifà qui
+      operaio.attese.set(id, { ok, no, rifai: () => { Promise.resolve().then(() => QUI[op](...args)).then(ok, no); } });
+      w.postMessage({ id, op, args });
+    });
   }
 
   // ===========================================================================
@@ -518,14 +597,14 @@ window.PVSpoolRecognizer = (() => {
     await attendi(30); // la foto ferma si vede subito
     try {
       const im = dati(c);
-      const lato = 760;
-      const piccola = E.riduci(im, lato);
-      const et = E.trovaEtichetta(piccola);
+      await fuori('foto', { width: im.width, height: im.height, data: im.data });
+      const piccola = await fuori('riduci', 760);
+      const et = await fuori('trovaEtichetta', piccola);
       if (!valido()) return;
       disegnaRiquadro(et && et.viste[0], piccola.width, piccola.height);
 
       // 1. codici: se uno è già su una bobina non serve altro
-      const trovati = [...codiciNoti, ...(await codiciIn(c, E.riduci(im, 1100), true)).map(interpreta)];
+      const trovati = [...codiciNoti, ...(await codiciIn(c, await fuori('riduci', 1100), true)).map(interpreta)];
       if (et && !trovati.length) {
         const r = ritaglio(c, et.viste[0], Math.max(piccola.width, piccola.height));
         trovati.push(...(await codiciIn(r, dati(r), true)).map(interpreta));
@@ -551,7 +630,7 @@ window.PVSpoolRecognizer = (() => {
         })()
         : Promise.resolve();
       const daTelefono = (async () => {
-        try { locale = await E.leggiEtichetta(im, leggi, { marcheNote: marche }); } catch (e) { errore = errore || e; }
+        try { locale = await fuori('leggiEtichetta', { marcheNote: marche }); } catch (e) { errore = errore || e; }
       })();
       const valuta = () => {
         const testo = [testoAi(ai), locale ? locale.fatti.testo : ''].filter(Boolean).join('\n');
@@ -560,9 +639,11 @@ window.PVSpoolRecognizer = (() => {
         if (ai && ai.marca && !st.fatti.marca) st.fatti.marca = { v: String(ai.marca).trim(), q: 0.85 };
       };
       daTelefono.then(() => { if (valido()) passo(2); });
-      const colore = daTelefono.then(() => {
+      const colore = daTelefono.then(async () => {
+        const visto = await fuori('coloriAttorno', piccola, (locale && locale.etichetta) || et);
+        if (!valido()) return;
         st.piccola = piccola;
-        st.colore = E.coloriAttorno(piccola, (locale && locale.etichetta) || et);
+        st.colore = visto;
       });
       await colore;
       if (!valido()) return;
@@ -802,26 +883,28 @@ window.PVSpoolRecognizer = (() => {
     else if (fai === 'uso') { if (A.setInUse) await A.setInUse(f.id); close(); }
     else if (fai === 'copia') {
       close();
-      if (A.openNewPrefilled) A.openNewPrefilled({ model: f.model || '', type: f.type || '', colorName: f.colorName || '', colorHex: f.colorHex || '#1a1d22', initialGrams: f.initialGrams || 1000, tareGrams: f.tareGrams, pricePerKg: f.pricePerKg, barcode: f.barcode || '', purchaseUrl: f.purchaseUrl || '', notes: '' });
+      if (A.openNewPrefilled) A.openNewPrefilled({ model: f.model || '', type: f.type || '', colorName: f.colorName || '', colorHex: f.colorHex || '#1a1d22', initialGrams: f.initialGrams || 1000, tareGrams: f.tareGrams, pricePerKg: f.pricePerKg, barcode: f.barcode || '', purchaseUrl: f.purchaseUrl || '', location: f.location || '', lowThresholdGrams: f.lowThresholdGrams, notes: '' });
     }
   }
 
   // Quello che si conferma a mano resta: il codice a barre va sulla bobina (e si sincronizza con gli
   // altri dispositivi), le parole dell'etichetta restano su questo.
   const COMUNI = new Set('the and for with from filament filaments diameter weight net gross color colour temp temperature printing print nozzle bed length made china mm kg code batch date material recommended speed drying'.split(' '));
+  const MEMORIA = 'pv_etichette_viste_v2'; // la prima versione teneva anche marca e materiale: si riparte
   async function impara(x) {
     const bar = st.codici.find((c) => /^\d{8,14}$/.test(c));
     if (bar && !E.haCodice(x.bobina, bar) && azioni().bindBarcodeToSpool) {
       try { await azioni().bindBarcodeToSpool(x.bobina.id, bar); await caricaBobine(); } catch { /* si può rifare */ }
     }
-    const parole = [...new Set(((st.fatti && st.fatti.letti) || []).filter((t) => t.length >= 3 && !COMUNI.has(t) && !/^\d+$/.test(t)))].slice(0, 26);
+    // Si impara da un'etichetta fotografata, non da una ricerca scritta o dettata
+    const parole = st.scritto ? [] : [...new Set(((st.fatti && st.fatti.letti) || []).filter((t) => !COMUNI.has(t) && !E.parolaGenerica(t)))].slice(0, 26);
     if (parole.length >= 2) {
       const m = st.memorie || {};
       const gia = m[x.chiave] || [];
       const insieme = gia.filter((t) => parole.includes(t));
       m[x.chiave] = (insieme.length >= 4 ? insieme : [...new Set([...insieme, ...parole])]).slice(0, 26);
       st.memorie = m;
-      if (typeof PartDB !== 'undefined' && PartDB.setCache) PartDB.setCache('pv_etichette_viste_v1', m);
+      if (typeof PartDB !== 'undefined' && PartDB.setCache) PartDB.setCache(MEMORIA, m);
     }
     vibra([10, 30, 10]);
   }
@@ -888,6 +971,7 @@ window.PVSpoolRecognizer = (() => {
   function cercaTesto(v) {
     st.codici = [interpreta(v)];
     st.colore = null;
+    st.scritto = true;
     st.fatti = E.leggiFatti(v, { marcheNote: [...new Set(st.bobine.map((b) => b.model).filter(Boolean))] });
     confronta();
   }
@@ -983,6 +1067,7 @@ window.PVSpoolRecognizer = (() => {
 
   function ricomincia() {
     st.turno++;
+    st.giaVista = st.impronta || null;
     fermaNfc();
     $('rb-foglio').innerHTML = '';
     disegnaRiquadro(null);
@@ -996,6 +1081,8 @@ window.PVSpoolRecognizer = (() => {
     st.tab = tab === 'register' ? 'register' : 'local';
     st.onClose = typeof onClose === 'function' ? onClose : null;
     st.liveCodice = '';
+    st.impronta = null;
+    st.giaVista = null;
     $('rb-foglio').innerHTML = '';
     disegnaRiquadro(null);
     $('pv-spool-rec').classList.remove('hidden');
@@ -1003,7 +1090,7 @@ window.PVSpoolRecognizer = (() => {
     if ('wakeLock' in navigator && !st.wake) navigator.wakeLock.request('screen').then((w) => { if (st.aperto) st.wake = w; else w.release(); }).catch(() => {});
     await caricaBobine();
     if (!st.memorie) {
-      const m = typeof PartDB !== 'undefined' && PartDB.getCache ? await PartDB.getCache('pv_etichette_viste_v1') : null;
+      const m = typeof PartDB !== 'undefined' && PartDB.getCache ? await PartDB.getCache(MEMORIA) : null;
       st.memorie = (m && m.value) || {};
     }
     lettore().catch(() => { /* si riprova allo scatto, con il messaggio giusto */ });
@@ -1021,10 +1108,11 @@ window.PVSpoolRecognizer = (() => {
     if (st.wake) { st.wake.release().catch(() => {}); st.wake = null; }
     st.foto = null;
     st.piccola = null;
+    operaio.foto = null;
     $('pv-spool-rec').classList.add('hidden');
     if (window.PVSyncThemeColor) window.PVSyncThemeColor();
     // Il lettore tiene occupata parecchia memoria: dopo un po' si libera.
-    setTimeout(() => { if (!st.aperto && st.ocr) { const w = st.ocr; st.ocr = null; w.terminate().catch(() => {}); } }, 90000);
+    setTimeout(() => { if (!st.aperto) licenzia(false); if (!st.aperto && st.ocr) { const w = st.ocr; st.ocr = null; w.terminate().catch(() => {}); } }, 90000);
     if (st.onClose) { try { st.onClose(); } catch { /* gestito da chi ha aperto */ } }
   }
 

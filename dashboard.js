@@ -26,11 +26,10 @@
     return d.toDateString() === today.toDateString() ? HM.format(d) : WD_HM.format(d);
   }
 
-  function jobMinutes(j) {
-    const unit = Number(j.unitMinutes) || 0;
-    const qty = Math.max(1, Number(j.qty) || 1);
-    return unit * qty;
-  }
+  // L'ordine in piatti (conti in piatti.js). Qui serve sempre quello che resta da stampare.
+  const plan = (j) => window.PVApp.pianoOrdine(j);
+  const jobMinutes = (j) => (j.fromStock ? 0 : plan(j).restanti);
+  const plateNote = (j) => { const p = plan(j); return p.piatti > 1 ? `piatto ${p.attuale} di ${p.piatti}` : ''; };
 
   // Quando è partita la stampa: l'ora segnata all'avvio (dalla 9.4.0) o l'ultima modifica dell'ordine.
   function startOf(j) {
@@ -50,7 +49,7 @@
       const layer = Number(snap.totalLayerNum) > 0 ? `strato ${snap.layerNum} di ${snap.totalLayerNum}` : '';
       return { pct, left, end: now + left * 60000, live: true, paused: gs === 'PAUSE', layer };
     }
-    const tot = jobMinutes(j);
+    const tot = plan(j).minutiAttuale;
     if (!tot) return { pct: 0, left: 0, end: 0, live: false, unknown: true };
     const done = Math.max(0, (now - startOf(j)) / 60000);
     const pct = Math.max(0, Math.min(100, (done / tot) * 100));
@@ -108,27 +107,39 @@
       const key = id && printers.some((p) => p.id === id) ? id : '_none';
       if (!lanes.has(key)) {
         const p = printers.find((x) => x.id === key);
-        lanes.set(key, { key, name: p ? p.name : 'Da assegnare', jobs: [] });
+        lanes.set(key, { key, name: p ? p.name : 'Da assegnare', jobs: [], segs: [], end: now });
       }
       return lanes.get(key);
     };
     printers.forEach((p) => laneFor(p.id));
+    // Con una stampante sola gli ordini senza stampante vanno lì. L'ordine è quello di "Prossime stampe".
+    const sola = printers.length === 1 ? printers[0].id : '';
     const order = (a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || ''));
-    [...d.printing].sort(order).forEach((j) => laneFor(j.printerId).jobs.push(j));
-    [...d.queued].sort(order).forEach((j) => laneFor(j.printerId).jobs.push(j));
+    [...d.printing].sort(order).forEach((j) => laneFor(j.printerId || sola).jobs.push(j));
+    nextJobs(d).forEach((j) => laneFor(j.printerId || sola).jobs.push(j));
+    const s = d.st.settings || {};
+    const orario = window.PVPiatti.orario(s.workFrom ?? 8, s.workTo ?? 20);
     let horizon = now + 12 * 3600e3;
     for (const lane of lanes.values()) {
       let t = now;
-      lane.segs = lane.jobs.map((j) => {
-        let mins = jobMinutes(j);
+      lane.segs = [];
+      for (const j of lane.jobs) {
+        const p = plan(j);
+        let durate = p.durate.slice(p.fatti);
+        // Il piatto in corso finisce quando finisce, anche di notte; quelli dopo aspettano chi li cambia
         if (j.status === 'In stampa') {
-          const started = startOf(j) || now;
-          mins = Math.max(5, mins - (now - started) / 60000);
+          const pr = progress(j, d);
+          const fine = now + (pr.unknown ? 0 : Math.max(pr.over ? 5 : 1, pr.left)) * 60000;
+          lane.segs.push({ job: j, start: t, end: Math.max(t, fine), n: p.attuale, di: p.piatti });
+          t = Math.max(t, fine);
+          durate = durate.slice(1);
         }
-        const seg = { job: j, start: t, end: t + mins * 60000, mins };
-        t = seg.end;
-        return seg;
-      });
+        const passi = window.PVPiatti.programma(durate, t, orario);
+        const primo = p.piatti - durate.length + 1;
+        if (passi.length > 14) lane.segs.push({ job: j, start: passi[0].da, end: passi[passi.length - 1].a, n: 0, di: p.piatti });
+        else passi.forEach((x, i) => lane.segs.push({ job: j, start: x.da, end: x.a, n: primo + i, di: p.piatti }));
+        if (passi.length) t = passi[passi.length - 1].a;
+      }
       lane.end = t;
       horizon = Math.max(horizon, t);
     }
@@ -188,6 +199,8 @@
     return [fmtDuration(Math.max(1, pr.left)), `Fine prevista ${new Date(pr.end).toDateString() === new Date().toDateString() ? 'alle ' : ''}${fmtEnd(pr.end)}`];
   }
 
+  const altroPiatto = (j) => { const p = plan(j); return p.contati && p.attuale < p.piatti; };
+
   // Il piatto: la foto spenta è il pezzo da fare, quella a colori la parte già depositata.
   function plate(j, d) {
     const pr = progress(j, d);
@@ -202,9 +215,12 @@
         <span class="pv-piatto-pct"><b data-vivo="pct">${Math.round(pr.pct)}</b>%</span>
       </button>
       <div class="pv-piatto-info">
-        <div class="pv-piatto-nome"><strong>${esc(name)}</strong><small>${esc([`${Math.max(1, Number(j.qty) || 1)} pz`, j.client || 'Magazzino', prn ? prn.name : ''].filter(Boolean).join(', '))}</small></div>
+        <div class="pv-piatto-nome"><strong>${esc(name)}</strong><small>${esc([`${Math.max(1, Number(j.qty) || 1)} pz`, plateNote(j), j.client || 'Magazzino', prn ? prn.name : ''].filter(Boolean).join(', '))}</small></div>
         <div class="pv-piatto-tempo"><b data-vivo="tempo">${esc(big)}</b><small data-vivo="fine">${esc([small, pr.layer].filter(Boolean).join(', '))}</small></div>
-        <button type="button" class="btn${pr.over ? ' btn-primary' : ''}" data-pronta="${esc(j.id)}">Stampa finita</button>
+        <div class="pv-piatto-azioni">
+          <button type="button" class="btn" data-fallita="${esc(j.id)}">Fallita</button>
+          <button type="button" class="btn${pr.over ? ' btn-primary' : ''}" data-pronta="${esc(j.id)}">${altroPiatto(j) ? 'Piatto finito' : 'Stampa finita'}</button>
+        </div>
       </div>
     </article>`;
   }
@@ -220,7 +236,7 @@
       <div class="pv-piatto-info">
         <div class="pv-piatto-nome"><strong>Piatto libero</strong><small>${next ? `Prossima in coda: ${esc(name)}, ${esc(next.client || 'Magazzino')}` : 'Nessuna stampa in corso e nessun ordine in coda'}</small></div>
         ${next
-          ? `<div class="pv-piatto-tempo"><b>${jobMinutes(next) ? esc(fmtDuration(jobMinutes(next))) : '—'}</b><small>Tempo di stampa</small></div>
+          ? `<div class="pv-piatto-tempo"><b>${plan(next).minutiAttuale ? esc(fmtDuration(plan(next).minutiAttuale)) : '—'}</b><small>${plan(next).piatti > 1 ? `Piatto ${plan(next).attuale} di ${plan(next).piatti}` : 'Tempo di stampa'}</small></div>
              <button type="button" class="btn btn-primary" data-avvia="${esc(next.id)}">Avvia stampa</button>`
           : '<button type="button" class="btn btn-primary" data-nuovo>Nuovo ordine</button>'}
       </div>
@@ -248,13 +264,19 @@
           <li>
             <button type="button" class="pv-riga" data-job="${esc(j.id)}">
               ${thumb(j.partId)}
-              <span class="pv-riga-testo"><strong>${esc(j.partName || j.partId)}</strong><small>${esc([j.client || 'Magazzino', jobMinutes(j) ? fmtDuration(jobMinutes(j)) : ''].filter(Boolean).join(', '))}</small></span>
+              <span class="pv-riga-testo"><strong>${esc(j.partName || j.partId)}</strong><small>${esc([j.client || 'Magazzino', jobMinutes(j) ? fmtDuration(jobMinutes(j)) : '', plan(j).piatti > 1 ? `${plan(j).piatti} piatti` : ''].filter(Boolean).join(', '))}</small></span>
             </button>
             <button type="button" class="btn btn-sm" data-avvia="${esc(j.id)}" aria-label="Avvia la stampa di ${esc(j.partName || j.partId)}">Avvia</button>
           </li>`).join('')}</ul>
         ${list.length > 3 ? `<button type="button" class="pv-dash-more" data-go="queue-all">Tutta la coda (${d.queued.length})</button>` : ''}
       </section>` : '';
     return `<div class="pv-scena" data-n="${Math.min(4, Math.max(1, plates.length))}"><div class="pv-piatti">${shown}</div>${poi}</div>`;
+  }
+
+  function orarioNota(d) {
+    const s = d.st.settings || {};
+    const o = window.PVPiatti.orario(s.workFrom ?? 8, s.workTo ?? 20);
+    return `<button type="button" class="pv-tl-ore" data-go="ore" title="Cambia l'orario nelle Impostazioni">${o ? `Piatti cambiati dalle ${o.da} alle ${o.a}` : 'Piatti cambiati a tutte le ore'}</button>`;
   }
 
   function timeline(d) {
@@ -286,10 +308,11 @@
       const segs = l.segs.map((s) => {
         const left = pct(s.start), width = Math.max(0.8, pct(Math.min(s.end, horizon)) - left);
         const j = s.job;
-        const title = `${j.partName || j.partId} × ${j.qty} · ${j.client || 'Magazzino'} · ${j.status} · fine ${fmtEnd(s.end)}`;
+        if (s.start >= horizon) return '';
+        const title = `${j.partName || j.partId} × ${j.qty} · ${s.n && s.di > 1 ? `piatto ${s.n} di ${s.di} · ` : ''}${j.client || 'Magazzino'} · ${j.status} · fine ${fmtEnd(s.end)}`;
         return `<button type="button" class="pv-tl-seg${j.status === 'In stampa' ? ' is-printing' : ''}" data-job="${esc(j.id)}"
           style="left:${left.toFixed(2)}%;width:${width.toFixed(2)}%" title="${esc(title)}" aria-label="${esc(title)}">
-          <span>${esc(j.partId)} ×${esc(j.qty)}</span></button>`;
+          <span>${esc(j.partId)} ${s.n && s.di > 1 ? `${s.n}/${s.di}` : `×${esc(j.qty)}`}</span></button>`;
       }).join('');
       const endTxt = l.jobs.length ? `Libera ${fmtEnd(l.end)}` : 'Libera ora';
       return `<div class="pv-tl-lane">
@@ -300,7 +323,7 @@
     return `<div class="pv-tl" role="group" aria-label="Coda per stampante">
       <div class="pv-tl-axis"><div class="pv-tl-name"></div><div class="pv-tl-track pv-tl-ticks"><span class="pv-tl-now">Ora</span>${tickHtml}</div></div>
       ${laneHtml}
-      <div class="pv-tl-legend"><span><i class="is-printing"></i>In stampa</span><span><i></i>In coda</span></div>
+      <div class="pv-tl-legend"><span><i class="is-printing"></i>In stampa</span><span><i></i>In coda</span>${orarioNota(d)}</div>
     </div>`;
   }
 
@@ -567,6 +590,13 @@
   function go(target) {
     const A = window.PVApp;
     if (target === 'filaments') { A.switchView('filaments'); return; }
+    if (target === 'ore') {
+      A.switchView('settings');
+      const tab = document.querySelector('[data-settings-tab="general"]');
+      if (tab) tab.click();
+      setTimeout(() => { const c = document.getElementById('s-work-from'); if (c) { c.scrollIntoView({ block: 'center' }); c.focus(); } }, 350);
+      return;
+    }
     if (target === 'queue-urgent') {
       A.switchView('queue');
       const k = document.querySelector('#queue-kpi-row [data-q-kpi="urgent"]');
@@ -589,14 +619,15 @@
 
   async function onClick(e) {
     const A = window.PVApp;
-    const t = e.target.closest('[data-go],[data-avvia],[data-pronta],[data-nuovo],[data-job],[data-part],[data-reorder],[data-fil],[data-done],[data-covers],[data-covers-cancel]');
+    const t = e.target.closest('[data-go],[data-avvia],[data-pronta],[data-fallita],[data-nuovo],[data-job],[data-part],[data-reorder],[data-fil],[data-done],[data-covers],[data-covers-cancel]');
     if (!t || !root().contains(t)) return;
     if (t.tagName === 'A') return;
     if (t.dataset.go) go(t.dataset.go);
     else if (t.dataset.avvia) await A.setJobStatus(t.dataset.avvia, 'In stampa');
+    else if (t.dataset.fallita) A.apriFallita(t.dataset.fallita);
     else if (t.dataset.pronta) {
       document.dispatchEvent(new CustomEvent('pv:finita', { detail: { el: t.closest('.pv-piatto') } }));
-      await A.setJobStatus(t.dataset.pronta, 'Pronto');
+      await A.piattoFinito(t.dataset.pronta);
     }
     else if (t.hasAttribute('data-nuovo')) { const b = document.getElementById('btn-new-job'); A.switchView('queue'); if (b) b.click(); }
     else if (t.dataset.done) { await A.closeJob(t.dataset.done, t.dataset.stock === '1'); }
@@ -645,6 +676,28 @@
   window.PVDashboard = {
     render,
     live,
+    // Quando finisce ogni ordine in coda o in stampa, con la coda di adesso
+    finiPreviste() {
+      const fini = new Map();
+      for (const l of buildLanes(collect()).lanes) for (const s of l.segs) if (s.end > s.start) fini.set(s.job.id, Math.max(fini.get(s.job.id) || 0, s.end));
+      return fini;
+    },
+    // Lo stesso per un ordine che si sta scrivendo. Senza stampante, vale quella che lo finisce prima.
+    finePrevista(j) {
+      if (!plan(j).restanti) return null;
+      const d = collect();
+      d.printing = d.printing.filter((x) => x.id !== j.id);
+      d.queued = d.queued.filter((x) => x.id !== j.id);
+      const stampanti = (d.st.printers || []).filter((p) => p && !p.deleted).map((p) => p.id);
+      const prova = (printerId) => {
+        const jj = Object.assign({}, j, { printerId });
+        const con = Object.assign({}, d, j.status === 'In stampa' ? { printing: d.printing.concat(jj) } : { queued: d.queued.concat(jj) });
+        let fine = 0;
+        for (const l of buildLanes(con).lanes) for (const s of l.segs) if (s.job === jj) fine = Math.max(fine, s.end);
+        return fine;
+      };
+      return stampanti.includes(j.printerId) || !stampanti.length ? prova(j.printerId) : Math.min(...stampanti.map(prova));
+    },
     // Avanzamento di un ordine in stampa, per la scheda in Ordini.
     progressOf(j) {
       const d = collect();

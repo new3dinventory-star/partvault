@@ -1,4 +1,4 @@
-// PartVault Studio v9.4.0 — Desktop App (Tauri v2), Orders Redesign & Instant PWA
+// PartVault Studio v9.7.0 — Desktop App (Tauri v2), Orders Redesign & Instant PWA
 // Non modifica app.js: mantiene 100% compatibilità con l'estensione Chrome.
 // Novità v4.3.7-app:
 //  - Condivisione nativa Foto + Scheda su WhatsApp (navigator.share con File)
@@ -484,6 +484,7 @@
     const lines = [
       `*${part.name || 'Prodotto'}*`,
       brandModel,
+      PVAttrezzi.altri(part).length ? `Va bene anche per ${PVAttrezzi.testo(PVAttrezzi.altri(part))}` : '',
       part.dimensions ? `Dimensioni: ${part.dimensions}` : '',
       `Prezzo: *${formatMoneyIT(part.price)}*`
     ].filter(Boolean);
@@ -973,8 +974,18 @@
   let backSentinelPushed = false;
   let suppressPopHandler = false;
 
+  // Sul telefono il pannello rapido di un ricambio copre lo schermo: Indietro chiude lui, non l'app
+  const pannelloRapido = () => {
+    const el = $('catalog-detail-panel');
+    return !!el && !el.classList.contains('hidden') && getComputedStyle(el).position === 'fixed';
+  };
+  const menuPiu = () => !!document.querySelector('.pv-fab-voci.aperto');
+  const qualcosaAperto = () => anyModalOpen() || pannelloRapido() || menuPiu();
+  // Rimandato: chi chiude una finestra per aprirne un'altra lo fa nello stesso istante
+  const aggiornaIndietro = () => { setTimeout(syncBackHistory, 0); };
+
   function syncBackHistory() {
-    const open = anyModalOpen();
+    const open = qualcosaAperto();
     if (open && !backSentinelPushed) {
       try {
         history.pushState({ pvOverlay: true }, '', location.href);
@@ -1003,16 +1014,21 @@
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
       return true;
     }
+    if (menuPiu()) { toggleFabMenu(false); return true; }
+    if (pannelloRapido()) {
+      if (window.PVApp && window.PVApp.closeQuickPanel) window.PVApp.closeQuickPanel();
+      return true;
+    }
     return false;
   }
 
   window.addEventListener('popstate', () => {
     if (suppressPopHandler) { suppressPopHandler = false; return; }
     backSentinelPushed = false;
-    if (anyModalOpen()) {
+    if (qualcosaAperto()) {
       closeTopmostOverlay();
       setTimeout(() => {
-        if (anyModalOpen()) syncBackHistory();
+        if (qualcosaAperto()) syncBackHistory();
       }, 60);
     }
   });
@@ -1263,7 +1279,8 @@
     if ($('queue-empty')) {
       new MutationObserver(updateView).observe($('queue-empty'), { attributes: true, attributeFilter: ['class'] });
     }
-    if (nav) new MutationObserver(updateView).observe(nav, { subtree: true, attributes: true, attributeFilter: ['class'] });
+    // La vista cambia solo quando cambia la voce attiva: le altre classi dentro il menu non contano
+    if (nav) new MutationObserver(() => { if (currentView() !== document.body.dataset.pvView) updateView(); }).observe(nav, { subtree: true, attributes: true, attributeFilter: ['class'] });
 
     lastClientMode = document.body.classList.contains('client-mode');
     new MutationObserver(() => {
@@ -1283,6 +1300,8 @@
     document.querySelectorAll('.modal-backdrop, .drawer-backdrop, .lightbox, .cmd-backdrop, #pwa-scan').forEach((m) => {
       new MutationObserver(updateModalState).observe(m, { attributes: true, attributeFilter: ['class'] });
     });
+
+    if ($('catalog-detail-panel')) new MutationObserver(aggiornaIndietro).observe($('catalog-detail-panel'), { attributes: true, attributeFilter: ['class'] });
 
     window.addEventListener('scroll', onScroll, { passive: true });
     setupPullToRefresh();
@@ -1325,6 +1344,7 @@
     box.classList.toggle('aperto', open);
     velo.classList.toggle('aperto', open);
     fab.setAttribute('aria-expanded', open ? 'true' : 'false');
+    aggiornaIndietro();
   }
 
   function currentView() {
@@ -1342,6 +1362,7 @@
       document.body.dataset.pvView = view;
       const savedY = scrollByView[view] || 0;
       requestAnimationFrame(() => window.scrollTo(0, savedY));
+      toggleFabMenu(false);
     }
     const title = client ? (textOf('client-brand-display') || 'Catalogo') : meta.title;
     if ($('pv-bar-title')) $('pv-bar-title').textContent = title;
@@ -1353,8 +1374,8 @@
       fab.classList.toggle('hidden', !meta.fab || isQueueEmpty);
       fab.querySelector('.pv-fab-label').textContent = meta.fab ? meta.fab[1] : '';
       fab.setAttribute('aria-label', meta.fab ? meta.fab[1] : '');
+      if (fab.classList.contains('hidden')) toggleFabMenu(false);
     }
-    toggleFabMenu(false);
     updateAllFilterBadges();
   }
 
@@ -1603,7 +1624,7 @@
     let cnt = 0;
     for (const s of selects) {
       if (!s || s.classList.contains('hidden')) continue;
-      if (s.id === 'sort-select' || s.id === 'fil-sort-select') continue;
+      if (/sort-select$/.test(s.id)) continue; // l'ordinamento non è un filtro
       if (s.value && s.value !== '') cnt++;
     }
     return cnt;
@@ -2510,7 +2531,7 @@
     const parts = (window.PVApp && typeof window.PVApp.parts === 'function') ? window.PVApp.parts() : [];
     const filtered = parts.filter((p) => {
       if (!q) return true;
-      const hay = `${p.id || ''} ${p.name || ''} ${p.brand || ''} ${p.model || ''}`.toLowerCase();
+      const hay = `${p.id || ''} ${p.name || ''} ${p.brand || ''} ${p.model || ''} ${PVAttrezzi.ricerca(p)}`.toLowerCase();
       return hay.includes(q);
     }).slice(0, 20);
 
@@ -3344,7 +3365,7 @@
   function setupDynamicThemeColorObserver() {
     // v9.3.13 Instant App: eliminato il MutationObserver globale subtree su document.body!
     // Osserviamo SOLO i 3 nodi overlay fissi + data-theme, e esponiamo PVSyncThemeColor per i moduli lazy.
-    window.PVSyncThemeColor = syncDynamicThemeColor;
+    window.PVSyncThemeColor = () => { syncDynamicThemeColor(); aggiornaIndietro(); };
     const obs = new MutationObserver(() => syncDynamicThemeColor());
     ['lightbox', 'pwa-scan', 'viewer3d-modal', 'lock-screen'].forEach((id) => {
       const el = $(id);

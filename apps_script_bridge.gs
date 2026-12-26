@@ -1,5 +1,5 @@
 // =========================================================================
-// PartVault v9.4.0: Google Apps Script Bridge (Progetti/Marca/Modello/Progetto + lettura etichette bobine)
+// PartVault v9.6.0: Google Apps Script Bridge (Progetti/Marca/Modello/Progetto + lettura etichette bobine)
 // =========================================================================
 // STRUTTURA SU GOOGLE DRIVE:
 //   [Cartella Root]/
@@ -323,6 +323,17 @@ function isPartPublicVisible_(part, hideWip) {
   return true;
 }
 
+// v9.6.0: gli altri attrezzi su cui va bene lo stesso ricambio (solo marca e modello)
+function publicCompat_(lista) {
+  var out = [];
+  var src = Array.isArray(lista) ? lista : [];
+  for (var i = 0; i < src.length && out.length < 60; i++) {
+    var b = String((src[i] && src[i].brand) || '').trim().slice(0, 80);
+    if (b) out.push({ brand: b, model: String(src[i].model || '').trim().slice(0, 80) });
+  }
+  return out;
+}
+
 function buildSanitizedPublicPayload_(rawCat, modifiedTime) {
   var ss = (rawCat && rawCat.studioSettings && typeof rawCat.studioSettings === 'object') ? rawCat.studioSettings : {};
   var sb = (rawCat && rawCat.studioBrand && typeof rawCat.studioBrand === 'object') ? rawCat.studioBrand : {};
@@ -356,6 +367,7 @@ function buildSanitizedPublicPayload_(rawCat, modifiedTime) {
       name: String(p.name || 'Prodotto').trim(),
       brand: String(p.brand || '').trim(),
       model: String(p.model || '').trim(),
+      compat: publicCompat_(p.compat),
       dimensions: String(p.dimensions || '').trim(),
       price: numPrice,
       availableNow: availableNow,
@@ -643,7 +655,7 @@ function trashFolderIfEmpty(folder, rootId) {
   }
 }
 
-var BRIDGE_VERSION = '9.4.0';
+var BRIDGE_VERSION = '9.6.0';
 
 // v9.3.2: metadati PartVault salvati nella descrizione del file Drive
 function applyFileMeta_(file, meta) {

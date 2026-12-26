@@ -184,6 +184,11 @@ const PartDB = (() => {
     });
   }
 
+  // Solo le schede: i file restano finché chi ripristina non ha deciso quali servono ancora
+  async function clearParts() {
+    return tx('parts', 'readwrite', (store) => store.clear());
+  }
+
   async function saveFile(fileRecord) {
     return tx('files', 'readwrite', (store) => store.put(fileRecord));
   }
@@ -469,6 +474,7 @@ const PartDB = (() => {
     getCacheStrict,
     setCache,
     deleteCache,
+    clearParts,
     blobToDataURL,
     blobToBase64,
     base64ToBlob,

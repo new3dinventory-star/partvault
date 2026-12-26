@@ -103,7 +103,6 @@
       const T = (v) => (orizz ? `translate(${v}px,0)` : `translate(0,${v}px)`);
       const lato = orizz ? 'width' : 'height';
       const prima = stato.da;
-      filo.classList.add('fermo');
       filo.style.opacity = '1';
       filo.style.width = orizz ? `${lungo}px` : '3px';
       filo.style.height = orizz ? '3px' : `${lungo}px`;
@@ -123,7 +122,8 @@
       stato.visto = true;
     };
     cursori.set(nav, stato);
-    new MutationObserver(() => aggiorna(nav)).observe(nav, { subtree: true, attributes: true, attributeFilter: ['class'] });
+    // Solo le voci del menu: se si guardasse anche il filo, ogni disegno ne chiamerebbe un altro, all'infinito.
+    new MutationObserver((l) => { if (l.some((m) => m.target !== filo)) aggiorna(nav); }).observe(nav, { subtree: true, attributes: true, attributeFilter: ['class'] });
     if (ro) ro.observe(nav);
     aggiorna(nav);
   }

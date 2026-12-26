@@ -1397,10 +1397,21 @@ details[open]::details-content{height:auto;opacity:1}
 .toast.is-leaving{animation:pv-avviso-via .22s var(--entra) forwards}
 @keyframes pv-avviso{from{opacity:0;transform:translateY(34px) scale(.9)}}
 @keyframes pv-avviso-via{to{opacity:0;transform:translateY(16px) scale(.94)}}
-/* con una finestra aperta l'avviso sale in alto: in basso coprirebbe i pulsanti */
+/* Un avviso non deve mai prendersi un tocco destinato a quello che ha sotto: risponde solo il suo pulsante */
+.toast-container{pointer-events:none}
+.toast-action-btn{pointer-events:auto}
+@media (hover:hover) and (min-width:1181px){.toast{pointer-events:auto}}
+/* Su telefono e tablet sta sotto la barra in alto: in basso ci sono il menu e il "+" */
+@media (max-width:1180px){
+  body.is-pwa .toast-container{bottom:auto;top:calc(var(--pv-top,56px) + 8px)}
+  .toast{animation-name:pv-avviso-su}
+  .toast.is-leaving{animation-name:pv-avviso-via-su}
+}
+/* con una finestra aperta sale in alto anche sul computer: in basso coprirebbe i pulsanti */
 body.pv-modal-open .toast-container{bottom:auto;top:calc(12px + env(safe-area-inset-top))}
 body.pv-modal-open .toast{animation-name:pv-avviso-su}
 @keyframes pv-avviso-su{from{opacity:0;transform:translateY(-34px) scale(.9)}}
+@keyframes pv-avviso-via-su{to{opacity:0;transform:translateY(-16px) scale(.94)}}
 
 /* l'ugello che va e viene sul piatto */
 @keyframes pv-ugello{from{transform:translateX(4%)}to{transform:translateX(96%)}}
@@ -1783,3 +1794,328 @@ html:not([data-anim="spente"]) .rb[data-fase="esito"] .rb-foglio>*,html:not([dat
 }
 @media (min-width:760.02px) and (max-width:1080px){@starting-style{.cat-detail-panel:not(.hidden){transform:translateX(70%);opacity:1}}}
 .cat-dp-bambu-btn{width:auto}
+
+/* ================================================================== movimenti di magazzino */
+.mov-testa{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;margin:0 0 18px}
+.mov-nome{min-width:0;font-size:16px;font-weight:640;line-height:1.25;color:var(--text-secondary)}
+.mov-ora{flex:none;font-size:15px;color:var(--text-muted);white-space:nowrap}
+.mov-ora strong{display:inline-block;font-size:44px;font-weight:300;font-stretch:112%;line-height:.9;letter-spacing:-.035em;color:var(--text)}
+.mov-form{display:grid;gap:14px;padding:0 0 22px;border-bottom:1px solid var(--riga)}
+.mov-form .form-group{margin:0}
+.mov-verso{display:grid;grid-template-columns:repeat(3,1fr)}
+.mov-verso .seg-btn{min-height:46px;justify-content:center}
+.mov-qta{display:grid;grid-template-columns:52px minmax(0,1fr) 52px;gap:8px}
+.mov-qta .stock-step-btn{width:52px;height:52px;background:var(--incavo);box-shadow:none}
+.mov-qta .form-control{height:52px;text-align:center;font-size:24px;font-weight:640;appearance:textfield;-moz-appearance:textfield}
+.mov-qta .form-control::-webkit-inner-spin-button,.mov-qta .form-control::-webkit-outer-spin-button{appearance:none;margin:0}
+.mov-voci{display:flex;flex-wrap:wrap;gap:8px}
+.mov-voce{min-height:44px;padding:0 15px;border:0;border-radius:999px;background:var(--surface-2);color:var(--text-secondary);font:600 14px var(--font);transition:background-color var(--t1),color var(--t1)}
+.mov-voce:hover{background:var(--surface-3);color:var(--text)}
+.mov-voce.active{background:var(--text);color:var(--bg)}
+.mov-form > .btn{min-height:50px;font-size:16px}
+.mov-titolo{margin:20px 0 4px;font-size:16px;font-weight:660}
+.mov-vuota{margin:6px 0 2px;max-width:56ch;font-size:14px;line-height:1.5;color:var(--text-muted)}
+/* le righe stanno su un filo: carichi e scarichi sono strati che si aggiungono e si tolgono */
+.mov-lista{position:relative;margin:0;padding:0;list-style:none}
+.mov-riga{position:relative;display:grid;grid-template-columns:78px minmax(0,1fr) auto;gap:12px;align-items:center;padding:12px 0;border-top:1px solid var(--riga)}
+.mov-riga:first-child{border-top:0}
+.mov-delta{font-size:17px;font-weight:660;font-variant-numeric:tabular-nums;color:var(--text)}
+.mov-riga.is-piu .mov-delta{color:var(--success)}
+.mov-riga.is-conta .mov-delta{color:var(--primary)}
+.mov-che{min-width:0;display:grid;gap:2px}
+.mov-che strong{font-size:14.5px;font-weight:600;overflow-wrap:anywhere}
+.mov-che small{font-size:13px;color:var(--text-muted)}
+.mov-resta{font-size:15px;font-variant-numeric:tabular-nums;color:var(--text-muted)}
+.cat-dp-stock-apri{display:grid;gap:2px;padding:4px 0;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.cat-dp-stock-mov{font-size:13.5px;font-weight:600;color:var(--primary)}
+.cat-dp-stock-apri:hover .cat-dp-stock-mov,.psm-kpi-apri:hover{text-decoration:underline;text-underline-offset:3px}
+.psm-kpi-apri{padding:0;border:0;background:none;color:var(--primary);font-family:var(--font);text-align:inherit;cursor:pointer}
+#f-stock-panel .input-row .btn{min-height:44px}
+
+/* ================================================================== storico ordini */
+#view-queue.is-storico :is(.q-toolbar-right,#btn-clear-done-jobs,.pv-kpi-strip,.q-kpi-row,#queue-active-filters-bar){display:none}
+#view-queue.is-storico .q-view-header{margin-bottom:14px}
+.st-box{grid-column:1/-1;padding-top:10px;display:grid;gap:26px;min-width:0}
+.st-testa{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:16px 28px}
+.st-numeri{display:flex;flex-wrap:wrap;gap:8px 34px}
+.st-numeri > div{display:grid;gap:3px}
+.st-numeri strong{font-size:31px;font-weight:300;font-stretch:108%;line-height:1;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.st-numeri span{font-size:14px;color:var(--text-muted)}
+.st-filtri{display:flex;flex-wrap:wrap;gap:8px}
+.st-filtri .btn,.st-filtri .select-pill{min-height:44px}
+.st-vuoto{max-width:52ch;margin:0;padding:26px 0;font-size:15px;line-height:1.5;color:var(--text-muted)}
+/* sotto ogni mese il filo è lungo quanto il venduto, rispetto al mese migliore */
+.st-mese > header{position:relative;display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding:0 0 11px;border-bottom:3px solid var(--incavo)}
+.st-mese > header::after{content:"";position:absolute;left:0;bottom:-3px;height:3px;width:calc(var(--parte)*1%);border-radius:3px;background:var(--filo)}
+.st-mese h3{margin:0;font-size:17.5px;font-weight:660;font-stretch:108%;letter-spacing:-.014em}
+.st-mese h3::first-letter{text-transform:uppercase}
+.st-mese header span{font-size:14px;color:var(--text-muted)}
+.st-mese header b{font-weight:640;color:var(--text);font-variant-numeric:tabular-nums}
+.st-lista{margin:0;padding:0;list-style:none}
+.st-riga{display:grid;grid-template-columns:52px minmax(0,1fr) auto auto;gap:14px;align-items:center;padding:11px 0;border-bottom:1px solid var(--riga)}
+.st-foto{display:block;width:52px;height:52px;border-radius:14px;background:var(--foto-fondo);overflow:hidden}
+.st-foto img{width:100%;height:100%;object-fit:cover}
+.st-che{min-width:0;display:grid;gap:3px;padding:4px 0;border:0;background:none;color:var(--text);font:inherit;text-align:left;cursor:pointer}
+.st-che strong{font-size:15.5px;font-weight:620;line-height:1.25;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.st-che small{display:flex;flex-wrap:wrap;gap:2px 12px;font-size:13.5px;color:var(--text-muted)}
+.st-cod{color:var(--primary);font-weight:560}
+.st-cli{color:var(--text-secondary);font-weight:560}
+.st-conto{display:grid;gap:3px;justify-items:end;text-align:right}
+.st-conto b{font-size:15.5px;font-weight:640;font-variant-numeric:tabular-nums}
+.st-conto small{font-size:13px;color:var(--text-muted)}
+.st-rio{min-height:44px;background:var(--incavo);color:var(--text-secondary);box-shadow:none}
+.st-altri{justify-self:center;min-height:46px}
+@media (max-width:760px){
+  .st-box{gap:22px}
+  .st-numeri{justify-content:space-between;width:100%;gap:8px}
+  .st-numeri strong{font-size:27px}
+  .st-filtri{width:100%}
+  .st-filtri .select-pill{flex:1 1 40%;min-width:0}
+  .st-filtri .btn{flex:0 0 auto}
+  .st-filtri .solo-largo{display:none}
+  .st-riga{grid-template-columns:48px minmax(0,1fr) auto;gap:12px}
+  .st-foto{width:48px;height:48px}
+  .st-rio{display:none}
+}
+
+/* ================================================================== copie automatiche */
+.copie-box{display:grid;gap:12px;margin:18px 0;padding:18px;border-radius:20px;background:var(--surface-2)}
+.copie-box .form-hint{margin:0;max-width:62ch}
+.copie-testa{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}
+.copie-testa strong{display:block;margin-bottom:3px;font-size:16px;font-weight:660}
+.copie-interruttore{flex:none;display:inline-flex;align-items:center;gap:9px;min-height:44px;font-size:14.5px;font-weight:580;cursor:pointer}
+.copie-lista{margin:0;padding:0;list-style:none}
+.copia{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:10px 0;border-top:1px solid var(--riga)}
+.copia strong{display:block;font-size:15px;font-weight:600}
+.copia strong::first-letter{text-transform:uppercase}
+.copia small{font-size:13.5px;color:var(--text-muted)}
+.copie-box .btn{min-height:44px;justify-self:start}
+
+/* ================================================================== dita e guanti: 44 pixel dappertutto
+   Dove il disegno è più piccolo resta piccolo, ma l'area che risponde al tocco è grande. */
+@media (max-width:760px),(pointer:coarse){
+  .seg-btn,.modal .segmented .seg-btn,.q-toolbar .seg-btn,#view-filaments .seg-btn,#view-assets .seg-btn{min-height:44px}
+  .settings-tab-btn,.pv-kpi-strip-btn,.pv-kpi-strip > .btn,#btn-export-csv{min-height:44px}
+  .btn.btn-sm{min-height:44px}
+  #btn-fil-more-actions-m{min-width:44px;min-height:44px}
+  .cat-dp-head [data-dp-act="close"]{width:44px;height:44px;min-height:44px}
+  .queue-col-head .btn.btn-ghost{position:relative}
+  .queue-col-head .btn.btn-ghost::after,.pv-mic-btn::after{content:"";position:absolute;inset:-11px}
+  .pv-mic-btn::after{inset:-7px}
+  #catalog-grid.parts-grid-v2 .card-actions > .pv-card-more{height:44px;min-height:44px;margin-block:-4px}
+  .psm-kpi-apri{position:relative}
+  .psm-kpi-apri::after{content:"";position:absolute;inset:-14px -6px}
+  #btn-smdb-refresh{min-width:44px;min-height:44px}
+  #fil-color-hex{min-width:48px;height:44px}
+  #fil-color-presets{gap:14px 12px}
+  #fil-color-presets .color-preset-dot{position:relative;width:30px;height:30px}
+  #fil-color-presets .color-preset-dot::after{content:"";position:absolute;inset:-7px -6px}
+  .sidebar-nav .nav-item{font-size:12px}
+}
+
+/* ================================================================== va bene anche per */
+.att-piu{display:inline-block;margin-left:2px;padding:1px 7px;border-radius:999px;background:var(--primary-soft);color:var(--primary);font-size:12px;font-weight:640;font-variant-numeric:tabular-nums;letter-spacing:0;vertical-align:1px}
+.cat-dp-anche,.psm-anche{margin:7px 0 0;max-width:56ch;font-size:14px;line-height:1.45;color:var(--text-secondary)}
+.att-anche{display:grid;gap:10px;justify-items:start;margin-top:14px}
+.att-anche-et{font-size:14px;font-weight:560;color:var(--text-secondary)}
+.att-lista{display:flex;flex-wrap:wrap;gap:8px}
+.att-chip{display:inline-flex;align-items:center;min-height:36px;padding-left:14px;border-radius:999px;background:var(--surface-2);font-size:14px;font-weight:560}
+.att-chip button{display:grid;place-items:center;width:38px;height:36px;padding:0 4px 2px 0;border:0;border-radius:999px;background:none;color:var(--text-muted);font-size:19px;line-height:1;cursor:pointer}
+.att-chip button:hover{color:var(--danger)}
+.att-nuovo{width:100%;display:grid;gap:12px;padding:16px;border-radius:18px;background:var(--surface-2)}
+.att-nuovo.hidden{display:none}
+.att-nuovo-azioni{display:flex;justify-content:flex-end;gap:8px}
+
+/* ================================================================== pezzi per piatto */
+.piatto-riga{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:6px 16px;margin-top:12px;align-items:start}
+.piatto-riga .form-group{margin:0}
+.piatto-riga .input-row .btn{white-space:nowrap}
+.piatto-conto{grid-column:1/-1;margin:0;max-width:70ch;font-size:14px;line-height:1.45;color:var(--text-secondary)}
+.piatto-conto:empty{display:none}
+.piatto-conto.is-avviso{color:var(--warning)}
+.ore-officina{display:grid;grid-template-columns:auto minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:10px;font-size:14.5px;color:var(--text-secondary)}
+
+/* ordini: piatti, ritardi, stampe fallite */
+.q-chip.q-chip-tardi{background:none;color:var(--warning);font-weight:600}
+.q-chip.q-chip-fallita{background:none;color:var(--danger);font-weight:560}
+.qm-tardi{margin:10px 0 0;font-size:14px;line-height:1.45;color:var(--warning)}
+.qm-tardi.hidden{display:none}
+.qm-sum-val.is-warn{color:var(--warning)}
+
+/* il piatto in dashboard: due pulsanti, quello che serve di più è il più grande */
+.pv-piatto-azioni{display:flex;gap:8px}
+@container (min-width:620px){
+  .pv-piatto-tempo,.pv-piatto-azioni{grid-column:1/-1}
+}
+.pv-tl-legend{align-items:center}
+.pv-tl-ore{margin-left:auto;min-height:32px;padding:0 2px;border:0;background:none;color:var(--text-muted);font:500 13px var(--font);cursor:pointer}
+.pv-tl-ore:hover{color:var(--primary);text-decoration:underline;text-underline-offset:3px}
+
+/* ================================================================== stampa fallita */
+.fal-form{display:grid;gap:18px}
+.fal-form .form-group{margin:0}
+.fal-testa{display:grid;grid-template-columns:104px minmax(0,1fr);gap:20px;align-items:center}
+/* il pezzo si ferma allo strato a cui è arrivata la stampa */
+.fal-pezzo{position:relative;height:104px;border-radius:18px;background:var(--incavo);overflow:hidden}
+.fal-pezzo::before,.fal-pezzo i{content:"";position:absolute;left:21px;right:21px;top:16px;bottom:16px;border-radius:7px}
+.fal-pezzo::before{box-shadow:inset 0 0 0 1.5px var(--border)}
+.fal-pezzo i{background:repeating-linear-gradient(0deg,var(--oro) 0 3px,var(--oro-chiaro) 3px 4px);clip-path:inset(calc((100 - var(--fatto,50))*1%) 0 0 0)}
+.fal-quanto{display:grid;gap:7px;min-width:0}
+.fal-nome{font-size:16px;font-weight:640;line-height:1.3}
+.fal-quanto label{font-size:14.5px;color:var(--text-secondary)}
+.fal-quanto output{font-weight:660;color:var(--text);font-variant-numeric:tabular-nums}
+.fal-quanto input[type="range"]{-webkit-appearance:none;appearance:none;width:100%;height:40px;margin:0;background:none;cursor:pointer}
+.fal-quanto input[type="range"]::-webkit-slider-runnable-track{height:6px;border-radius:6px;background:linear-gradient(90deg,var(--oro) calc(var(--fatto,50)*1%),var(--incavo) 0)}
+.fal-quanto input[type="range"]::-moz-range-track{height:6px;border-radius:6px;background:linear-gradient(90deg,var(--oro) calc(var(--fatto,50)*1%),var(--incavo) 0)}
+.fal-quanto input[type="range"]::-webkit-slider-thumb{-webkit-appearance:none;width:26px;height:26px;margin-top:-10px;border:0;border-radius:50%;background:var(--oro);box-shadow:0 0 0 4px var(--surface),0 2px 8px rgba(0,0,0,.3)}
+.fal-quanto input[type="range"]::-moz-range-thumb{width:26px;height:26px;border:0;border-radius:50%;background:var(--oro);box-shadow:0 0 0 4px var(--surface),0 2px 8px rgba(0,0,0,.3)}
+.fal-quanto input[type="range"]:focus-visible{outline:2px solid var(--primary);outline-offset:2px;border-radius:10px}
+.fal-et{display:block;margin-bottom:8px;font-size:14px;font-weight:560;color:var(--text-secondary)}
+.fal-sotto{margin:6px 0 0;font-size:13.5px;line-height:1.4;color:var(--text-muted)}
+.fal-azioni{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.fal-azioni .btn{min-height:50px;font-size:15.5px}
+.st-fallite strong{color:var(--danger)}
+
+@media (min-width:761px){
+  /* i minuti a due cifre erano tagliati */
+  [data-ed-panel="print"] .form-grid-4{grid-template-columns:minmax(0,1.15fr) minmax(0,1.7fr) minmax(0,.8fr) minmax(0,1.1fr)}
+}
+@media (max-width:760px){
+  .att-chip{min-height:44px}.att-chip button{width:44px;height:44px}
+  .att-nuovo{padding:14px}
+  .piatto-riga{gap:12px}
+  .pv-tl-legend{flex-wrap:wrap}
+  .pv-tl-legend > span{white-space:nowrap}
+  .pv-tl-ore{min-height:44px;margin-left:0}
+  .qm-summary-strip{grid-auto-flow:row;grid-template-columns:1fr 1fr;gap:14px 0}
+  .qm-summary-strip .qm-sum-cell:nth-child(odd){padding-left:0;border-left:0}
+  .fal-azioni{grid-template-columns:1fr}
+  .fal-azioni .btn-primary{order:-1}
+}
+@media (max-width:430px){
+  .piatto-riga{grid-template-columns:1fr}
+}
+
+/* con tre pulsanti il piede della scheda può andare su due righe, mai fuori dal bordo */
+.q2-foot{flex-wrap:wrap;row-gap:10px}
+.q2-foot .q2-metrics{flex:1 1 auto}
+.q2-foot .q2-actions{flex:0 1 auto;margin-left:auto}
+
+/* ================================================================== pezzo su misura
+   La tavola è il piatto di stampa visto come foglio da disegno: notte, quadretti, e il pezzo in oro. */
+.mis-foglio{display:flex;flex-direction:column;width:min(1080px,calc(100vw - 48px));max-width:none;max-height:min(860px,calc(100vh - 40px));max-height:min(860px,calc(100dvh - 40px))}
+.mis-corpo{flex:1;min-height:0;overflow-y:auto}
+#mis-modal[data-passo="tipo"] .mis-passo-misure,#mis-modal[data-passo="misure"] .mis-passo-tipo,#mis-modal[data-passo="tipo"] .mis-piede{display:none}
+.mis-intro{max-width:60ch;margin:0 0 18px;font-size:15px;line-height:1.5;color:var(--text-secondary)}
+.mis-tipi{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.mis-tipo{display:flex;flex-direction:column;gap:3px;padding:0 0 4px;border:0;background:none;color:var(--text);font:inherit;text-align:left;cursor:pointer}
+.mis-tipo-foto,.mis-tavola{background:
+  linear-gradient(rgba(168,200,230,.07) 1px,transparent 1px) 0 -1px/100% 24px,
+  linear-gradient(90deg,rgba(168,200,230,.07) 1px,transparent 1px) -1px 0/24px 100%,
+  radial-gradient(90% 90% at 50% 110%,#1D3346,#0A1520 78%)}
+.mis-tipo-foto{display:grid;place-items:center;aspect-ratio:4/3;margin-bottom:9px;border-radius:20px;overflow:hidden;transition:transform var(--t3) var(--molla)}
+.mis-tipo-foto img{width:88%;height:auto;transition:transform var(--t3) var(--molla)}
+.mis-tipo:hover .mis-tipo-foto img{transform:scale(1.06)}
+.mis-tipo:active .mis-tipo-foto{transform:scale(.97)}
+.mis-tipo strong{font-size:16px;font-weight:660;letter-spacing:-.012em}
+.mis-tipo small{font-size:13.5px;line-height:1.4;color:var(--text-muted)}
+
+.mis-passo-misure{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:26px;align-items:start}
+.mis-vista{position:sticky;top:0;display:grid;gap:16px}
+.mis-tavola{position:relative;height:420px;border-radius:24px;overflow:hidden;color:var(--notte-testo)}
+.mis-disegno,.mis-3d{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
+.mis-disegno{touch-action:auto}
+.mis-disegno svg{display:block;width:100%;height:100%;animation:mis-entra .3s var(--esce)}
+@keyframes mis-entra{from{opacity:.35}}
+.mis-viste{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);background:rgba(7,14,23,.6);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);white-space:nowrap}
+.mis-viste .seg-btn{min-height:36px;padding:0 16px;color:var(--notte-muto)}
+.mis-viste .seg-btn:hover,.mis-viste .seg-btn.active{color:#fff}
+.mis-viste .seg-btn.active,html[data-theme] .mis-viste .pv-cursore{background:rgba(168,200,230,.2);box-shadow:none}
+.mis-disegno,.mis-3d{bottom:58px;height:calc(100% - 58px)}
+.mis-carico{position:absolute;left:50%;top:18px;transform:translateX(-50%);padding:8px 15px;border-radius:999px;background:rgba(7,14,23,.72);font-size:14px;font-weight:560;color:#fff}
+.is-fermo .mis-disegno,.is-fermo .mis-3d{opacity:.35;transition:opacity var(--t2)}
+.mis-dietro{fill:rgba(232,176,74,.07);stroke:rgba(255,217,140,.3);stroke-width:1}
+.mis-pieno{fill:rgba(232,176,74,.2);stroke:#FFD98C;stroke-width:1.7;stroke-linejoin:round}
+.mis-tratteggio{fill:url(#mis-tratto)}
+#mis-tratto path{stroke:rgba(255,217,140,.5);stroke-width:1.1}
+.mis-asse{fill:none;stroke:rgba(168,200,230,.5);stroke-width:1;stroke-dasharray:12 4 2 4}
+.mis-q{cursor:pointer}
+.mis-q path{fill:none;stroke:rgba(168,200,230,.42);stroke-width:1}
+.mis-q .punta{fill:rgba(168,200,230,.75);stroke:none}
+.mis-q rect{fill:#0D1A27}
+.mis-q text{fill:#DCE7F0;font:600 13px var(--font);font-stretch:92%;font-variant-numeric:tabular-nums;text-anchor:middle}
+.mis-q.attiva path{stroke:#FFD98C;stroke-width:1.5}
+.mis-q.attiva .punta{fill:#FFD98C;stroke:none}
+.mis-q.attiva rect{fill:#FFD98C}
+.mis-q.attiva text{fill:#1B1405}
+.mis-numeri{display:grid;grid-template-columns:1.5fr 1fr 1fr 1fr;gap:0;margin:0}
+.mis-numeri > div{padding-left:14px;border-left:1px solid var(--riga)}
+.mis-numeri > div:first-child{padding-left:0;border-left:0}
+.mis-numeri dt{font-size:13px;color:var(--text-muted)}
+.mis-numeri dd{margin:2px 0 0;font-size:19px;font-weight:300;font-stretch:104%;letter-spacing:-.025em;white-space:nowrap}
+
+.mis-form{display:grid;gap:20px;min-width:0}
+.mis-campi{display:grid;gap:15px}
+.mis-campo{margin:0}
+.mis-valore{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+.mis-valore:has(.mis-gioco){grid-template-columns:minmax(0,1fr) minmax(0,1.15fr)}
+.mis-valore input{font-size:18px;font-weight:600;font-variant-numeric:tabular-nums}
+.mis-gioco{font-size:14px!important}
+.mis-seg{display:flex}
+.mis-seg .seg-btn{flex:1 1 0;min-height:44px;padding:0 10px}
+.mis-seg .seg-btn.active{background:var(--surface);box-shadow:var(--luce),0 0 0 1px var(--border-strong)}
+html[data-theme="dark"] .mis-seg .seg-btn.active{background:linear-gradient(180deg,#2B4358,#223749)}
+.mis-aiuto{margin:0;font-size:13.5px;line-height:1.4;color:var(--text-muted)}
+.mis-aiuto:empty{display:none}
+.mis-campo.is-errore .form-control{border-color:var(--danger)}
+.mis-campo.is-errore .mis-aiuto{color:var(--danger)}
+.mis-avvisi{display:grid;gap:8px;margin:0;padding:0;list-style:none;font-size:14px;line-height:1.45;color:var(--text-secondary)}
+.mis-avvisi:empty{display:none}
+.mis-avvisi li{position:relative;padding-left:20px}
+.mis-avvisi li::before{content:"";position:absolute;left:3px;top:.5em;width:8px;height:8px;border-radius:50%;background:var(--warning)}
+.mis-stampa{display:grid;grid-template-columns:1fr 1fr;gap:12px;padding-top:18px;border-top:1px solid var(--riga)}
+.mis-stampa .form-group{margin:0}
+.mis-stampa .mis-aiuto{grid-column:1/-1}
+.mis-piede{display:flex;gap:10px;align-items:center}
+.mis-piede .btn{min-height:46px;padding:0 20px;border-radius:14px;font-size:15px}
+.mis-piede #mis-cambia-tipo{margin-right:auto}
+
+/* dentro la scheda ricambio */
+.mis-invito{display:flex;align-items:center;gap:16px;width:100%;padding:15px 18px;border:0;border-radius:20px;background:var(--primary-soft);color:var(--text);font:inherit;text-align:left;cursor:pointer;transition:background-color var(--t2),transform var(--t3) var(--molla)}
+.mis-invito{margin-bottom:14px}
+.mis-invito.hidden{display:none}
+.mis-invito:hover{background:color-mix(in srgb,var(--oro) 26%,transparent)}
+.mis-invito:active{transform:scale(.985)}
+.mis-invito svg{flex:none;width:30px;height:30px;fill:none;stroke:var(--primary);stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.mis-invito strong{display:block;font-size:16px;font-weight:660;letter-spacing:-.012em}
+.mis-invito small{font-size:13.5px;color:var(--text-secondary)}
+.mis-legame{display:flex;align-items:center;justify-content:space-between;gap:14px;margin:12px 0;padding:14px 16px;border-radius:18px;background:var(--surface-2)}
+.mis-legame.hidden{display:none}
+.mis-legame strong{display:block;font-size:15px;font-weight:640}
+.mis-legame small{display:block;margin-top:2px;font-size:13.5px;line-height:1.4;color:var(--text-muted)}
+.mis-legame .btn{flex:none;min-height:44px}
+.mis-link{margin-left:8px;padding:0;border:0;background:none;color:var(--primary);font:600 14px var(--font);cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+
+@media (max-width:760px){
+  .mis-foglio{width:100%;max-height:none;height:calc(100dvh - 26px)}
+  .mis-tipi{grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 12px}
+  .mis-passo-misure{grid-template-columns:minmax(0,1fr);gap:18px}
+  .mis-vista{position:static;gap:14px}
+  /* resta in vista mentre si scorrono i campi, che le passano sotto */
+  .mis-tavola{position:sticky;top:0;z-index:3;height:316px;border-radius:20px;box-shadow:0 0 0 9px var(--mis-fondo,var(--surface))}
+  html[data-theme="dark"] .mis-foglio{--mis-fondo:#121f2e}
+  .mis-passo-misure .mis-vista{display:contents}
+  .mis-tavola{order:0}
+  .mis-numeri{order:2}
+  .mis-form{order:1}
+  .mis-numeri{grid-template-columns:1.35fr .8fr .9fr .9fr}
+  .mis-numeri > div{padding-left:10px}
+  .mis-numeri dd{font-size:17px}
+  .mis-numeri dt{font-size:12.5px}
+  .mis-viste{bottom:10px}
+  .mis-disegno,.mis-3d{bottom:56px;height:calc(100% - 56px)}
+  .mis-legame{flex-direction:column;align-items:stretch}
+  .mis-piede .btn{flex:1 1 auto;padding:0 14px}
+  .mis-piede #mis-cambia-tipo{margin-right:0}
+  .mis-link{display:inline-flex;align-items:center;min-height:44px}
+}

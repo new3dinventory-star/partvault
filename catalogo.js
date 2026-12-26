@@ -42,8 +42,11 @@
     return Number(val).toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €';
   }
 
-  function compat(it) {
-    return [it.brand, it.model].filter(Boolean).join(' ');
+  const T = window.PVAttrezzi;
+  // L'attrezzo che il cliente sta cercando viene per primo; gli altri si contano
+  function compat(it, n = 1) {
+    const { primo, altri } = T.inTesta(it, st.brand, st.model);
+    return primo ? T.testo([primo].concat(altri), n) : '';
   }
 
   // ---------- La foto passa dalla griglia alla scheda e torna indietro ----------
@@ -296,21 +299,20 @@
   function visibleItems() {
     const q = st.q.trim().toLowerCase();
     return st.items.filter((it) => {
-      if (st.brand && it.brand !== st.brand) return false;
-      if (st.model && it.model !== st.model) return false;
+      if (!T.vaBene(it, st.brand, st.model)) return false;
       if (!q) return true;
-      return [it.name, it.brand, it.model, it.dimensions, it.description].filter(Boolean).join(' ').toLowerCase().includes(q);
+      return [it.name, it.brand, it.model, T.ricerca(it), it.dimensions, it.description].filter(Boolean).join(' ').toLowerCase().includes(q);
     }).sort((a, b) => String(a.brand || '').localeCompare(String(b.brand || ''), 'it') || String(a.name || '').localeCompare(String(b.name || ''), 'it'));
   }
 
   function renderChips() {
-    const brands = [...new Set(st.items.map((x) => x.brand).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'it'));
+    const brands = T.marche(st.items);
     $('pub-brands').innerHTML = brands.length > 1
       ? [`<button type="button" class="pub-chip${!st.brand ? ' is-on' : ''}" data-brand="">Tutte le marche</button>`]
         .concat(brands.map((b) => `<button type="button" class="pub-chip${st.brand === b ? ' is-on' : ''}" data-brand="${esc(b)}">${esc(b)}</button>`)).join('')
       : '';
     const models = st.brand
-      ? [...new Set(st.items.filter((x) => x.brand === st.brand).map((x) => x.model).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'it'))
+      ? T.modelli(st.items, st.brand)
       : [];
     $('pub-models').innerHTML = models.length > 1
       ? [`<button type="button" class="pub-chip${!st.model ? ' is-on' : ''}" data-model="">Tutti i modelli</button>`]
@@ -399,7 +401,7 @@
     if (!it) return;
     st.openPubId = pubId;
 
-    $('pub-d-compat').textContent = compat(it) ? `Compatibile con ${compat(it)}` : '';
+    $('pub-d-compat').textContent = compat(it) ? `Va bene per ${compat(it, 9)}` : '';
     $('pub-d-name').textContent = it.name || 'Prodotto';
     const avEl = $('pub-d-avail');
     avEl.className = `pub-d-avail pub-avail ${it.availableNow ? 'is-now' : 'is-order'}`;
@@ -412,6 +414,7 @@
     const rows = [
       ['Marca', it.brand],
       ['Modello / linea', it.model],
+      ['Va bene anche per', T.testo(T.altri(it))],
       ['Dimensioni', it.dimensions]
     ].filter((r) => r[1]);
     $('pub-d-specs').innerHTML = rows.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('');

@@ -578,6 +578,17 @@ window.PVSpoolEngine = (() => {
   // Parole che stanno su ogni etichetta: "FILAMENT" somiglia a "Fillamentum", "NOZZLE" a niente di utile
   const PAROLE_COMUNI = /^(filament[sio]?|filamento|printing|printer|print|diameter|diametro|weight|nozzle|length|colou?r|material[ei]?|recommended|temp|temperature|speed|drying|spool|bobina|made|china|net|gross|batch|date)$/;
 
+  // Marca, materiale, colore e parole di ogni etichetta: non distinguono una bobina da un'altra
+  let paroleMarca = null;
+  function parolaGenerica(t) {
+    if (!paroleMarca) {
+      paroleMarca = new Set();
+      for (const m of Object.keys(MARCHE)) for (const s of [m, ...MARCHE[m]]) { paroleMarca.add(secco(s)); for (const w of parole(s)) paroleMarca.add(w); }
+    }
+    if (t.length < 4 || /^\d+$/.test(t) || PAROLE_COMUNI.test(t) || paroleMarca.has(t) || TONI[t]) return true;
+    return !!(materiale(t) || coloreScritto(t));
+  }
+
   // Testo dell'etichetta -> fatti. marcheNote: marche del magazzino, così si riconoscono anche quelle non in elenco.
   function leggiFatti(testo, { marcheNote = [] } = {}) {
     const grezzo = String(testo || '');
@@ -902,10 +913,11 @@ window.PVSpoolEngine = (() => {
       const minimo = colore.scelto ? -2.6 : fatti.colore && fatti.colore.q >= 0.85 ? -0.9 : colore.carta ? -2.6 : -1.5;
       P.push(prova('colore visto', Math.max(minimo, p), best.d < larghezza * 0.9 ? 'Il colore del filo combacia' : ''));
     }
-    if (memoria && memoria.length && fatti.letti.length) {
-      // parole viste su un'etichetta già confermata a mano
-      const comuni = memoria.filter((t) => fatti.letti.includes(t)).length;
-      const quota = comuni / Math.min(memoria.length, 12);
+    const proprie = (memoria || []).filter((t) => !parolaGenerica(t));
+    if (proprie.length && fatti.letti.length) {
+      // parole viste su un'etichetta già confermata a mano, solo quelle che la distinguono
+      const comuni = proprie.filter((t) => fatti.letti.includes(t)).length;
+      const quota = comuni / Math.min(proprie.length, 12);
       if (comuni >= 2 && quota > 0.3) P.push(prova('memoria', Math.min(3.2, quota * 3.6), 'Etichetta già vista'));
     }
     return P;
@@ -933,13 +945,18 @@ window.PVSpoolEngine = (() => {
       }
     }
     const F = fatti || { letti: [] };
+    // Una parola ricordata per due filamenti non dice quale dei due è
+    const quante = new Map();
+    for (const l of Object.values(memorie)) for (const t of new Set(l)) quante.set(t, (quante.get(t) || 0) + 1);
     const letto = [F.marca, F.materiale && !F.materiale.daTemperatura ? F.materiale : null, F.colore].filter(Boolean).length;
     const lista = [...gruppi.values()].map((g) => {
-      const P = prove(g.f, F, colore, memorie[g.chiave]);
+      const P = prove(g.f, F, colore, (memorie[g.chiave] || []).filter((t) => quante.get(t) === 1));
       let punti = P.reduce((s, x) => s + x.peso, 0);
       if (g.bobine.every((b) => b.availability === 'Esaurito')) punti -= 0.8;
       if (g.bobine.some((b) => b.inUse)) punti += 0.15;
-      return { ...g, punti, prove: P.filter((x) => x.testo && x.peso > 0.2).sort((a, b) => b.peso - a.peso), contro: P.filter((x) => x.peso < -1.2).map((x) => x.tipo) };
+      // Senza nulla che parli del colore, la memoria da sola può proporre ma non decidere
+      const soloMemoria = P.some((x) => x.tipo === 'memoria') && !P.some((x) => x.peso > 0.2 && ['nome colore', 'colore visto', 'codice'].includes(x.tipo));
+      return { ...g, punti, soloMemoria, prove: P.filter((x) => x.testo && x.peso > 0.2).sort((a, b) => b.peso - a.peso), contro: P.filter((x) => x.peso < -1.2).map((x) => x.tipo) };
     }).sort((a, b) => b.punti - a.punti);
     if (!letto && !(colore && colore.scelto)) {
       // Nessuna parola utile: il solo colore non basta mai per dire "è questa".
@@ -955,7 +972,7 @@ window.PVSpoolEngine = (() => {
     const [a, b] = cand;
     let esito;
     if (!a || (pNuova > 0.6 && letto >= 2)) esito = 'nuova';
-    else if (a.p >= 0.86 && letto >= 2 && !a.contro.length && a.p > (b ? b.p * 6 : 0)) esito = 'certa';
+    else if (a.p >= 0.86 && letto >= 2 && !a.contro.length && !a.soloMemoria && a.p > (b ? b.p * 6 : 0)) esito = 'certa';
     else esito = 'scegli';
     return { esito, pNuova, candidati: cand.filter((x) => x.p > 0.03 || x === a) };
   }
@@ -966,5 +983,5 @@ window.PVSpoolEngine = (() => {
     return [...l].sort((x, y) => v(x) - v(y))[0];
   }
 
-  return { riduci, leggiEtichetta, grigio, media, trovaEtichetta, raddrizza, pulisci, leggiFatti, materiale, nomeMateriale, coloreScritto, codiciNelTesto, coloriAttorno, distColore, hexLab, famigliaDaLab, abbina, chiaveFil, haCodice, secco, NOME_IT, MARCHE };
+  return { riduci, leggiEtichetta, grigio, media, trovaEtichetta, raddrizza, pulisci, leggiFatti, materiale, nomeMateriale, coloreScritto, parolaGenerica, codiciNelTesto, coloriAttorno, distColore, hexLab, famigliaDaLab, abbina, chiaveFil, haCodice, secco, NOME_IT, MARCHE };
 })();

@@ -187,6 +187,15 @@ const Parser3MF = (() => {
       }
     }
 
+    // Quante copie dello stesso pezzo ci sono sul piatto (nomi uguali, a parte "(2)")
+    if (!out.copie && /<plate\b/i.test(xmlText)) {
+      const piatto = (xmlText.match(/<plate\b[\s\S]*?<\/plate>/gi) || []).find((p) => /prediction/i.test(p)) || '';
+      const nomi = (piatto.match(/<object\b[^>]*>/gi) || [])
+        .filter((o) => String(getXmlAttr(o, 'skipped') || '').toLowerCase() !== 'true')
+        .map((o) => String(getXmlAttr(o, 'name') || '').toLowerCase().replace(/\s*\(\d+\)$/, '').trim());
+      if (nomi.length > 1 && nomi[0] && nomi.every((n) => n === nomi[0])) out.copie = nomi.length;
+    }
+
     let sumW = 0;
     const filTagRx = /<(?:[a-z0-9_-]+:)?filament\b([^>]*)\/?>/gi;
     while ((m = filTagRx.exec(xmlText)) !== null) {
@@ -667,6 +676,14 @@ const Parser3MF = (() => {
           }
         }
       }
+    }
+
+    // Peso e tempo del file sono dell'intero piatto: con più copie si ricavano quelli di un pezzo
+    if (out.copie > 1 && out.printTimeMinutes) {
+      out.platePieces = out.copie;
+      out.plateMinutes = out.printTimeMinutes;
+      out.printTimeMinutes = null;
+      if (out.weightGrams) out.weightGrams = Math.round(out.weightGrams / out.copie * 10) / 10;
     }
 
     const thumbPriority = [

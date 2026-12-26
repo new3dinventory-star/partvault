@@ -1,3 +1,128 @@
+# PartVault Studio v9.7.0: pezzi su misura
+
+## Novità v9.7.0 (Bridge Google Apps Script invariato `v9.6.0`)
+
+**Dalle misure al pezzo**
+- *Nuovo ricambio → Crealo dalle misure*: scegli il tipo, scrivi le misure prese col calibro e ottieni il file da stampare. Si apre anche con Ctrl+K, *Pezzo su misura*.
+- Sei tipi: **boccola, distanziale, puleggia, tappo per tubo, paracolpo, pomello**.
+- Il **gioco** lo aggiunge l'app: *Forzato, Preciso, Scorrevole, Largo*. Le quote sul disegno sono quelle del pezzo stampato.
+- Il disegno in sezione cambia mentre scrivi; toccando una quota si va al suo campo. C'è anche la vista 3D.
+- Le misure che non stanno in piedi vengono segnalate sotto al campo, con il valore minimo che serve.
+
+**La scheda si compila da sola**
+- *Crea la scheda* allega il `.3mf`, mette la copertina e scrive nome, ingombro, peso e tempo stimati e costi. Resta da scegliere la marca.
+- *Cambia misure*, dalla scheda, riparte dalle misure di allora e fa una revisione nuova con scritto cosa è cambiato. Peso e tempo corretti a mano non si toccano.
+- Il file si può anche solo scaricare, in `.3mf` o `.stl`.
+
+**Da sapere**
+- Peso, tempo e costo sono stime: quelli veri li dà Bambu Studio.
+- Il motore geometrico (cartella `cad/`, circa 700 KB) si scarica al primo uso, poi funziona anche senza rete.
+- Vanno caricati anche la cartella `cad/` e i file `pezzi.js`, `pezzi_motore.js`, `pezzi_ricette.js`.
+
+> **Prima di caricare i file:** se hai personalizzato `team_config.js` o `catalogo_config.js`, non sovrascriverli. Quelli in questo archivio sono vuoti.
+
+---
+
+# PartVault Studio v9.6.0: un ricambio per più attrezzi, piatti, stampe fallite
+
+## Novità v9.6.0 (Bridge Google Apps Script `v9.6.0`: da ripubblicare solo se usi la vetrina pubblica)
+
+**Un ricambio, più attrezzi**
+- Nella scheda c'è *Va bene anche per*: marca e modello di ogni altro attrezzo che monta lo stesso pezzo. Con il modello vuoto vale per tutta la marca.
+- Il ricambio si trova da ognuno di quegli attrezzi: ricerca, filtri, Listino PDF, Vista Cliente e vetrina pubblica. Codice e cartella su Drive restano quelli della marca principale.
+
+**Pezzi per piatto**
+- Due campi facoltativi nella scheda: *Pezzi per piatto* e *Tempo a piatto pieno*. Il primo si può stimare dalle misure. Un `.3mf` già affettato con più copie dello stesso pezzo li compila da solo.
+- Gli ordini diventano piatti: "3 piatti, 5 h 20", con un pulsante per finire ognuno. Corrente e usura si dividono tra i pezzi del piatto; se le hai scritte a mano, restano le tue.
+- Con la stampante Bambu collegata, finito un piatto l'ordine resta in stampa sul successivo invece di passare a *Pronto*.
+- Le schede senza questi due campi funzionano come prima.
+
+**Quando sarà pronto**
+- L'ordine dice giorno e ora, contando la coda della stampante e l'orario in cui c'è qualcuno per cambiare piatto (8-20, si cambia in *Impostazioni*). Se arriva dopo la consegna richiesta, avvisa.
+- La coda per stampante in Dashboard segue le urgenze, non più solo l'ordine di arrivo.
+
+**Stampe fallite**
+- *Fallita* chiede a che punto era e perché, propone i grammi buttati e li toglie dalla bobina. L'ordine si ristampa o torna in coda.
+- Si può scrivere cosa cambiare: l'app lo ricorda al prossimo avvio di quel ricambio.
+- Ogni scheda tiene il conto (quante su quante, grammi, costo, motivo). Lo *Storico* ha il totale del periodo.
+
+**Correzioni**
+- I minuti a due cifre del tempo di stampa non sono più tagliati su computer.
+- *Apri* dopo l'archiviazione portava a volte alla bacheca invece che allo Storico.
+- Tariffe cambiate nelle Impostazioni: Dashboard e Ordini si aggiornano subito.
+
+> **Aggiorna tutti i dispositivi.** Uno rimasto alla 9.5 non conosce i campi nuovi. Se salva una scheda, gli altri li rimettono alla sincronizzazione.
+
+> **Prima di caricare i file:** se hai personalizzato `team_config.js` o `catalogo_config.js`, non sovrascriverli. Quelli in questo archivio sono vuoti.
+
+---
+
+# PartVault Studio v9.5.0: magazzino a movimenti, storico, copie automatiche
+
+## Novità v9.5.0 (Bridge Google Apps Script invariato `v9.4.0`: non serve ripubblicarlo)
+
+**Magazzino a movimenti**
+- Ogni carico e scarico è una riga: quanto, perché, chi, quando e quanto resta. Si vede da *Movimenti*, accanto alla giacenza di un ricambio o nel menu di una bobina.
+- **Due dispositivi che scalano insieme ora contano tutti e due.** Prima uno dei due scarichi andava perso. Lo stesso ordine chiuso su due dispositivi conta invece una volta sola.
+- Carico, scarico e conteggio si registrano anche a mano, con il motivo (*Venduti al banco*, *Stampa fallita*, *Inventario*...).
+- Per ogni scheda restano le ultime 25 righe e comunque tutte quelle degli ultimi 60 giorni.
+
+**Storico ordini**
+- *Ordini → Storico* mostra gli ordini chiusi: cosa, a chi, a quanto, mese per mese. Compaiono anche quelli archiviati con le versioni precedenti.
+- **Riordina** rimette in coda lo stesso ordine, con cliente, quantità e prezzo di allora. Si può esportare in CSV.
+
+**Copie automatiche**
+- Una a settimana, su questo dispositivo (le ultime 5) e su Drive, nella cartella *Copie di sicurezza* (le ultime 10). Si trovano in *Impostazioni*, vicino al backup.
+- Da ogni copia si può **tornare indietro** o **recuperare solo quello che manca**, per esempio un ricambio eliminato per sbaglio con le sue foto.
+- Contengono i dati, non le foto e i file 3D, che sono già su Drive uno per uno. PIN e chiavi non ci sono.
+- Il backup .zip contiene ora anche numero WhatsApp e sottotitolo della vetrina.
+
+**Più comodo in officina**
+- Sul telefono i pulsanti principali rispondono su almeno 44 pixel, anche dove il disegno è più piccolo.
+- **Riconosci bobina** non blocca più lo schermo: i calcoli girano in un file a parte (`spool_worker.js`).
+- In Ordini non compare più "1 filtro" quando non ce ne sono.
+
+> **Aggiorna tutti i dispositivi.** Un dispositivo rimasto alla 9.4 continua a funzionare e a sincronizzarsi, ma i suoi carichi e scarichi arrivano come "nuovo totale" e non si sommano agli altri.
+
+> **Prima di caricare i file:** se hai personalizzato `team_config.js` o `catalogo_config.js`, non sovrascriverli. Quelli in questo archivio sono vuoti.
+
+---
+
+# PartVault Studio v9.4.1: correzioni
+
+## Novità v9.4.1 (Bridge Google Apps Script invariato `v9.4.0`: non serve ripubblicarlo)
+
+**Telefono**
+- **Il "+" degli Ordini risponde sempre.** Dopo aver salvato un ordine l'avviso di conferma lo copriva per circa 5 secondi e si prendeva il tocco. Ora gli avvisi stanno in alto e non bloccano ciò che hanno sotto.
+- **L'app non lavora più di continuo a riposo:** nella 9.4.0 la barra di navigazione si ridisegnava 60 volte al secondo, consumando batteria.
+- **Indietro** chiude Riconosci bobina, Trova il colore, il pannello rapido, la finestra Kit e il menu del "+", invece di uscire dall'app.
+
+**Dati**
+- **Sostituisci tutto da backup** funziona anche con la sync attiva: vale il backup, anche su Drive e sugli altri dispositivi. Prima dice quante schede verranno eliminate e salva una copia dell'archivio. Il backup contiene ora anche i modelli di Kit.
+- **Stesso codice su due dispositivi:** se due persone creano un ricambio prima di sincronizzarsi, restano tutti e due. Il secondo prende il codice libero successivo, con i suoi file e i suoi ordini, e l'app lo dice.
+- **Codici:** quello di una scheda eliminata non si riusa. Se una scheda cambia codice, ordini, Kit e preventivo la seguono (anche quelli rimasti indietro con le versioni precedenti). Eliminando un ricambio con ordini aperti l'app avvisa.
+- **Finestre aperte da prima:** salvando si scrive solo ciò che hai cambiato. Giacenze, grammi e stati arrivati nel frattempo restano.
+- **Riaprire un ordine** chiuso con *+N Stock* toglie i pezzi aggiunti: richiudendolo non si contano due volte.
+- **Una bobina finita e riempita** dal modulo torna disponibile.
+
+**Ordini e preventivi**
+- Un preventivo nuovo parte vuoto; riaprendo lo stesso restano quantità, prezzi e cliente.
+- Il prezzo di un modello di Kit vale per un kit e si moltiplica per la quantità.
+- Il doppio clic su *Salva* o *Invia in coda* non crea doppioni.
+- Esc, clic fuori e Indietro con un ordine, una bobina o un Kit a metà chiedono conferma.
+
+**Riconosci bobina**
+- Impara solo parole che distinguono davvero un'etichetta, e la memoria da sola non basta più per dire "è questa". Ciò che aveva imparato con la 9.4.0 si azzera.
+- Dopo *Altra bobina* aspetta che cambi l'inquadratura prima di scattare.
+- *Un'altra uguale* copia anche posizione e soglia.
+
+**Per chi modifica il codice**
+- `npm test` comprende `tests/e2e_dati.js`: una verifica per ogni correzione di questa versione.
+
+> **Prima di caricare i file:** se hai personalizzato `team_config.js` o `catalogo_config.js`, non sovrascriverli. Quelli in questo archivio sono vuoti.
+
+---
+
 # PartVault Studio v9.4.0: nuovo aspetto e nuovo riconoscimento bobine
 
 ## Novità v9.4.0 (Bridge Google Apps Script `v9.4.0`: da ripubblicare per leggere le etichette con Gemini)

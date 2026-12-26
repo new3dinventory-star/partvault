@@ -12,6 +12,8 @@
 
   // v9.3.2: unione per id + tombstone + rinumerazione revisioni (funzioni pure in sync_merge.js)
   const SyncMerge = window.PVSyncMerge;
+  const ATT = window.PVAttrezzi; // su quali attrezzi va bene un ricambio
+  const PZ = window.PVPiatti;    // piatti, orari e stampe fallite
 
   function newRevisionId() {
     const arr = new Uint8Array(8);
@@ -56,6 +58,8 @@
     defaultPrinterWear: 1.2,
     defaultPrinterWatts: 150,
     defaultEnergyRate: 0.30,
+    workFrom: 8, // quando in officina c'è qualcuno per cambiare piatto
+    workTo: 20,
     theme: 'auto',
     soundFeedback: true,
     qrLabelFormat: '50x30',
@@ -138,7 +142,9 @@
     photoUrlCache: new Map(),
     photoUrlInFlight: new Map(),
     selectedQuoteIds: new Set(),
-    quoteDraftItems: [], // { partId, qty, unitPrice }
+    quoteDraftItems: [], // { partId, qty, unitPrice, listino }
+    moduli: {}, // valori delle finestre appena aperte
+    codiciChiusi: new Set(), // codici di schede eliminate o spostate: non si riusano
     activeView: 'dashboard',
     // Catalog filters
     search: '',
@@ -197,6 +203,8 @@
     editorPhotos: [],
     editorAttachments: [],
     editorAssets: [],
+    editorCompat: [],
+    editorMisure: null,
     editorRevision: 'Rev. A',
     editorRevisionHistory: [],
     deletedFileIds: [],
@@ -218,6 +226,9 @@
 
   let brandCombo = null;
   let modelCombo = null;
+  let ancheMarca = null;
+  let ancheModello = null;
+  let costiPrima = null; // corrente e usura calcolate con i valori di adesso
   let materialCombo = null;
   let confirmResolver = null;
 
@@ -385,8 +396,26 @@
     return '';
   }
 
+  // Marca e modello in una riga. Cercando per un altro attrezzo, è quello a comparire per primo.
+  function scriviAttrezzo(el, part) {
+    const { primo, altri } = ATT.inTesta(part, state.brandFilter, state.modelFilter);
+    el.textContent = primo ? ATT.nome(primo, ' · ') : '';
+    if (!altri.length) return;
+    const piu = document.createElement('span');
+    piu.className = 'att-piu';
+    piu.textContent = `+${altri.length}`;
+    piu.title = `Va bene anche per ${ATT.testo(altri)}`;
+    piu.setAttribute('aria-label', piu.title);
+    el.append(' ', piu);
+  }
+
   function getPartMaterial(part) {
     return (part.recommendedMaterial || part.material || '').trim();
+  }
+
+  // Tempo da mostrare per un pezzo: quello scritto nella scheda o, se c'è solo il piatto pieno, la sua parte
+  function tempoPezzo(part) {
+    return part.printTime || formatPrintTime(part.printTimeMinutes) || formatPrintTime(Math.round(PZ.perPezzo(part)));
   }
 
   function getPartTotalProductionCost(part) {
@@ -1899,6 +1928,57 @@
     $('editor-dirty-badge').classList.toggle('hidden', !state.editorDirty);
   }
 
+  // Un secondo clic mentre il primo sta ancora salvando non deve creare un doppione.
+  function unaVolta(fn, modalId) {
+    let inCorso = false;
+    return async (...args) => {
+      if (args[0] && args[0].preventDefault) args[0].preventDefault();
+      if (inCorso || (modalId && $(modalId).classList.contains('hidden'))) return;
+      inCorso = true;
+      try { await fn(...args); } finally { inCorso = false; }
+    };
+  }
+
+  // I valori di una finestra quando si apre. Al salvataggio si scrive solo quello che l'utente ha
+  // cambiato: correggere una nota non deve riportare indietro giacenze, grammi o stati arrivati nel
+  // frattempo da un ordine, dalla stampante o da un altro dispositivo.
+  function leggiCampi(ids) {
+    const o = {};
+    for (const id of ids) {
+      const el = $(id);
+      o[id] = el ? (el.type === 'checkbox' ? el.checked : el.value) : '';
+    }
+    return o;
+  }
+
+  // Finestre con un modulo: chiuderle a metà chiede conferma, come già fa la scheda ricambio.
+  const MODULI = {
+    'queue-modal': 'Ordine non salvato',
+    'filament-modal': 'Bobina non salvata',
+    'kit-bundle-modal': 'Kit non salvato'
+  };
+  function firmaModulo(id) {
+    const campi = Array.from($(id).querySelectorAll('input[id], select[id], textarea[id]'))
+      .filter((el) => el.type !== 'file' && !/search|tpl-select|add-part/.test(el.id))
+      .map((el) => el.id + '=' + (el.type === 'checkbox' ? el.checked : el.value));
+    if (id === 'kit-bundle-modal') campi.push(JSON.stringify(state.bundleDraftItems.map((x) => [x.partId, x.qtyPerKit])));
+    return campi.join('\n');
+  }
+  function segnaModulo(id) { state.moduli[id] = firmaModulo(id); }
+  async function chiudiModulo(id) {
+    if (state.moduli[id] !== undefined && state.moduli[id] !== firmaModulo(id)) {
+      const ok = await showConfirm({
+        title: MODULI[id],
+        message: 'Chiudendo adesso perdi quello che hai scritto.',
+        okText: 'Chiudi senza salvare',
+        cancelText: 'Continua a scrivere',
+        danger: true
+      });
+      if (!ok) return;
+    }
+    closeModal(id);
+  }
+
   async function markPendingSync() {
     state.dirtySeq = (state.dirtySeq || 0) + 1;
     state.settings.hasPendingSync = true;
@@ -1951,7 +2031,10 @@
     const bCode = bClean ? previewBrandCode(bClean) : 'GEN';
     const mCode = previewModelCode(bClean, modelName);
     const prefix = `${bCode}-${mCode}-`;
+    // Un codice già usato non torna libero: gli ordini e le etichette stampate lo portano ancora.
     const existingIds = new Set(state.parts.map((p) => p.id.toUpperCase()));
+    for (const id of state.codiciChiusi) existingIds.add(id.toUpperCase());
+    for (const j of state.printQueue || []) if (j && j.partId) existingIds.add(String(j.partId).toUpperCase());
 
     if (state.settings.idFormat === 'alnum-rand') {
       const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -1967,8 +2050,8 @@
 
     let maxVal = 0;
     const rx = new RegExp('^' + bCode + '-' + mCode + '-(\\d+)$', 'i');
-    for (const p of state.parts) {
-      const m = rx.exec(p.id);
+    for (const id of existingIds) {
+      const m = rx.exec(id);
       if (m) {
         const parsed = parseInt(m[1], 10);
         if (!isNaN(parsed)) maxVal = Math.max(maxVal, parsed);
@@ -2048,14 +2131,11 @@
   function getBrandComboItems() {
     const map = new Map();
     for (const b of state.taxonomy.brands) {
-      const cnt = state.parts.filter((p) => (p.brand || '').trim().toLowerCase() === b.name.toLowerCase()).length;
+      const cnt = state.parts.filter((p) => ATT.vaBene(p, b.name)).length;
       map.set(b.name.toLowerCase(), { label: b.name, code: b.code, count: cnt, removable: true });
     }
-    for (const p of state.parts) {
-      const bn = (p.brand || '').trim();
-      if (bn && !map.has(bn.toLowerCase())) {
-        map.set(bn.toLowerCase(), { label: bn, code: '', count: 1, removable: false });
-      }
+    for (const bn of ATT.marche(state.parts)) {
+      if (!map.has(bn.toLowerCase())) map.set(bn.toLowerCase(), { label: bn, code: '', count: 1, removable: false });
     }
     return Array.from(map.values());
   }
@@ -2065,18 +2145,13 @@
     const map = new Map();
     if (bObj) {
       for (const m of bObj.models || []) {
-        const cnt = state.parts.filter(
-          (p) => (p.brand || '').trim().toLowerCase() === bObj.name.toLowerCase() && (p.model || '').trim().toLowerCase() === m.name.toLowerCase()
-        ).length;
+        const cnt = state.parts.filter((p) => ATT.vaBene(p, bObj.name, m.name)).length;
         map.set(m.name.toLowerCase(), { label: m.name, code: m.code, count: cnt, removable: true });
       }
     }
-    for (const p of state.parts) {
-      if ((p.brand || '').trim().toLowerCase() === String(brandName || '').trim().toLowerCase() && p.model && p.model.trim()) {
-        const mn = p.model.trim();
-        if (!map.has(mn.toLowerCase())) {
-          map.set(mn.toLowerCase(), { label: mn, code: '', count: 1, removable: false });
-        }
+    if (String(brandName || '').trim()) {
+      for (const mn of ATT.modelli(state.parts, brandName)) {
+        if (!map.has(mn.toLowerCase())) map.set(mn.toLowerCase(), { label: mn, code: '', count: 1, removable: false });
       }
     }
     return Array.from(map.values());
@@ -2348,7 +2423,7 @@
     const hasFilter =
       !!state.search.trim() ||
       (state.activeView === 'catalog' && (state.statusFilter !== 'all' || !!state.brandFilter || !!state.modelFilter)) ||
-      (state.activeView === 'queue' && (state.queueStatusFilter !== 'active' || !!state.queuePrinterFilter || !!state.queuePriorityFilter)) ||
+      (state.activeView === 'queue' && (!['active', 'storico'].includes(state.queueStatusFilter) || !!state.queuePrinterFilter || !!state.queuePriorityFilter)) ||
       (state.activeView === 'filaments' && (state.filAvailabilityFilter !== 'all' || !!state.filTypeFilter || !!state.filModelFilter || !!state.filColorFilter || !!state.filGradeFilter || !!state.filLocationFilter)) ||
       (state.activeView === 'assets' && (state.assetTypeFilter !== 'all' || !!state.assetBrandFilter || state.assetSyncFilter !== 'all'));
     $('btn-reset-filters').classList.toggle('hidden', !hasFilter);
@@ -2985,6 +3060,14 @@
     $('s-printer-wear').value = (state.settings.defaultPrinterWear ?? 1.2).toFixed(2);
     $('s-printer-watts').value = state.settings.defaultPrinterWatts ?? 150;
     $('s-energy-rate').value = (state.settings.defaultEnergyRate ?? 0.30).toFixed(2);
+    if (!$('s-work-from').options.length) {
+      for (let h = 0; h <= 24; h++) {
+        if (h < 24) $('s-work-from').add(new Option(`${h}:00`, String(h)));
+        if (h > 0) $('s-work-to').add(new Option(`${h}:00`, String(h)));
+      }
+    }
+    $('s-work-from').value = String(state.settings.workFrom ?? 8);
+    $('s-work-to').value = String(state.settings.workTo ?? 20);
     $('s-theme').value = ['light', 'dark', 'auto'].includes(state.settings.theme) ? state.settings.theme : 'auto';
     if ($('s-sound-feedback')) $('s-sound-feedback').value = String(state.settings.soundFeedback !== false);
     if ($('s-qr-label-format')) $('s-qr-label-format').value = state.settings.qrLabelFormat || '50x30';
@@ -3032,10 +3115,55 @@
     return state.allFiles;
   }
 
+  // Una scheda che cambia codice lascia al vecchio codice un segno (movedTo). Qui gli ordini, i modelli
+  // di Kit e la selezione del preventivo seguono la scheda, anche se arrivano da un altro dispositivo.
+  // Per i cambi fatti prima della 9.4.1 il segno manca: si riconosce la stessa scheda da nome e data di creazione.
+  async function riallineaCodiciSpostati(tutte) {
+    const vive = new Map(tutte.filter((p) => !p.deleted).map((p) => [p.id, p]));
+    const chiuse = new Map(tutte.filter((p) => p.deleted).map((p) => [p.id, p]));
+    const nuovo = new Map();
+    const trova = (id) => {
+      if (vive.has(id) || !chiuse.has(id)) return id;
+      if (nuovo.has(id)) return nuovo.get(id);
+      let cur = chiuse.get(id);
+      for (let giro = 0; cur && cur.deleted && cur.movedTo && giro < 12; giro++) cur = vive.get(cur.movedTo) || chiuse.get(cur.movedTo);
+      if (cur && cur.deleted) {
+        const vecchia = chiuse.get(id);
+        const uguali = !vecchia.createdAt ? [] : Array.from(vive.values()).filter((p) => p.createdAt === vecchia.createdAt && p.name === vecchia.name);
+        cur = uguali.length === 1 && !vecchia.movedTo ? uguali[0] : null;
+      }
+      nuovo.set(id, cur ? cur.id : id);
+      return nuovo.get(id);
+    };
+    const now = new Date().toISOString();
+    let ordini = 0;
+    for (const j of state.printQueue || []) {
+      const id = j && j.partId ? trova(j.partId) : '';
+      if (id && id !== j.partId) { j.partId = id; j.updatedAt = now; ordini++; }
+    }
+    if (ordini) await savePrintQueueToStorage(true);
+    let kit = 0;
+    for (const t of state.kitTemplates || []) {
+      for (const it of t.items || []) {
+        const id = trova(it.partId);
+        if (id !== it.partId) { it.partId = id; kit++; }
+      }
+    }
+    if (kit) await saveKitTemplatesToStorage();
+    for (const id of Array.from(state.selectedQuoteIds)) {
+      const id2 = trova(id);
+      if (id2 !== id) { state.selectedQuoteIds.delete(id); state.selectedQuoteIds.add(id2); }
+    }
+    for (const it of state.quoteDraftItems) it.partId = trova(it.partId);
+  }
+
   async function reloadData({ skipPartsQuery = false } = {}) {
     markViewsDirty();
     if (!skipPartsQuery) {
-      state.parts = await PartDB.getAllParts(false);
+      const tutte = await PartDB.getAllParts(true);
+      state.parts = tutte.filter((p) => !p.deleted);
+      state.codiciChiusi = new Set(tutte.filter((p) => p.deleted).map((p) => p.id));
+      await riallineaCodiciSpostati(tutte);
     }
     state.filesMetaDirty = true;
     const validIds = new Set(state.parts.map((p) => p.id));
@@ -3059,19 +3187,91 @@
   }
 
   // ---------- Quick Stock Stepper (+/- directly on Catalog Card!) ----------
+  // Chi firma un movimento: l'operatore, oppure il dispositivo se il nome è quello di fabbrica
+  function firmaMovimento() {
+    const nome = String(state.settings.operatorName || '').trim();
+    return nome && nome !== 'Operatore Officina' ? nome : getDeviceLabel();
+  }
+  const nomeOrdine = (job) => `Ordine ${String(job.client || '').trim() || job.bundleName || 'per il magazzino'}`;
+
+  // Tutte le giacenze passano da qui: muovi = carico o scarico, conta = nuovo totale
+  function muoviStock(part, delta, dati, opz) {
+    const r = PVMovimenti.muovi(part, 'ricambio', delta, Object.assign({ o: firmaMovimento() }, dati), opz);
+    part.updatedAt = new Date().toISOString();
+    part.updatedBy = state.settings.operatorName || 'Operatore';
+    return r;
+  }
+  // Lo stesso per i grammi delle bobine; la disponibilità segue
+  function muoviGrammi(fil, delta, dati) {
+    const r = PVMovimenti.muovi(fil, 'bobina', delta, Object.assign({ o: firmaMovimento() }, dati), { daSeVuoto: getFilamentSpoolMetrics(fil).remaining });
+    fil.updatedAt = new Date().toISOString();
+    fil.updatedBy = state.settings.operatorName || 'Operatore';
+    return r;
+  }
+  function contaGrammi(fil, grammi, dati) {
+    const r = PVMovimenti.imposta(fil, 'bobina', grammi, Object.assign({ o: firmaMovimento() }, dati), { daSeVuoto: getFilamentSpoolMetrics(fil).remaining });
+    fil.updatedAt = new Date().toISOString();
+    fil.updatedBy = state.settings.operatorName || 'Operatore';
+    return r;
+  }
+
+  // Un movimento scritto a mano dalla finestra Movimenti
+  async function registraMovimento(tipo, id, { delta, totale, perche = 'A mano', senzaAnnulla = false }) {
+    const conta = totale !== undefined;
+    let prima;
+    if (tipo === 'ricambio') {
+      const part = await PartDB.getPart(id);
+      if (!part || part.deleted) return false;
+      if (conta) {
+        prima = PVMovimenti.imposta(part, 'ricambio', totale, { w: perche, o: firmaMovimento() }).prima;
+        part.updatedAt = new Date().toISOString();
+        part.updatedBy = state.settings.operatorName || 'Operatore';
+      } else {
+        const c = Number(part.stock) || 0;
+        if (delta < 0 && c + delta < 0) { showToast(c ? `A scaffale ce ne sono solo ${c}.` : 'A scaffale non ce ne sono.', 'error'); return false; }
+        prima = muoviStock(part, delta, { w: perche }).prima;
+      }
+      await PartDB.savePart(part);
+      await markPendingSync();
+      await reloadData();
+      aggiornaStockAperto(part);
+    } else {
+      const fil = findFilamentById(id);
+      if (!fil) return false;
+      const r = conta ? contaGrammi(fil, totale, { w: perche }) : muoviGrammi(fil, delta, { w: perche });
+      prima = r.prima;
+      PVMovimenti.disponibilita(fil, prima);
+      await saveFilamentsToStorage(true);
+      if (state.activeView === 'filaments') renderFilamentsView();
+    }
+    if (!senzaAnnulla) {
+      playWorkshopBeep('ok');
+      showToast(conta ? 'Totale corretto.' : delta > 0 ? 'Carico registrato.' : 'Scarico registrato.', 'success', {
+        label: 'Annulla',
+        onClick: () => registraMovimento(tipo, id, Object.assign(conta ? { totale: prima } : { delta: -delta }, { perche: 'Annullato: ' + perche, senzaAnnulla: true }))
+      });
+    }
+    return true;
+  }
+
+  // La giacenza nelle finestre già aperte su questo ricambio
+  function aggiornaStockAperto(part) {
+    if (state.editingPartId === part.id && !$('editor-modal').classList.contains('hidden') && state.editorBase) {
+      $('f-stock').value = part.stock ?? '';
+      state.editorBase['f-stock'] = $('f-stock').value;
+    }
+    if (state.currentSummaryPartId === part.id && $('psm-stock-val')) $('psm-stock-val').textContent = String(part.stock || 0);
+    if (state.selectedCatalogPartId === part.id && !$('catalog-detail-panel').classList.contains('hidden')) renderCatalogDetailPanel(part.id);
+  }
+
   async function adjustPartStock(partId, delta, opts = {}) {
     const idx = state.parts.findIndex((p) => p.id === partId);
     const part = idx >= 0 ? state.parts[idx] : await PartDB.getPart(partId);
     if (!part) return;
     const cur = parseInt(part.stock || 0, 10) || 0;
-    const next = Math.max(0, cur + delta);
-    if (next === cur) return;
+    if (Math.max(0, cur + delta) === cur) return;
+    const next = muoviStock(part, Math.max(-cur, delta), { w: opts.perche || 'A mano' }, { unisciTocchi: true }).dopo;
     const appliedDelta = next - cur;
-    const nowStockIso = new Date().toISOString();
-    part.stock = next;
-    part.stockUpdatedAt = nowStockIso;
-    part.updatedAt = nowStockIso;
-    part.updatedBy = state.settings.operatorName || 'Operatore';
     if (idx >= 0) state.parts[idx] = part;
 
     renderStats();
@@ -3847,6 +4047,8 @@
       el.textContent = info.folderPinned
         ? `Bridge v${info.version}: sicuro (cartella Drive vincolata) e lettura cartelle attiva.`
         : `Bridge v${info.version}: lettura cartelle attiva (esegui un Sync per vincolare la cartella Drive).`;
+      const [mag, min] = String(info.version || '').split('.').map(Number);
+      if (mag < 9 || (mag === 9 && min < 6)) el.textContent += ' Con lo script v9.6.0 la vetrina pubblica mostra anche gli altri attrezzi di ogni ricambio.';
     } else if (info.hasSecurityHardening) {
       el.textContent = `Script Google v${info.version}: tutto funziona. Con la v${info.requiredVersion} migliora la lettura delle etichette con Gemini.`;
     } else if (info.canListFiles) {
@@ -4031,6 +4233,7 @@
     $('quote-dock').classList.toggle('hidden', cnt === 0);
     document.body.classList.toggle('selecting-quote', cnt > 0);
     $('quote-dock-label').textContent = cnt === 1 ? '1 selezionato' : `${cnt} selezionati`;
+    if (cnt === 0) state.quoteDraftItems = [];
   }
 
   function toggleQuoteSelect(partId) {
@@ -4052,15 +4255,27 @@
     }
   }
 
+  function svuotaCampiPreventivo() {
+    $('q-client-name').value = '';
+    $('q-discount').value = '0';
+    $('q-delivery').value = '';
+    $('q-notes').value = '';
+  }
+
   function openQuoteBuilderModal() {
     const selectedParts = state.parts.filter((p) => state.selectedQuoteIds.has(p.id));
     if (selectedParts.length === 0) return;
 
-    state.quoteDraftItems = selectedParts.map((p) => ({
-      partId: p.id,
-      qty: 1,
-      unitPrice: p.price !== '' && p.price !== null && !isNaN(Number(p.price)) ? Number(p.price) : ''
-    }));
+    // Riaprendo lo stesso preventivo restano quantità e prezzi già scritti; uno nuovo parte vuoto,
+    // senza cliente, sconto e note di quello prima.
+    const prima = new Map(state.quoteDraftItems.map((it) => [it.partId, it]));
+    if (!selectedParts.some((p) => prima.has(p.id))) svuotaCampiPreventivo();
+    state.quoteDraftItems = selectedParts.map((p) => {
+      const listino = p.price !== '' && p.price !== null && !isNaN(Number(p.price)) ? Number(p.price) : '';
+      const it = prima.get(p.id);
+      if (!it) return { partId: p.id, qty: 1, unitPrice: listino, listino };
+      return { partId: p.id, qty: it.qty, unitPrice: it.unitPrice === it.listino ? listino : it.unitPrice, listino };
+    });
 
     renderQuoteBuilderRows();
     openModal('quote-modal');
@@ -4386,8 +4601,7 @@
       } else if (state.statusFilter !== 'all' && p.status !== state.statusFilter) {
         return false;
       }
-      if (state.brandFilter && (p.brand || '').trim().toLowerCase() !== state.brandFilter.toLowerCase()) return false;
-      if (state.modelFilter && (p.model || '').trim().toLowerCase() !== state.modelFilter.toLowerCase()) return false;
+      if (!ATT.vaBene(p, state.brandFilter, state.modelFilter)) return false;
       if (q) {
         if (pvSearch && typeof pvSearch.scoreFields === 'function') {
           const sc = pvSearch.scoreFields(qRaw, [
@@ -4395,6 +4609,7 @@
             { text: p.name, weight: 3.5 },
             { text: p.brand, weight: 2.2 },
             { text: p.model, weight: 2.2 },
+            { text: ATT.ricerca(p), weight: 2.0 },
             { text: getPartMaterial(p), weight: 1.8 },
             { text: p.dimensions, weight: 1.8 },
             { text: p.revision, weight: 1.2 },
@@ -4407,7 +4622,7 @@
           scoreMap.set(p.id, sc);
         } else {
           const hay = [
-            p.id, p.revision, p.name, p.brand, p.model, getPartMaterial(p), p.dimensions, p.clientNotes,
+            p.id, p.revision, p.name, p.brand, p.model, ATT.ricerca(p), getPartMaterial(p), p.dimensions, p.clientNotes,
             state.clientMode ? '' : p.printTime,
             state.clientMode ? '' : p.stockLocation,
             state.clientMode ? '' : p.notes
@@ -4524,7 +4739,7 @@
       for (const part of slice) {
         const isSel = state.selectedQuoteIds.has(part.id);
         const mat = getPartMaterial(part);
-        const ptStr = part.printTime || formatPrintTime(part.printTimeMinutes);
+        const ptStr = tempoPezzo(part);
         const totCost = getPartTotalProductionCost(part);
         const ref3D = getFirst3DFileRef(part);
 
@@ -4629,7 +4844,7 @@
         const brandRow = document.createElement('div');
         brandRow.className = 'card-brand-row';
         const bmSpan = document.createElement('span');
-        bmSpan.textContent = part.model ? `${part.brand} · ${part.model}` : part.brand;
+        scriviAttrezzo(bmSpan, part);
         brandRow.appendChild(bmSpan);
 
         const title = document.createElement('h3');
@@ -4742,7 +4957,7 @@
         tdName.textContent = part.name;
 
         const tdBrand = document.createElement('td');
-        tdBrand.textContent = part.model ? `${part.brand} — ${part.model}` : part.brand;
+        scriviAttrezzo(tdBrand, part);
 
         const tdStatus = document.createElement('td');
         const badge = document.createElement('span');
@@ -4750,7 +4965,7 @@
         badge.textContent = displayProjectStatus(part.status);
         tdStatus.appendChild(badge);
 
-        const ptStr = !state.clientMode ? (part.printTime || formatPrintTime(part.printTimeMinutes)) : '';
+        const ptStr = !state.clientMode ? tempoPezzo(part) : '';
         const tdSpecs = document.createElement('td');
         tdSpecs.textContent = [
           getPartMaterial(part),
@@ -4887,10 +5102,24 @@
 
   function getJobEstimatedMinutes(job) {
     if (job && job.fromStock) return 0;
-    const part = state.parts.find((p) => p.id === job.partId);
-    const unitMins = part ? (parseInt(part.printTimeMinutes || 0, 10) || 0) : (parseInt(job.unitMinutes || 0, 10) || 0);
-    const qty = Math.max(1, parseInt(job.qty || 1, 10) || 1);
-    return unitMins * qty;
+    return pianoOrdine(job).minuti;
+  }
+
+  // L'ordine diviso in piatti, con quelli già fatti
+  function pianoOrdine(job) {
+    const part = state.parts.find((p) => p.id === job.partId) || { printTimeMinutes: job.unitMinutes };
+    return PZ.piano(part, job.qty, job.platesDone);
+  }
+  // Minuti che restano da stampare
+  const minutiRestanti = (job) => (job && !job.fromStock && job.status !== 'Pronto' && job.status !== 'Completato' ? pianoOrdine(job).restanti : 0);
+
+  // Cambiando stato, i piatti fatti seguono: pronto = tutti, di nuovo in stampa = manca l'ultimo, di nuovo in coda = da capo
+  function allineaPiatti(job, prima, ora) {
+    const pn = pianoOrdine(job);
+    const finito = (s) => s === 'Pronto' || s === 'Completato';
+    if (!pn.contati) { delete job.platesDone; return; }
+    if (finito(ora)) job.platesDone = pn.piatti;
+    else if (finito(prima)) job.platesDone = ora === 'In stampa' ? pn.piatti - 1 : 0;
   }
 
   function escapeHtml(s) {
@@ -5040,7 +5269,13 @@
       deleted: false,
       completedAt: undefined,
       closedResolution: undefined,
+      stockDelta: undefined,
+      giro: undefined,
+      platesDone: undefined,
+      scarti: undefined,
+      startedAt: undefined,
       filamentDeductedGrams: undefined,
+      filamentDeductions: undefined,
       printerMinutesLogged: undefined
     });
   }
@@ -5065,6 +5300,7 @@
     });
     if (!ok) return;
     job.deleted = true;
+    job.eliminato = true; // eliminato, non archiviato: non compare nello storico
     job.updatedAt = new Date().toISOString();
     await savePrintQueueToStorage(true);
     renderQueueView();
@@ -5111,6 +5347,9 @@
 
     const qty = Math.max(1, parseInt(job.qty || 1, 10) || 1);
     if (job.status === 'In stampa') {
+      const pn = pianoOrdine(job);
+      if (pn.contati && pn.attuale < pn.piatti) addItem('Tutti i piatti finiti', () => updateJobStatus(job.id, 'Pronto'));
+      addItem('Stampa fallita', () => apriFallita(job.id));
       addItem(`+${qty} Stock e chiudi`, () => completeJobOrder(job.id, true));
       addItem('Chiudi come Consegnato', () => completeJobOrder(job.id, false));
       addItem('Rimetti In coda', () => updateJobStatus(job.id, 'In coda'));
@@ -5119,6 +5358,7 @@
       addItem('Segna subito Pronto', () => updateJobStatus(job.id, 'Pronto'));
       addSep();
     } else if (job.status === 'Pronto') {
+      if (!job.fromStock) addItem('Da rifare: è venuta male', () => apriFallita(job.id, 100));
       addItem('Riporta In stampa', () => updateJobStatus(job.id, 'In stampa'));
       addItem('Rimetti In coda', () => updateJobStatus(job.id, 'In coda'));
       addSep();
@@ -5161,7 +5401,7 @@
     if (!bar) return;
     bar.innerHTML = '';
     const chips = [];
-    if (state.queueStatusFilter !== 'active') {
+    if (state.queueStatusFilter !== 'active' && state.queueStatusFilter !== 'storico') {
       chips.push({
         label: `Stato: ${state.queueStatusFilter === 'all' ? 'Tutti' : state.queueStatusFilter}`,
         clear: () => {
@@ -5249,7 +5489,7 @@
     const cntReady = allJobs.filter((j) => j.status === 'Pronto').length;
     const cntDone = allJobs.filter((j) => j.status === 'Completato').length;
     const printAndQueueJobs = allJobs.filter((j) => j.status === 'In coda' || j.status === 'In stampa');
-    const activeEstMins = printAndQueueJobs.reduce((acc, j) => acc + getJobEstimatedMinutes(j), 0);
+    const activeEstMins = printAndQueueJobs.reduce((acc, j) => acc + minutiRestanti(j), 0);
     const activeGrams = printAndQueueJobs.reduce((acc, j) => acc + getJobWeightGrams(j), 0);
     const activeValue = computeJobsTotalValueEuro(activeJobs);
 
@@ -5284,6 +5524,15 @@
       if (activeEstMins > 0) bits.push(formatPrintTime(activeEstMins));
       if (activeValue > 0) bits.push(formatMoney(activeValue));
       $('queue-summary-text').innerHTML = bits.join(' · ');
+    }
+
+    const storico = state.queueStatusFilter === 'storico';
+    $('view-queue').classList.toggle('is-storico', storico);
+    if (storico) {
+      $('queue-empty').classList.add('hidden');
+      $('queue-list').className = 'queue-list';
+      window.PVMagazzino.disegnaStorico($('queue-list'));
+      return;
     }
 
     let filtered = allJobs.filter((j) => {
@@ -5332,6 +5581,7 @@
     listEl.classList.remove('hidden');
     emptyEl.classList.add('hidden');
 
+    const previste = window.PVDashboard && window.PVDashboard.finiPreviste ? window.PVDashboard.finiPreviste() : new Map();
     const buildQueueCard = (job, { hideStatusBadge = false } = {}) => {
       const part = state.parts.find((p) => p.id === job.partId);
       const fil = findFilamentById(job.filamentId || (part && part.filamentId) || '');
@@ -5339,6 +5589,8 @@
       const totalMins = getJobEstimatedMinutes(job);
       const totalGrams = getJobWeightGrams(job);
       const totalValue = getJobValueEuro(job);
+      const pn = pianoOrdine(job);
+      const scarti = PZ.scarti(job);
       const qty = Math.max(1, parseInt(job.qty || 1, 10) || 1);
       const prio = normalizeJobPriority(job.priority);
       const due = formatJobDueMeta(job.dueDate, job.status);
@@ -5457,6 +5709,26 @@
         dChip.textContent = due.text;
         metaRow.appendChild(dChip);
       }
+      if (due && previste.has(job.id) && previste.get(job.id) > fineGiorno(job.dueDate)) {
+        const tChip = document.createElement('span');
+        tChip.className = 'q-chip q-chip-tardi';
+        tChip.textContent = `Pronto ${quandoBreve(previste.get(job.id))}`;
+        tChip.title = 'Con la coda di adesso arriva dopo la consegna richiesta';
+        metaRow.appendChild(tChip);
+      }
+      if (pn.piatti > 1 && pn.fatti > 0 && (job.status === 'In stampa' || job.status === 'In coda')) {
+        const pc = document.createElement('span');
+        pc.className = 'q-chip';
+        pc.textContent = job.status === 'In stampa' ? `Piatto ${pn.attuale} di ${pn.piatti}` : `${pn.fatti} di ${pn.piatti} piatti già fatti`;
+        metaRow.appendChild(pc);
+      }
+      if (scarti.length) {
+        const fc = document.createElement('span');
+        fc.className = 'q-chip q-chip-fallita';
+        fc.textContent = scarti.length === 1 ? 'Fallita una volta' : `Fallita ${scarti.length} volte`;
+        fc.title = scarti.map((s) => [s.w, s.n].filter(Boolean).join(': ')).join('\n');
+        metaRow.appendChild(fc);
+      }
       if (prn) {
         const pt = document.createElement('span');
         pt.className = 'q-chip';
@@ -5534,6 +5806,7 @@
       const kpis = document.createElement('div');
       kpis.className = 'q2-metrics';
       const kBits = [];
+      if (pn.piatti > 1 && !job.fromStock) kBits.push(`${pn.piatti} piatti`);
       if (totalMins > 0) kBits.push(formatPrintTime(totalMins));
       if (totalValue > 0) kBits.push(formatMoney(totalValue));
       kpis.textContent = kBits.join(' · ') || '—';
@@ -5552,9 +5825,15 @@
         const bReady = document.createElement('button');
         bReady.type = 'button';
         bReady.className = 'btn btn-xs btn-primary';
-        bReady.textContent = 'Pronto';
-        bReady.addEventListener('click', (ev) => { ev.stopPropagation(); updateJobStatus(job.id, 'Pronto'); });
-        acts.appendChild(bReady);
+        bReady.textContent = pn.contati && pn.attuale < pn.piatti ? `Piatto ${pn.attuale} finito` : 'Pronto';
+        bReady.addEventListener('click', (ev) => { ev.stopPropagation(); piattoFinito(job.id); });
+        const bFal = document.createElement('button');
+        bFal.type = 'button';
+        bFal.className = 'btn btn-xs';
+        bFal.textContent = 'Fallita';
+        bFal.title = 'Segna la stampa fallita e togli il filamento buttato dalla bobina';
+        bFal.addEventListener('click', (ev) => { ev.stopPropagation(); apriFallita(job.id); });
+        acts.append(bFal, bReady);
       } else if (job.status === 'Pronto') {
         const bStock = document.createElement('button');
         bStock.type = 'button';
@@ -5789,7 +6068,8 @@
 
         const tdTime = document.createElement('td');
         tdTime.className = 'mono';
-        tdTime.textContent = totalMins > 0 ? formatPrintTime(totalMins) : '—';
+        const pnT = pianoOrdine(job);
+        tdTime.textContent = totalMins > 0 ? (pnT.piatti > 1 ? `${pnT.piatti} piatti · ` : '') + formatPrintTime(totalMins) : '—';
 
         const tdVal = document.createElement('td');
         tdVal.className = 'mono';
@@ -6017,7 +6297,9 @@
             bOk.className = 'btn btn-xs btn-primary q-kit-mini-btn';
             bOk.textContent = '✓';
             bOk.title = 'Segna componente Pronto';
-            bOk.addEventListener('click', (ev) => { ev.stopPropagation(); updateJobStatus(bj.id, 'Pronto'); });
+            const pnB = pianoOrdine(bj);
+            if (pnB.contati && pnB.attuale < pnB.piatti) { bOk.textContent = `${pnB.attuale}/${pnB.piatti}`; bOk.title = `Piatto ${pnB.attuale} di ${pnB.piatti} finito`; }
+            bOk.addEventListener('click', (ev) => { ev.stopPropagation(); piattoFinito(bj.id); });
             right.appendChild(bOk);
           } else if (bj.status === 'Pronto') {
             const okIco = document.createElement('span');
@@ -6124,7 +6406,7 @@
         const colBundles = bundleEntries.filter((b) => b.status === colDef.status);
         const colJobs = colStandalone.concat(...colBundles.map((b) => b.jobs));
         const colCardCount = colStandalone.length + colBundles.length;
-        const colMins = colJobs.reduce((s, j) => s + getJobEstimatedMinutes(j), 0);
+        const colMins = colJobs.reduce((s, j) => s + minutiRestanti(j), 0);
         const colGrams = colJobs.reduce((s, j) => s + getJobWeightGrams(j), 0);
 
         const colEl = document.createElement('div');
@@ -6255,6 +6537,194 @@
     return warnings;
   }
 
+  // Sposta la giacenza di un ricambio (chiusura di un ordine, o il suo contrario).
+  async function spostaStock(partId, delta, dati) {
+    const part = partId ? await PartDB.getPart(partId) : null;
+    if (!part || part.deleted || !delta) return 0;
+    const r = muoviStock(part, delta, dati);
+    await PartDB.savePart(part);
+    return (Number(r.dopo) || 0) - (Number(r.prima) || 0);
+  }
+  // Ogni chiusura di un ordine ha un numero: la stessa chiusura fatta su due dispositivi è una riga sola
+  const movOrdine = (job, storno) => ({ i: `o:${job.id}:${job.giro || 1}${storno ? ':x' : ''}`, w: (storno ? 'Annullato: ' : '') + nomeOrdine(job) });
+
+  // Toglie grammi a un filamento: prima dalla bobina "in uso", poi dalle successive.
+  function scalaBobine(filId, grammi, dati) {
+    const righe = [];
+    const note = [];
+    const order = filId && grammi > 0 ? resolveConsumptionOrder(filId) : [];
+    let left = grammi;
+    for (let i = 0; i < order.length && left > 0; i++) {
+      const fil = order[i];
+      const sp = getFilamentSpoolMetrics(fil);
+      const take = i === order.length - 1 ? left : Math.min(left, sp.remaining);
+      if (take <= 0) continue;
+      const wasInUse = !!fil.inUse;
+      const nextRem = muoviGrammi(fil, -Math.min(take, sp.remaining), dati).dopo;
+      fil.initialGrams = sp.initial;
+      fil.lowThresholdGrams = sp.threshold;
+      if (nextRem <= 0) {
+        fil.availability = 'Esaurito';
+        fil.inUse = false;
+      } else if (nextRem <= sp.threshold && normalizeFilamentAvailability(fil.availability) === 'Disponibile') {
+        fil.availability = 'In esaurimento';
+      }
+      const realTake = Math.round((sp.remaining - nextRem) * 10) / 10;
+      righe.push({ id: fil.id, g: realTake, wasInUse });
+      note.push(`Bobina ${fil.code}: -${realTake} g (residui ${nextRem} g${nextRem <= 0 ? ' -> FINITA' : ''})`);
+      left = Math.round((left - take) * 10) / 10;
+    }
+    return { trovate: order.length > 0, righe, note };
+  }
+  function ridaiBobine(righe, dati) {
+    for (const d of righe || []) {
+      const fil = (state.filaments || []).find((x) => x && x.id === d.id);
+      if (!fil) continue;
+      const sp = getFilamentSpoolMetrics(fil);
+      muoviGrammi(fil, Number(d.g) || 0, dati);
+      if (fil.remainingGrams > sp.threshold) fil.availability = 'Disponibile';
+      else if (fil.remainingGrams > 0) fil.availability = 'In esaurimento';
+      if (d.wasInUse) fil.inUse = true;
+    }
+  }
+
+  // ---------- Stampe fallite (v9.6) ----------
+  function testoFallite(partId) {
+    const r = PZ.riepilogo(state.printQueue.filter((j) => j && j.partId === partId), pianoOrdine);
+    if (!r.fallite) return '';
+    const perche = r.motivi[0][0].toLowerCase();
+    return `${r.fallite} su ${r.stampe} · ${formatGramsShort(r.grammi) || '0 g'} buttati${r.euro > 0 ? `, ${formatMoney(r.euro)}` : ''} · ${r.motivi.length > 1 ? 'soprattutto: ' : ''}${perche}`;
+  }
+
+  // Quello che è andato storto l'ultima volta con questo ricambio, da ricordare all'avvio
+  function promemoriaFallita(partId) {
+    const jobs = state.printQueue.filter((j) => j && j.partId === partId && !j.eliminato);
+    const ultima = jobs.flatMap((j) => PZ.scarti(j)).sort((a, b) => b.t - a.t)[0];
+    if (!ultima) return '';
+    if (ultima.n) return `L'ultima volta è fallita (${String(ultima.w || 'altro').toLowerCase()}). Da cambiare: ${ultima.n}`;
+    const riuscitaDopo = jobs.some((j) => (j.status === 'Pronto' || j.status === 'Completato') && (Date.parse(j.completedAt || j.updatedAt || 0) || 0) > ultima.t);
+    return riuscitaDopo ? '' : `L'ultima volta è fallita: ${String(ultima.w || 'altro').toLowerCase()}.`;
+  }
+
+  // Quanto si butta fermandosi a una certa percentuale del piatto attuale
+  function datiFallita(jobId, pct) {
+    const job = state.printQueue.find((j) => j.id === jobId);
+    if (!job) return null;
+    const part = state.parts.find((p) => p.id === job.partId) || null;
+    const pn = pianoOrdine(job);
+    const finito = job.status === 'Pronto';
+    const i = finito && pn.contati ? pn.piatti - 1 : Math.min(pn.fatti, pn.piatti - 1);
+    const pezzi = pn.pezzi[i];
+    const filId = job.filamentId || (part && part.filamentId) || '';
+    const fil = findFilamentById(filId);
+    const peso = part && !isNaN(Number(part.weight)) ? Number(part.weight) || 0 : 0;
+    return {
+      job, part, piano: pn, indice: i, pezzi, filId, fil,
+      grammi: Math.round(peso * pezzi * pct / 10) / 10,
+      minuti: Math.round((pn.durate[i] || 0) * pct / 100)
+    };
+  }
+
+  async function registraFallita(jobId, dati) {
+    const d = datiFallita(jobId, dati.pct);
+    if (!d) return false;
+    const { job } = d;
+    const pr = findPrinterById(job.printerId || (d.part && d.part.printerId) || '');
+    const kg = d.fil && Number(d.fil.pricePerKg) > 0 ? Number(d.fil.pricePerKg) : (state.settings.defaultFilamentRate ?? 22);
+    const grammi = Math.max(0, Math.round((Number(dati.g) || 0) * 10) / 10);
+    const prima = { status: job.status, startedAt: job.startedAt, platesDone: job.platesDone };
+    const s = {
+      i: randomFileId('sc'), t: Date.now(), p: dati.pct, g: grammi, m: d.minuti,
+      e: PZ.costoScarto(grammi, d.minuti, { kg, watt: pr ? pr.watts : (state.settings.defaultPrinterWatts ?? 150), kwh: state.settings.defaultEnergyRate ?? 0.30 }),
+      w: dati.w, n: String(dati.n || '').trim(), o: firmaMovimento(), z: d.pezzi, prn: pr ? pr.id : ''
+    };
+    const movim = (storno) => ({ i: `f:${s.i}${storno ? ':x' : ''}`, w: `${storno ? 'Annullata: s' : 'S'}tampa fallita, ${nomeOrdine(job)}` });
+    const tolto = scalaBobine(d.filId, grammi, movim());
+    if (tolto.righe.length) { s.fil = tolto.righe; await saveFilamentsToStorage(false); }
+    if (pr && s.m > 0) {
+      pr.totalPrintMinutes = (Number(pr.totalPrintMinutes) || 0) + s.m;
+      pr.updatedAt = new Date().toISOString();
+      await savePrintersToStorage(false);
+    }
+    job.scarti = (Array.isArray(job.scarti) ? job.scarti : []).concat(s);
+    const nuovo = dati.ristampa ? 'In stampa' : 'In coda';
+    if (job.status === 'Pronto') allineaPiatti(job, 'Pronto', 'In stampa');
+    job.status = nuovo;
+    job.updatedAt = new Date().toISOString();
+    if (nuovo === 'In stampa') job.startedAt = job.updatedAt;
+    await savePrintQueueToStorage(true);
+    renderQueueView();
+    updateNavCounts();
+    playWorkshopBeep('warn');
+    showToast(`Stampa fallita segnata: ${grammi > 0 && tolto.righe.length ? `${formatGramsShort(grammi)} tolti dalla bobina, ` : ''}ordine ${nuovo === 'In stampa' ? 'di nuovo in stampa' : 'in coda'}.`, 'info', {
+      label: 'Annulla',
+      onClick: async () => {
+        const j = state.printQueue.find((x) => x.id === jobId);
+        const voce = j && (j.scarti || []).find((x) => x.i === s.i);
+        if (!voce || voce.x) return;
+        voce.x = 1; // resta scritta come annullata, così la sync non la riporta da un altro dispositivo
+        if (voce.fil) { ridaiBobine(voce.fil, movim(true)); await saveFilamentsToStorage(false); }
+        const p = findPrinterById(voce.prn);
+        if (p && voce.m > 0) {
+          p.totalPrintMinutes = Math.max(0, (Number(p.totalPrintMinutes) || 0) - voce.m);
+          p.updatedAt = new Date().toISOString();
+          await savePrintersToStorage(false);
+        }
+        Object.assign(j, prima, { updatedAt: new Date().toISOString() });
+        await savePrintQueueToStorage(true);
+        renderQueueView();
+        updateNavCounts();
+        showToast('Stampa fallita annullata.', 'info');
+      }
+    });
+    return true;
+  }
+
+  // ---------- Un piatto alla volta (v9.6) ----------
+  async function piattoFinito(jobId, opts = {}) {
+    const job = state.printQueue.find((j) => j.id === jobId);
+    if (!job) return;
+    const pn = pianoOrdine(job);
+    if (!pn.contati || pn.attuale >= pn.piatti) { await updateJobStatus(jobId, 'Pronto', opts); return; }
+    const prima = { platesDone: job.platesDone, startedAt: job.startedAt };
+    job.platesDone = pn.fatti + 1;
+    job.updatedAt = new Date().toISOString();
+    job.startedAt = job.updatedAt;
+    await savePrintQueueToStorage(true);
+    renderQueueView();
+    playWorkshopBeep('ok');
+    const poi = pn.durate[pn.fatti + 1];
+    showToast(`Piatto ${pn.attuale} di ${pn.piatti} finito. Ora il ${pn.attuale + 1}${poi ? `: circa ${formatPrintTime(Math.round(poi))}` : ''}.`, 'success', {
+      label: 'Annulla',
+      onClick: async () => {
+        const j = state.printQueue.find((x) => x.id === jobId);
+        if (!j || j.status !== 'In stampa') return;
+        Object.assign(j, prima, { updatedAt: new Date().toISOString() });
+        await savePrintQueueToStorage(true);
+        renderQueueView();
+      }
+    });
+  }
+
+  const apriFallita = (jobId, pct) => window.PVMagazzino.apriFallita(jobId, pct);
+
+  // Riaprire un ordine chiuso riporta indietro la giacenza che la chiusura aveva mosso: senza questo,
+  // richiuderlo la contava due volte. Restituisce i dati della chiusura, per l'eventuale "Annulla".
+  async function annullaMovimentoStock(job) {
+    if (!job) return null;
+    const qty = Math.max(1, parseInt(job.qty || 1, 10) || 1);
+    const esito = String(job.closedResolution || '');
+    const m = /^\+(\d+) in Stock$/.exec(esito);
+    const mosso = Number.isFinite(job.stockDelta) ? job.stockDelta : m ? Number(m[1]) : /^Prelevato da stock/.test(esito) ? -qty : 0;
+    const chiusura = { stockDelta: mosso, closedResolution: job.closedResolution, completedAt: job.completedAt };
+    if (mosso) await spostaStock(job.partId, -mosso, movOrdine(job, true));
+    delete job.stockDelta;
+    delete job.closedResolution;
+    delete job.completedAt;
+    if (mosso) await reloadData();
+    return chiusura;
+  }
+
   async function updateJobStatus(jobId, newStatus, opts = {}) {
     const job = state.printQueue.find((j) => j.id === jobId);
     if (!job) return;
@@ -6276,6 +6746,18 @@
       }
     }
 
+    const chiusura = prevStatus === 'Completato' ? await annullaMovimentoStock(job) : null;
+    if (newStatus === 'Completato' && opts.chiusura) {
+      Object.assign(job, opts.chiusura);
+      if (opts.chiusura.stockDelta) {
+        job.giro = (job.giro || 1) + 1;
+        await spostaStock(job.partId, opts.chiusura.stockDelta, movOrdine(job));
+        await reloadData();
+      }
+    }
+    const piattiPrima = job.platesDone;
+    if (opts.piatti !== undefined) job.platesDone = opts.piatti || undefined;
+    else allineaPiatti(job, prevStatus, newStatus);
     job.status = newStatus;
     job.updatedAt = new Date().toISOString();
     if (newStatus === 'In stampa') job.startedAt = job.updatedAt; // la Dashboard stima da qui l'avanzamento
@@ -6287,9 +6769,10 @@
     if (opts && opts.skipUndo) {
       showToast(`Ordine ${job.partId} ripristinato su ${newStatus}.`, 'info');
     } else {
-      showToast(`Ordine ${job.partId} → ${newStatus}.`, 'success', {
+      const ricorda = newStatus === 'In stampa' && prevStatus === 'In coda' ? promemoriaFallita(job.partId) : '';
+      showToast(`Ordine ${job.partId} → ${newStatus}.${ricorda ? ' ' + ricorda : ''}`, ricorda ? 'info' : 'success', {
         label: 'Annulla',
-        onClick: () => updateJobStatus(jobId, prevStatus, { skipUndo: true, skipPreCheck: true })
+        onClick: () => updateJobStatus(jobId, prevStatus, { skipUndo: true, skipPreCheck: true, chiusura, piatti: piattiPrima || 0 })
       });
     }
   }
@@ -6306,16 +6789,17 @@
     // v9.3.22: componente di un Kit preso "Da stock": cala la giacenza, non il filamento
     const fromStock = !!job.fromStock;
     let stockDelta = 0;
+    job.giro = (job.giro || 0) + 1;
 
     if ((incrementStock || fromStock) && part) {
       const curStock = parseInt(part.stock || 0, 10) || 0;
       if (!fromStock) stockDelta = qty;
       else if (!incrementStock) stockDelta = -Math.min(qty, curStock);
-      part.stock = curStock + stockDelta;
-      part.stockUpdatedAt = now;
-      part.updatedAt = now;
-      part.updatedBy = state.settings.operatorName || 'Operatore';
-      await PartDB.savePart(part);
+      job.stockDelta = stockDelta;
+      if (stockDelta) {
+        muoviStock(part, stockDelta, movOrdine(job));
+        await PartDB.savePart(part);
+      }
       job.closedResolution = !fromStock ? `+${qty} in Stock` : incrementStock ? 'Rimasto a scaffale' : 'Prelevato da stock · Consegnato';
     } else {
       job.closedResolution = 'Consegnato al cliente';
@@ -6329,37 +6813,11 @@
     const unitWeight = part && part.weight !== '' && part.weight !== null && !isNaN(Number(part.weight)) ? Number(part.weight) : 0;
     const consumedGrams = Math.round(qty * unitWeight * 10) / 10;
     if (!fromStock && targetFilId && consumedGrams > 0 && !job.filamentDeductedGrams) {
-      const order = resolveConsumptionOrder(targetFilId);
-      if (order.length) {
-        let left = consumedGrams;
-        const deds = [];
-        const opName = state.settings.operatorName || 'Operatore';
-        for (let i = 0; i < order.length && left > 0; i++) {
-          const fil = order[i];
-          const sp = getFilamentSpoolMetrics(fil);
-          const isLast = i === order.length - 1;
-          const take = isLast ? left : Math.min(left, sp.remaining);
-          if (take <= 0) continue;
-          const nextRem = Math.max(0, Math.round((sp.remaining - take) * 10) / 10);
-          const wasInUse = !!fil.inUse;
-          fil.initialGrams = sp.initial;
-          fil.lowThresholdGrams = sp.threshold;
-          fil.remainingGrams = nextRem;
-          if (nextRem <= 0) {
-            fil.availability = 'Esaurito';
-            fil.inUse = false;
-          } else if (nextRem <= sp.threshold && normalizeFilamentAvailability(fil.availability) === 'Disponibile') {
-            fil.availability = 'In esaurimento';
-          }
-          fil.updatedAt = now;
-          fil.updatedBy = opName;
-          const realTake = Math.round((sp.remaining - nextRem) * 10) / 10;
-          deds.push({ id: fil.id, g: realTake, wasInUse });
-          notesExtra.push(`Bobina ${fil.code}: -${realTake} g (residui ${nextRem} g${nextRem <= 0 ? ' -> FINITA' : ''})`);
-          left = Math.round((left - take) * 10) / 10;
-        }
+      const tolto = scalaBobine(targetFilId, consumedGrams, movOrdine(job));
+      if (tolto.trovate) {
+        notesExtra.push(...tolto.note);
         job.filamentDeductedGrams = consumedGrams;
-        job.filamentDeductions = deds.map((d) => ({ id: d.id, g: d.g, wasInUse: d.wasInUse }));
+        job.filamentDeductions = tolto.righe;
         await saveFilamentsToStorage(false);
       }
     }
@@ -6382,6 +6840,8 @@
       }
     }
 
+    const piattiPrima = job.platesDone;
+    allineaPiatti(job, prevStatus, 'Completato');
     job.status = 'Completato';
     job.completedAt = now;
     job.updatedAt = now;
@@ -6398,16 +6858,18 @@
     showToast(notesExtra.length > 0 ? `${baseMsg} ${notesExtra.join(' · ')}` : baseMsg, 'success', {
       label: 'Annulla',
       onClick: async () => {
+        const job = state.printQueue.find((j) => j.id === jobId); // può essere cambiato con una sync
+        if (!job || job.status !== 'Completato') return;
         const undoNow = new Date().toISOString();
         job.status = prevStatus || 'Pronto';
+        job.platesDone = piattiPrima;
         delete job.completedAt;
         delete job.closedResolution;
+        delete job.stockDelta;
         if (stockDelta !== 0 && part) {
           const freshPart = await PartDB.getPart(part.id);
           if (freshPart) {
-            freshPart.stock = Math.max(0, (parseInt(freshPart.stock || 0, 10) || 0) - stockDelta);
-            freshPart.stockUpdatedAt = undoNow;
-            freshPart.updatedAt = undoNow;
+            muoviStock(freshPart, -stockDelta, movOrdine(job, true));
             await PartDB.savePart(freshPart);
           }
         }
@@ -6415,16 +6877,7 @@
           const deds = Array.isArray(job.filamentDeductions) && job.filamentDeductions.length
             ? job.filamentDeductions
             : [{ id: targetFilId, g: job.filamentDeductedGrams, wasInUse: false }];
-          for (const d of deds) {
-            const fil = (state.filaments || []).find((x) => x && x.id === d.id);
-            if (!fil) continue;
-            const sp = getFilamentSpoolMetrics(fil);
-            fil.remainingGrams = Math.round((sp.remaining + (Number(d.g) || 0)) * 10) / 10;
-            if (fil.remainingGrams > sp.threshold) fil.availability = 'Disponibile';
-            else if (fil.remainingGrams > 0) fil.availability = 'In esaurimento';
-            if (d.wasInUse) fil.inUse = true;
-            fil.updatedAt = undoNow;
-          }
+          ridaiBobine(deds, movOrdine(job, true));
           await saveFilamentsToStorage(false);
           delete job.filamentDeductedGrams;
           delete job.filamentDeductions;
@@ -6479,18 +6932,54 @@
     return part && part.price !== '' && part.price !== null && !isNaN(Number(part.price)) ? Number(part.price) : '';
   }
 
+  const fineGiorno = (iso) => { const [y, m, d] = String(iso).split('-').map(Number); return new Date(y, m - 1, d, 23, 59, 59).getTime(); };
+  function quandoBreve(t) {
+    const d = new Date(t);
+    const ora = d.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
+    const giorni = Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - new Date().setHours(0, 0, 0, 0)) / 864e5);
+    if (giorni === 0) return `oggi ${ora}`;
+    if (giorni === 1) return `domani ${ora}`;
+    return giorni < 7 ? `${d.toLocaleDateString('it-IT', { weekday: 'short' })} ${ora}` : d.toLocaleDateString('it-IT', { day: 'numeric', month: 'short' });
+  }
+
+  // Quando sarà pronto, con la coda di adesso
+  function aggiornaFinePrevista(editedJob, part, qty) {
+    const stato = $('jq-status').value;
+    const scad = $('jq-due-date') ? $('jq-due-date').value : '';
+    const avviso = $('jq-tardi');
+    let t = null;
+    let bozza = null;
+    if (part && (stato === 'In coda' || stato === 'In stampa') && !(editedJob && editedJob.fromStock) && window.PVDashboard && window.PVDashboard.finePrevista) {
+      bozza = Object.assign({ createdAt: new Date().toISOString() }, editedJob || {}, {
+        id: editedJob ? editedJob.id : '_bozza', partId: part.id, qty, status: stato,
+        printerId: $('jq-printer-id').value || part.printerId || '', dueDate: scad, priority: $('jq-priority').value
+      });
+      t = window.PVDashboard.finePrevista(bozza);
+    }
+    $('jq-est-fine').textContent = stato === 'Pronto' || stato === 'Completato' ? 'Sì' : t ? quandoBreve(t) : '—';
+    const tardi = !!(t && scad && t > fineGiorno(scad));
+    $('jq-est-fine').classList.toggle('is-warn', tardi);
+    avviso.classList.toggle('hidden', !tardi);
+    if (tardi) {
+      // Quanto aiuterebbe farlo passare avanti a tutti
+      const u = bozza.priority === 'urgente' ? t : window.PVDashboard.finePrevista(Object.assign({}, bozza, { priority: 'urgente' }));
+      const aiuto = u >= t - 60000 ? '' : u <= fineGiorno(scad) ? ` Con priorità Urgente: ${quandoBreve(u)}, in tempo.` : ` Con priorità Urgente: ${quandoBreve(u)}, comunque tardi.`;
+      avviso.textContent = `Con la coda di adesso sarebbe pronto ${quandoBreve(t)}, dopo la consegna richiesta.${aiuto}`;
+    }
+  }
+
   function updateQueueModalEstimate() {
     const pid = $('jq-part-id').value;
     const qty = Math.max(1, parseInt($('jq-qty').value || '1', 10) || 1);
     const part = state.parts.find((p) => p.id === pid);
-    const unitMins = part ? (parseInt(part.printTimeMinutes || 0, 10) || 0) : 0;
+    const pn = PZ.piano(part || {}, qty, 0);
     const unitW = part && part.weight !== '' && part.weight !== null && !isNaN(Number(part.weight)) ? Number(part.weight) : 0;
     const editedJob = state.editingJobId ? state.printQueue.find((j) => j.id === state.editingJobId) : null;
     const unitP = Number(resolveJobUnitPrice(editedJob, part)) || 0;
 
-    $('jq-est-time').textContent = unitMins > 0
-      ? `${formatPrintTime(unitMins * qty)}`
-      : '—';
+    $('jq-est-time').textContent = pn.minuti > 0 ? formatPrintTime(pn.minuti) : '—';
+    $('jq-est-time-et').textContent = pn.piatti > 1 ? `${pn.piatti} piatti` : 'Tempo totale';
+    aggiornaFinePrevista(editedJob, part, qty);
 
     const wEl = $('jq-est-weight');
     if (wEl) {
@@ -6593,6 +7082,8 @@
     prSel.value = activePrns.some((p) => p.id === selectedPrnId) ? selectedPrnId : '';
   }
 
+  const CAMPI_ORDINE = ['jq-part-id', 'jq-client', 'jq-order-ref', 'jq-qty', 'jq-filament-id', 'jq-printer-id', 'jq-status', 'jq-priority', 'jq-due-date', 'jq-notes'];
+
   function openQueueModal(jobId = null, prefillPartId = null) {
     if (state.parts.length === 0) {
       showToast('Crea prima almeno una scheda pezzo in Progetti.', 'info');
@@ -6641,6 +7132,8 @@
     }
 
     updateQueueModalEstimate();
+    state.queueBase = leggiCampi(CAMPI_ORDINE);
+    segnaModulo('queue-modal');
     openModal('queue-modal');
     if ($('queue-form')) $('queue-form').scrollTop = 0;
     setTimeout(() => ($('jq-part-id').value ? $('jq-client').focus() : $('jq-part-id').focus()), 40);
@@ -6648,40 +7141,47 @@
 
   async function saveQueueForm(e) {
     if (e) e.preventDefault();
-    const partId = $('jq-part-id').value;
+    const editedJob = state.editingJobId ? state.printQueue.find((j) => j.id === state.editingJobId) : null;
+    // Il campo dell'ordine se non è stato toccato, altrimenti quello scritto
+    const base = state.queueBase || {};
+    const scelto = (id, chiave, val) => (editedJob && $(id) && $(id).value === base[id] ? editedJob[chiave] : val);
+    const partId = scelto('jq-part-id', 'partId', $('jq-part-id').value) || $('jq-part-id').value;
     const part = state.parts.find((p) => p.id === partId);
     if (!part) {
       showToast('Seleziona un pezzo valido da Progetti.', 'error');
       return;
     }
-    const client = $('jq-client').value.trim();
-    const orderRef = $('jq-order-ref') ? $('jq-order-ref').value.trim() : '';
-    const qty = Math.max(1, parseInt($('jq-qty').value || '1', 10) || 1);
-    const filamentId = $('jq-filament-id').value || '';
-    const printerId = $('jq-printer-id').value || '';
-    const editedJob = state.editingJobId ? state.printQueue.find((j) => j.id === state.editingJobId) : null;
-    const chosenStatus = $('jq-status').value || 'In coda';
+    const client = scelto('jq-client', 'client', $('jq-client').value.trim()) || '';
+    const orderRef = scelto('jq-order-ref', 'orderRef', $('jq-order-ref') ? $('jq-order-ref').value.trim() : '') || '';
+    const qty = Math.max(1, parseInt(scelto('jq-qty', 'qty', $('jq-qty').value) || '1', 10) || 1);
+    const filamentId = scelto('jq-filament-id', 'filamentId', $('jq-filament-id').value) || '';
+    const printerId = scelto('jq-printer-id', 'printerId', $('jq-printer-id').value) || '';
+    const chosenStatus = scelto('jq-status', 'status', $('jq-status').value) || 'In coda';
     // v9.3.22: scegliere "Completato" qui segue la stessa chiusura di "Consegnato" (filamento, ore
     // macchina, data di chiusura e Annulla). Prima cambiava solo l'etichetta.
     const closeAfterSave = chosenStatus === 'Completato' && (!editedJob || editedJob.status !== 'Completato');
     const status = closeAfterSave ? (editedJob ? editedJob.status : 'Pronto') : chosenStatus;
-    const priority = normalizeJobPriority($('jq-priority') ? $('jq-priority').value : 'normale');
-    const dueDate = $('jq-due-date') ? $('jq-due-date').value.trim() : '';
-    const notes = $('jq-notes').value.trim();
+    const priority = normalizeJobPriority(scelto('jq-priority', 'priority', $('jq-priority') ? $('jq-priority').value : 'normale'));
+    const dueDate = scelto('jq-due-date', 'dueDate', $('jq-due-date') ? $('jq-due-date').value.trim() : '') || '';
+    const notes = scelto('jq-notes', 'notes', $('jq-notes').value.trim()) || '';
     const unitPrice = resolveJobUnitPrice(editedJob, part);
+    const riaperto = editedJob && editedJob.status === 'Completato' && status !== 'Completato' ? editedJob.id : '';
     const now = new Date().toISOString();
     const savedJobId = state.editingJobId || randomFileId('job');
 
     if (state.editingJobId) {
       const idx = state.printQueue.findIndex((j) => j.id === state.editingJobId);
       if (idx >= 0) {
-        state.printQueue[idx] = Object.assign({}, state.printQueue[idx], {
+        const cambia = state.printQueue[idx].partId !== partId;
+        const nuovo = state.printQueue[idx] = Object.assign({}, state.printQueue[idx], {
           partId, partName: part.name, unitMinutes: part.printTimeMinutes || 0,
           unitPrice, client, orderRef, qty, filamentId, printerId, status,
           priority, dueDate, notes, updatedAt: now, deleted: false,
           startedAt: status !== 'In stampa' ? (editedJob && editedJob.startedAt) || ''
             : editedJob && editedJob.status === 'In stampa' ? editedJob.startedAt || editedJob.updatedAt || now : now
         });
+        if (cambia) delete nuovo.platesDone;
+        if (editedJob && editedJob.status !== status) allineaPiatti(nuovo, editedJob.status, status);
       }
     } else {
       state.printQueue.push({
@@ -6707,6 +7207,7 @@
       });
     }
 
+    if (riaperto) await annullaMovimentoStock(state.printQueue.find((j) => j.id === riaperto));
     await savePrintQueueToStorage(!closeAfterSave);
     closeModal('queue-modal');
     if (closeAfterSave) {
@@ -6716,6 +7217,8 @@
     if (state.activeView === 'queue') renderQueueView();
     showToast(`Ordine ${part.id} (×${qty}) salvato in coda.`, 'success');
   }
+
+  const salvaOrdine = unaVolta(saveQueueForm, 'queue-modal');
 
   async function deleteCurrentJob() {
     if (!state.editingJobId) return;
@@ -6729,6 +7232,7 @@
     });
     if (!ok) return;
     job.deleted = true;
+    job.eliminato = true;
     job.updatedAt = new Date().toISOString();
     await savePrintQueueToStorage(true);
     closeModal('queue-modal');
@@ -6744,8 +7248,8 @@
     }
     const ok = await showConfirm({
       title: 'Archivia Ordini Completati',
-      message: `Rimuovere dalla lista i ${doneJobs.length} ordini già completati?`,
-      okText: 'Pulisci Completati',
+      message: doneJobs.length === 1 ? 'L\'ordine completato passa nello Storico.' : `I ${doneJobs.length} ordini completati passano nello Storico.`,
+      okText: 'Archivia',
       danger: false
     });
     if (!ok) return;
@@ -6756,7 +7260,58 @@
     }
     await savePrintQueueToStorage(true);
     renderQueueView();
-    showToast(`${doneJobs.length} ordini completati archiviati.`, 'success');
+    showToast(`${doneJobs.length === 1 ? 'Ordine spostato' : `${doneJobs.length} ordini spostati`} nello Storico.`, 'success', { label: 'Apri', onClick: () => mostraStorico() });
+  }
+
+  function impostaFiltroOrdini(v) {
+    state.queueStatusFilter = v;
+    $('queue-status-filters').querySelectorAll('.seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.qstatus === v));
+  }
+  function mostraStorico() {
+    impostaFiltroOrdini('storico');
+    if (state.activeView !== 'queue') switchView('queue');
+    renderQueueView();
+  }
+
+  // Dallo storico: un ordine nuovo uguale a quello di allora, prezzo compreso
+  async function riordina(ids) {
+    const vecchi = ids.map((id) => state.printQueue.find((j) => j.id === id)).filter(Boolean);
+    const senza = vecchi.filter((j) => !state.parts.some((p) => p.id === j.partId));
+    if (!vecchi.length || senza.length) {
+      showToast(senza.length ? `La scheda ${senza[0].partId} non c'è più: l'ordine non si può ripetere.` : 'Ordine non trovato.', 'error');
+      return;
+    }
+    const kit = vecchi[0].bundleId ? randomFileId('bnd') : undefined;
+    const nuovi = vecchi.map((j) => Object.assign(makeJobCopy(j), { dueDate: '', orderRef: '', priority: 'normale' }, kit ? { bundleId: kit } : {}));
+    state.printQueue.push(...nuovi);
+    await savePrintQueueToStorage(true);
+    updateNavCounts();
+    renderQueueView();
+    const chi = vecchi[0].client ? ` per ${vecchi[0].client}` : '';
+    const euro = computeJobsTotalValueEuro(nuovi);
+    showToast(`Di nuovo in coda${chi}${euro > 0 ? `, ${formatMoney(euro)} come l'altra volta` : ''}.`, 'success', {
+      label: nuovi.length === 1 ? 'Modifica' : 'Vedi',
+      onClick: () => { impostaFiltroOrdini('active'); switchView('queue'); renderQueueView(); if (nuovi.length === 1) openQueueModal(nuovi[0].id); }
+    });
+  }
+
+  async function riportaOrdini(ids) {
+    const now = new Date().toISOString();
+    for (const j of state.printQueue) if (ids.includes(j.id)) { j.deleted = false; j.updatedAt = now; }
+    await savePrintQueueToStorage(true);
+    impostaFiltroOrdini('Completato');
+    renderQueueView();
+    showToast('Riportato in Completati.', 'success');
+  }
+
+  async function togliDaStorico(ids, nome) {
+    const ok = await showConfirm({ title: 'Togli dallo storico', message: `"${nome}" non comparirà più nello storico e non conterà nel venduto. La giacenza non cambia.`, okText: 'Togli', danger: true });
+    if (!ok) return false;
+    const now = new Date().toISOString();
+    for (const j of state.printQueue) if (ids.includes(j.id)) { j.deleted = true; j.eliminato = true; j.updatedAt = now; }
+    await savePrintQueueToStorage(true);
+    updateNavCounts();
+    return true;
   }
 
 
@@ -6773,11 +7328,12 @@
         if (part) {
           const qty = Math.max(1, parseInt(job.qty || 1, 10) || 1);
           const curStock = parseInt(part.stock || 0, 10) || 0;
-          part.stock = Math.max(0, curStock - qty);
-          part.stockUpdatedAt = now;
-          part.updatedAt = now;
-          part.updatedBy = state.settings.operatorName || 'Operatore';
-          await PartDB.savePart(part);
+          job.giro = (job.giro || 0) + 1;
+          job.stockDelta = -Math.min(qty, curStock);
+          if (job.stockDelta) {
+            muoviStock(part, job.stockDelta, movOrdine(job));
+            await PartDB.savePart(part);
+          }
           stockPulled += qty;
         }
         job.status = 'Completato';
@@ -6811,7 +7367,7 @@
     });
     if (!ok) return;
     const now = new Date().toISOString();
-    for (const j of bJobs) { j.deleted = true; j.updatedAt = now; }
+    for (const j of bJobs) { j.deleted = true; j.eliminato = true; j.updatedAt = now; }
     await savePrintQueueToStorage(true);
     renderQueueView();
     showToast(`Kit "${bName}" eliminato.`, 'info');
@@ -6900,6 +7456,7 @@
         qtyInp.title = 'Quantità per singolo Kit';
         qtyInp.addEventListener('input', () => {
           it.qtyPerKit = Math.max(1, parseInt(qtyInp.value || '1', 10) || 1);
+          totLbl.textContent = `×${it.qtyPerKit * kitQty}`;
           updateBundleModalSummary();
         });
 
@@ -6947,7 +7504,7 @@
         stockCnt += q;
       } else {
         printCnt += q;
-        totMins += (parseInt(part.printTimeMinutes || 0, 10) || 0) * q;
+        totMins += PZ.piano(part, q, 0).minuti;
         const uW = part.weight !== '' && part.weight !== null && !isNaN(Number(part.weight)) ? Number(part.weight) : 0;
         totGrams += uW * q;
       }
@@ -6961,7 +7518,7 @@
     }
     if ($('qbm-est-value')) {
       const customP = $('qbm-price') && $('qbm-price').value !== '' ? parseFloat($('qbm-price').value) : NaN;
-      const showP = !isNaN(customP) && customP >= 0 ? customP : autoPrice;
+      const showP = !isNaN(customP) && customP >= 0 ? customP * kitQty : autoPrice;
       $('qbm-est-value').textContent = showP > 0 ? formatMoney(showP) : '—';
     }
   }
@@ -7001,6 +7558,7 @@
     if ($('qbm-save-tpl')) $('qbm-save-tpl').checked = false;
     syncBundlePriorityUI('normale');
     renderBundleDraftItems();
+    segnaModulo('kit-bundle-modal');
     openModal('kit-bundle-modal');
     setTimeout(() => { if ($('qbm-name')) $('qbm-name').focus(); }, 40);
   }
@@ -7014,7 +7572,8 @@
     const client = ($('qbm-client') && $('qbm-client').value || '').trim();
     const kitQty = Math.max(1, parseInt(($('qbm-kit-qty') && $('qbm-kit-qty').value) || '1', 10) || 1);
     const customPriceRaw = $('qbm-price') ? $('qbm-price').value.trim() : '';
-    const bundlePrice = customPriceRaw !== '' && !isNaN(Number(customPriceRaw)) ? Number(customPriceRaw) : '';
+    // Nella finestra si scrive il prezzo di un kit; l'ordine conserva il totale, come prima.
+    const bundlePrice = customPriceRaw !== '' && !isNaN(Number(customPriceRaw)) ? Number((Number(customPriceRaw) * kitQty).toFixed(2)) : '';
     const priority = normalizeJobPriority($('qbm-priority') ? $('qbm-priority').value : 'normale');
     const dueDate = ($('qbm-due-date') && $('qbm-due-date').value || '').trim();
     const notes = ($('qbm-notes') && $('qbm-notes').value || '').trim();
@@ -7109,6 +7668,7 @@
       count++;
     }
     if (count > 0) {
+      state.quoteDraftItems = []; // il prossimo preventivo parte da zero
       await savePrintQueueToStorage(true);
       closeModal('quote-modal');
       switchView('queue');
@@ -7124,7 +7684,7 @@
     mSel.innerHTML = '<option value="">Tutti i modelli</option>';
     const models = brand
       ? getModelComboItems(brand).map((x) => x.label)
-      : Array.from(new Set(state.parts.map((p) => (p.model || '').trim()).filter(Boolean))).sort((a, b) => a.localeCompare(b, 'it'));
+      : ATT.modelli(state.parts, '');
     for (const m of models) {
       const o = document.createElement('option');
       o.value = m; o.textContent = m;
@@ -7142,8 +7702,7 @@
       if (state.clientMode && state.settings.hideWipInClientMode !== false && p.status === 'Da sistemare') return false;
       if (st === 'Definitivo' && p.status !== 'Definitivo') return false;
       if (st === 'def-ada' && p.status !== 'Definitivo' && p.status !== 'Adattabile') return false;
-      if (brand && (p.brand || '').trim().toLowerCase() !== brand.toLowerCase()) return false;
-      if (model && (p.model || '').trim().toLowerCase() !== model.toLowerCase()) return false;
+      if (!ATT.vaBene(p, brand, model)) return false;
       return true;
     }).sort((a, b) => (a.brand || '').localeCompare(b.brand || '', 'it') || (a.model || '').localeCompare(b.model || '', 'it') || (a.id || '').localeCompare(b.id || '', 'it'));
   }
@@ -7246,7 +7805,7 @@
         const bDiv = document.createElement('div');
         bDiv.style.fontSize = '11px';
         bDiv.style.color = '#64748b';
-        bDiv.textContent = p.model ? `${p.brand} — ${p.model}` : (p.brand || '');
+        bDiv.textContent = ATT.testo(ATT.tutti(p), 4);
         tdName.append(nDiv, bDiv);
         if (showFull && p.clientNotes) {
           const dDiv = document.createElement('div');
@@ -7304,7 +7863,7 @@
         cd.textContent = p.id;
         const br = document.createElement('span');
         br.className = 'catpdf-brand';
-        br.textContent = p.model ? `${p.brand} · ${p.model}` : (p.brand || '');
+        br.textContent = ATT.testo(ATT.tutti(p), 2);
         top.append(cd, br);
 
         const nm = document.createElement('div');
@@ -8219,6 +8778,7 @@
     more.setAttribute('aria-haspopup', 'menu');
     more.addEventListener('click', () => openFilMenu(more, [
       { label: 'Pesa sulla bilancia', hint: 'Aggiorna i grammi residui', run: () => openWeighSpoolModal({ mode: 'direct', filId: f.id }) },
+      { label: 'Movimenti', hint: 'Consumi, pesate, stampe fallite', run: () => window.PVMagazzino.apriMovimenti('bobina', f.id) },
       { label: 'Stampa etichetta QR', run: () => printFilamentQrLabels([f]) },
       { label: 'Modifica bobina', hint: 'Dati, acquisto, ubicazione', run: () => openFilamentModal(f.id, false) }
     ]));
@@ -8912,11 +9472,9 @@
     const prevRem = f.remainingGrams;
     const prevTare = f.tareGrams;
     const prevAvail = f.availability;
-    f.remainingGrams = res.net;
+    contaGrammi(f, res.net, { w: 'Pesata' });
     f.tareGrams = res.tare;
     f.availability = res.nextStatus;
-    f.updatedAt = new Date().toISOString();
-    f.updatedBy = state.settings.operatorName || 'Operatore';
     await saveFilamentsToStorage(true);
     renderFilamentsView();
     if (!$('editor-modal').classList.contains('hidden')) renderFilamentAvailabilityAlert();
@@ -8926,10 +9484,9 @@
       onClick: async () => {
         const curF = findFilamentById(f.id);
         if (!curF) return;
-        curF.remainingGrams = prevRem;
+        contaGrammi(curF, prevRem, { w: 'Annullata la pesata' });
         curF.tareGrams = prevTare;
         curF.availability = prevAvail;
-        curF.updatedAt = new Date().toISOString();
         await saveFilamentsToStorage(true);
         renderFilamentsView();
         showToast(`Pesatura ${curF.code} annullata (${prevRem} g).`, 'info');
@@ -9045,10 +9602,23 @@
     resetSpoolmanSearchUI();
     initSpoolmanDbInModal(false);
     syncFilamentColorPresetHighlight();
+    state.filBase = Object.assign(leggiCampi(CASELLE_BOBINA), { grade: state.editingFilGrade });
+    segnaModulo('filament-modal');
     openModal('filament-modal');
     if ($('filament-form')) $('filament-form').scrollTop = 0;
     setTimeout(() => $('fil-model').focus(), 40);
   }
+
+  // Campi della bobina e caselle da cui dipendono
+  const CAMPI_BOBINA = {
+    code: ['fil-code'], barcode: ['fil-barcode'], model: ['fil-model'], type: ['fil-type'],
+    colorName: ['fil-color-name'], colorHex: ['fil-color-hex'], availability: ['fil-availability'],
+    initialGrams: ['fil-initial-g'], remainingGrams: ['fil-remaining-g'], lowThresholdGrams: ['fil-low-threshold-g'],
+    tareGrams: ['fil-tare-g'], location: ['fil-location'], pricePerKg: ['fil-price-kg', 'fil-price-paid', 'fil-initial-g'],
+    purchaseUrl: ['fil-purchase-url'], notes: ['fil-notes'], purchaseDate: ['fil-purchase-date'],
+    supplier: ['fil-supplier'], pricePaid: ['fil-price-paid']
+  };
+  const CASELLE_BOBINA = Array.from(new Set(Object.values(CAMPI_BOBINA).flat()));
 
   async function saveFilamentForm(e) {
     if (e) e.preventDefault();
@@ -9106,11 +9676,29 @@
     if (savedId) {
       const idx = state.filaments.findIndex((f) => f.id === savedId);
       if (idx >= 0) {
-        state.filaments[idx] = Object.assign({}, state.filaments[idx], {
-          code, barcode, model, type, colorName, colorHex, availability, reliabilityGrade: normalizeReliabilityGrade(state.editingFilGrade), initialGrams, remainingGrams, lowThresholdGrams, tareGrams, location, pricePerKg: effPricePerKg, purchaseUrl, notes,
-          purchaseDate, supplier, pricePaid,
-          updatedAt: now, updatedBy: op, deleted: false
-        });
+        const attuale = state.filaments[idx];
+        const scritti = {
+          code, barcode, model, type, colorName, colorHex, availability, initialGrams, remainingGrams, lowThresholdGrams, tareGrams, location, pricePerKg: effPricePerKg, purchaseUrl, notes,
+          purchaseDate, supplier, pricePaid
+        };
+        const base = state.filBase || {};
+        const toccata = (c) => $(c) && $(c).value !== base[c];
+        const nuovi = {};
+        for (const [k, caselle] of Object.entries(CAMPI_BOBINA)) if (caselle.some(toccata)) nuovi[k] = scritti[k];
+        if (state.editingFilGrade !== base.grade) nuovi.reliabilityGrade = normalizeReliabilityGrade(state.editingFilGrade);
+        const grammi = nuovi.remainingGrams;
+        delete nuovi.remainingGrams;
+        const f = Object.assign({}, attuale, nuovi, { updatedAt: now, updatedBy: op, deleted: false });
+        if (grammi !== undefined && grammi !== attuale.remainingGrams) contaGrammi(f, grammi, { w: 'Corretta nella scheda' });
+        // Grammi cambiati a mano: la disponibilità li segue (una bobina finita e riempita non resta "Esaurito")
+        if (['fil-remaining-g', 'fil-initial-g', 'fil-low-threshold-g'].some(toccata) && !toccata('fil-availability')) {
+          const sp = getFilamentSpoolMetrics(f);
+          if (['Disponibile', 'In esaurimento', 'Esaurito'].includes(normalizeFilamentAvailability(f.availability))) {
+            f.availability = sp.remaining <= 0 ? 'Esaurito' : sp.remaining <= sp.threshold ? 'In esaurimento' : 'Disponibile';
+          }
+        }
+        if (f.availability === 'Esaurito' && f.inUse && !(Number(f.remainingGrams) > 0)) f.inUse = false;
+        state.filaments[idx] = f;
       }
     } else {
       const batchId = qty > 1 ? randomFileId('buy') : '';
@@ -9145,6 +9733,8 @@
       ? `${qty} bobine ${model} ${type} — ${colorName} registrate.`
       : `Bobina ${code} (${model} ${type} — ${colorName}) salvata.`, 'success');
   }
+
+  const salvaBobina = unaVolta(saveFilamentForm, 'filament-modal');
 
   async function deleteCurrentFilament() {
     if (!state.editingFilamentId) return;
@@ -9307,9 +9897,12 @@
       if (data.barcode && $('fil-barcode')) $('fil-barcode').value = String(data.barcode);
       if (data.purchaseUrl && $('fil-purchase-url')) $('fil-purchase-url').value = String(data.purchaseUrl);
       if (data.notes) $('fil-notes').value = String(data.notes);
+      if (data.location) $('fil-location').value = String(data.location);
+      if (data.lowThresholdGrams !== undefined && data.lowThresholdGrams !== null && data.lowThresholdGrams !== '') $('fil-low-threshold-g').value = String(data.lowThresholdGrams);
       syncFilamentColorPresetHighlight();
       state.filCodeManuallyEdited = false;
       updateFilamentAutoCode(false);
+      segnaModulo('filament-modal');
       showToast('Dati bobina precompilati dal Riconoscimento Intelligente.', 'success');
     },
     bindBarcodeToSpool: async (filId, rawCode) => {
@@ -9351,13 +9944,9 @@
       if (idx < 0) return null;
       const cur = state.filaments[idx];
       const fullG = Math.max(50, Number(cur.initialGrams) || 1000);
-      state.filaments[idx] = {
-        ...cur,
-        remainingGrams: fullG,
-        availability: 'Disponibile',
-        updatedAt: new Date().toISOString(),
-        updatedBy: state.settings.operatorName || 'Operatore'
-      };
+      state.filaments[idx] = { ...cur };
+      contaGrammi(state.filaments[idx], fullG, { w: 'Bobina nuova' });
+      state.filaments[idx].availability = 'Disponibile';
       await saveFilamentsToStorage(true);
       if (state.activeView === 'filaments') renderFilamentsView();
       pvNotify();
@@ -9546,12 +10135,12 @@
       if (state.assetTypeFilter === 'photo' && b.photos.length === 0) return false;
       if (state.assetTypeFilter === 'attachment' && b.files.length === 0) return false;
       if (state.assetTypeFilter === 'asset' && b.assets.length === 0) return false;
-      if (state.assetBrandFilter && (b.part.brand || '').trim().toLowerCase() !== state.assetBrandFilter.toLowerCase()) return false;
+      if (!ATT.vaBene(b.part, state.assetBrandFilter)) return false;
       if (state.assetSyncFilter === 'synced' && !b.allSynced) return false;
       if (state.assetSyncFilter === 'local' && b.allSynced) return false;
       if (q) {
         const fileNames = b.allItems.map((it) => it.ref.name).join(' ');
-        const hay = [b.part.id, b.part.name, b.part.brand, b.part.model, getPartMaterial(b.part), fileNames].filter(Boolean).join(' ').toLowerCase();
+        const hay = [b.part.id, b.part.name, b.part.brand, b.part.model, ATT.ricerca(b.part), getPartMaterial(b.part), fileNames].filter(Boolean).join(' ').toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -9985,7 +10574,7 @@
 
     const list = state.parts.filter((p) => {
       if (!q) return true;
-      const hay = [p.id, p.revision, p.name, p.brand, p.model, getPartMaterial(p), p.printTime, p.status, p.dimensions, p.stockLocation, p.notes].filter(Boolean).join(' ').toLowerCase();
+      const hay = [p.id, p.revision, p.name, p.brand, p.model, ATT.ricerca(p), getPartMaterial(p), p.printTime, p.status, p.dimensions, p.stockLocation, p.notes].filter(Boolean).join(' ').toLowerCase();
       return hay.includes(q);
     });
 
@@ -10569,9 +11158,39 @@
     modelCombo.setAddPrefix(brandName ? `Aggiungi modello per ${brandName}:` : 'Aggiungi modello:');
   }
 
+  // Campi della scheda e caselle da cui dipendono (marca, modello e materiale sono menu a parte)
+  const CAMPI_SCHEDA = {
+    name: ['f-name'], brand: ['marca'], model: ['modello'], compat: ['anche'], misure: ['misure'],
+    platePieces: ['f-plate-pieces'], plateMinutes: ['f-plate-h', 'f-plate-m'], recommendedMaterial: ['materiale'], material: ['materiale'],
+    printTimeMinutes: ['f-print-h', 'f-print-m'], printTime: ['f-print-h', 'f-print-m'], status: ['f-status'],
+    autodeskUrl: ['f-autodesk'], link3mf: ['f-link3mf'], weight: ['f-weight'], dimensions: ['f-dimensions'],
+    filamentId: ['f-filament-id'], filamentCode: ['f-filament-id'], printerId: ['f-printer-id'], printerName: ['f-printer-id'],
+    cost: ['f-cost'], powerKwh: ['f-power-kwh'], powerCost: ['f-power-cost'], wearCost: ['f-wear-cost'],
+    hardwareCost: ['f-hardware-cost'], laborCost: ['f-labor-cost'], price: ['f-price'],
+    stock: ['f-stock'], stockMin: ['f-stock-min'], stockLocation: ['f-stock-loc'], notes: ['f-notes'], clientNotes: ['f-client-notes'],
+    revision: ['revisione'], revisionId: ['revisione'], revisionHistory: ['revisione']
+  };
+  const CASELLE_SCHEDA = Array.from(new Set(Object.values(CAMPI_SCHEDA).flat()));
+
+  function fotografaScheda() {
+    return Object.assign(leggiCampi(CASELLE_SCHEDA), {
+      marca: brandCombo.getValue(),
+      modello: modelCombo.getValue(),
+      materiale: materialCombo.getValue(),
+      anche: JSON.stringify(state.editorCompat),
+      misure: JSON.stringify(state.editorMisure || ''),
+      revisione: JSON.stringify([state.editorRevision, state.editorRevisionId, state.editorRevisionHistory]),
+      file: new Set([...state.editorPhotos, ...state.editorAttachments, ...state.editorAssets].map((x) => x.id))
+    });
+  }
+
   async function openEditor(partId = null, duplicateFromId = null) {
     if (state.clientMode) return;
     state.editingPartId = partId;
+    state.editorCompat = [];
+    state.editorMisure = null;
+    $('f-anche-nuovo').classList.add('hidden');
+    $('btn-anche-nuovo').classList.remove('hidden');
     state.editorPhotos = [];
     state.editorAttachments = [];
     state.editorAssets = [];
@@ -10612,6 +11231,7 @@
       materialCombo.setValue('');
       $('f-print-h').value = '';
       $('f-print-m').value = '';
+      scriviPiatto({});
       $('f-autodesk').value = '';
       $('f-link3mf').value = '';
       $('f-weight').value = '';
@@ -10650,6 +11270,9 @@
       const totalMin = parseInt(part.printTimeMinutes || 0, 10) || 0;
       $('f-print-h').value = totalMin >= 60 ? Math.floor(totalMin / 60) : (totalMin > 0 ? 0 : '');
       $('f-print-m').value = totalMin > 0 ? (totalMin % 60) : '';
+      scriviPiatto(part);
+      state.editorCompat = ATT.altri(part);
+      state.editorMisure = part.misure || null;
 
       if (isDuplicate) {
         const newId = generateReadablePartId(part.brand || '', part.model || '');
@@ -10738,8 +11361,13 @@
     renderEditorRevisionHistory();
     updateNotesTabDots();
     updateEditorEconomics();
+    disegnaAnche();
+    disegnaMisure();
+    aggiornaContoPiatto();
     renderEditorPhotos();
     recomputeEditorFilenames();
+    normalizePrintTimeInputs();
+    state.editorBase = partId ? fotografaScheda() : null;
     $('btn-calc-cost').classList.remove('btn-calc-stale');
     updateEditorBedFitBadge();
     // v9.3.10: Creazione rapida automatica in 2 tempi per i nuovi ricambi (modifica = vista completa, salvo preferenza esplicita)
@@ -10844,7 +11472,7 @@
     hdrPill.append(s1, s2);
     hdrPill.classList.remove('hidden');
 
-    const mins = parseEditorPrintMinutes();
+    const mins = minutiPerPezzo();
     if (mins > 0) {
       const perHour = diff / (mins / 60);
       hrEl.textContent = `${formatMoney(perHour)}/h`;
@@ -10852,6 +11480,226 @@
     } else {
       hrEl.classList.add('hidden');
     }
+  }
+
+  // ---------- "Va bene anche per" (v9.6) ----------
+  function disegnaAnche() {
+    const lista = $('f-anche-lista');
+    lista.replaceChildren(...state.editorCompat.map((a, i) => {
+      const chip = document.createElement('span');
+      chip.className = 'att-chip';
+      const nome = ATT.nome(a);
+      chip.append(a.model ? nome : `${nome}, tutta la marca`);
+      const x = document.createElement('button');
+      x.type = 'button';
+      x.textContent = '×';
+      x.setAttribute('aria-label', `Togli ${nome}`);
+      x.addEventListener('click', () => {
+        state.editorCompat.splice(i, 1);
+        setEditorDirty(true);
+        disegnaAnche();
+        $('btn-anche-nuovo').focus();
+      });
+      chip.appendChild(x);
+      return chip;
+    }));
+    lista.classList.toggle('hidden', state.editorCompat.length === 0);
+  }
+
+  function apriAnche(apri) {
+    $('f-anche-nuovo').classList.toggle('hidden', !apri);
+    $('btn-anche-nuovo').classList.toggle('hidden', apri);
+    ancheMarca.setValue('');
+    ancheModello.setValue('');
+    if (apri) {
+      ancheMarca.setOptions(getBrandComboItems().map((x) => Object.assign(x, { removable: false })));
+      ancheModello.setOptions([]);
+      $('f-anche-marca').focus();
+    }
+  }
+
+  // Restituisce false se c'è qualcosa scritto a metà
+  async function aggiungiAnche() {
+    const marca = ancheMarca.getValue();
+    const modello = ancheModello.getValue();
+    if (!marca) {
+      showToast('Scrivi almeno la marca.', 'error');
+      $('f-anche-marca').focus();
+      return false;
+    }
+    const prima = state.editorCompat.length;
+    state.editorCompat = ATT.pulisci(state.editorCompat.concat({ brand: marca, model: modello }), brandCombo.getValue(), modelCombo.getValue());
+    if (state.editorCompat.length === prima) showToast(`${ATT.nome({ brand: marca, model: modello })} c'è già.`, 'info');
+    else {
+      setEditorDirty(true);
+      await ensureBrandModelMaterialInTaxonomy(marca, modello, '');
+    }
+    disegnaAnche();
+    apriAnche(false);
+    return true;
+  }
+
+  // ---------- Pezzi su misura (v9.7) ----------
+  function disegnaMisure() {
+    const m = state.editorMisure;
+    const r = m && window.PVRicette.ricetta(m.t);
+    $('f-misure').classList.toggle('hidden', !r);
+    if (r) {
+      $('f-misure-tipo').textContent = `${r.nome} su misura`;
+      $('f-misure-testo').textContent = window.PVRicette.descrivi(m.t, m.v);
+    }
+    $('btn-mis-nuovo').classList.toggle('hidden', !!state.editingPartId || !!m || state.editorAttachments.length > 0);
+  }
+
+  async function immagineDaStl(blob, colorHex) {
+    const host = document.createElement('div');
+    host.style.cssText = 'position:fixed;left:-10000px;top:0;width:1280px;height:800px;pointer-events:none;opacity:0;';
+    const cv = document.createElement('canvas');
+    cv.width = 1280; cv.height = 800;
+    cv.style.cssText = 'width:1280px;height:800px;';
+    host.appendChild(cv);
+    document.body.appendChild(host);
+    try {
+      await Viewer3D.loadBlob(cv, blob, 'pezzo.stl');
+      Viewer3D.setBuildPlate(null);
+      Viewer3D.setGridVisible(false);
+      Viewer3D.setPresetView('iso');
+      if (!Viewer3D.setCustomColor(colorHex)) Viewer3D.setMaterial('graphite');
+      await new Promise((r) => setTimeout(r, 60));
+      return await Viewer3D.captureSnapshot({ background: 'studio-light', includeGrid: false });
+    } finally {
+      Viewer3D.setMaterial('cobalt');
+      Viewer3D.stop();
+      host.remove();
+    }
+  }
+
+  // Dalla finestra delle misure alla scheda: nuova, o la stessa con una revisione in più
+  async function schedaDaMisure(d) {
+    const aperta = !$('editor-modal').classList.contains('hidden');
+    if (d.partId) {
+      if (!d.cambi) { showToast('Le misure sono le stesse di prima.', 'info'); return false; }
+      if (!aperta || state.editingPartId !== d.partId) await openEditor(d.partId);
+      const vecchie = state.editorMisure || {};
+      $('f-rev-note-input').value = d.cambi;
+      bumpEditorRevision();
+      // Peso e tempo seguono la stima solo se erano quelli della stima, non se li hai corretti
+      if (parseFloat($('f-weight').value) === vecchie.g || $('f-weight').value === '') $('f-weight').value = String(d.grammi);
+      if (parseEditorPrintMinutes() === vecchie.m || !parseEditorPrintMinutes()) scriviTempo(d.minuti);
+      if (String($('f-name').value).trim() === vecchie.n) $('f-name').value = d.nome;
+      $('f-dimensions').value = d.dimensioni;
+    } else {
+      if (!aperta || state.editingPartId) await openEditor(null);
+      if (!$('f-name').value.trim()) $('f-name').value = d.nome;
+      if ($('f-weight').value === '') $('f-weight').value = String(d.grammi);
+      if (!parseEditorPrintMinutes()) scriviTempo(d.minuti);
+      if (!$('f-dimensions').value.trim()) $('f-dimensions').value = d.dimensioni;
+      if (!materialCombo.getValue()) materialCombo.setValue(d.materiale);
+      if (d.note && !$('f-notes').value.trim()) $('f-notes').value = d.note;
+    }
+    state.editorMisure = Object.assign({ n: d.nome }, d.misure);
+    await addGenericFilesToEditor('attachment', [d.file]);
+    if (!state.editorPhotos.length) {
+      try {
+        const fil = findFilamentById($('f-filament-id').value);
+        const png = await immagineDaStl(d.stl, (fil && fil.colorHex) || '#E0A63C');
+        await addPhotosToEditor([new File([png], 'render_3d.png', { type: 'image/png' })], '3mf-auto');
+      } catch { /* la foto si può aggiungere dopo */ }
+    }
+    computeAutoFilamentAndEnergyCost(true);
+    disegnaMisure();
+    aggiornaContoPiatto();
+    updateEditorBedFitBadge();
+    updateCodeBreakdownAndAutoId(false);
+    setEditorDirty(true);
+    showToast(d.partId ? `Nuova revisione: ${d.cambi}. Controlla e salva.` : 'Pezzo pronto: scegli la marca e salva la scheda.', 'success');
+    return true;
+  }
+  function scriviTempo(min) {
+    $('f-print-h').value = String(Math.floor(min / 60));
+    $('f-print-m').value = String(min % 60);
+  }
+  function cambiaMisure(partId) {
+    const p = state.parts.find((x) => x.id === partId);
+    const m = state.editingPartId === partId && !$('editor-modal').classList.contains('hidden') ? state.editorMisure : p && p.misure;
+    if (m) window.PVPezzi.apri({ tipo: m.t, valori: m.v, partId });
+  }
+
+  // ---------- Pezzi per piatto (v9.6) ----------
+  function leggiPiatto() {
+    const n = parseInt($('f-plate-pieces').value, 10);
+    const min = (parseInt($('f-plate-h').value, 10) || 0) * 60 + (parseInt($('f-plate-m').value, 10) || 0);
+    return { platePieces: n > 0 ? n : '', plateMinutes: min > 0 ? min : '' };
+  }
+  function scriviPiatto(p) {
+    const min = parseInt(p.plateMinutes || 0, 10) || 0;
+    $('f-plate-pieces').value = p.platePieces || '';
+    $('f-plate-h').value = min ? Math.floor(min / 60) : '';
+    $('f-plate-m').value = min ? min % 60 : '';
+  }
+  const minutiPerPezzo = () => PZ.perPezzo(Object.assign({ printTimeMinutes: parseEditorPrintMinutes() }, leggiPiatto()));
+
+  // Corrente e usura di un pezzo. L'usura è per stampata: a piatto pieno si divide tra i pezzi.
+  function costiDaiTempi() {
+    const pr = findPrinterById($('f-printer-id').value);
+    const watt = parseFloat($('f-printer-watts').value) || (state.settings.defaultPrinterWatts ?? 150);
+    const tariffa = parseFloat($('f-energy-rate').value) || (state.settings.defaultEnergyRate ?? 0.30);
+    const kwh = minutiPerPezzo() / 60 * watt / 1000;
+    const base = Number(pr ? pr.wearCost : (state.settings.defaultPrinterWear ?? 1.2)) || 0;
+    return { kwh, corrente: kwh * tariffa, usura: base / (leggiPiatto().platePieces || 1) };
+  }
+  // Se corrente e usura erano quelle calcolate, seguono il piatto; se le hai scritte tu, restano le tue.
+  function seguiIlPiatto(prima) {
+    const ora = costiDaiTempi();
+    const eraMio = (id, v) => $(id).value !== '' && Math.abs(parseFloat($(id).value) - v) > 0.011;
+    if (ora.kwh > 0 && !eraMio('f-power-cost', prima.corrente)) {
+      $('f-power-kwh').value = ora.kwh.toFixed(2);
+      $('f-power-cost').value = ora.corrente.toFixed(2);
+    }
+    if (!eraMio('f-wear-cost', prima.usura)) $('f-wear-cost').value = ora.usura.toFixed(2);
+    aggiornaContoPiatto();
+    updateEditorEconomics();
+  }
+
+  function stimaPezziPiatto() {
+    const pr = findPrinterById($('f-printer-id').value) || getActivePrinters()[0];
+    const dims = parseDimensionsString($('f-dimensions').value);
+    return pr && dims ? { n: PZ.quantiCiStanno(dims, normalizePrinterBed(pr)), pr } : { n: 0, pr };
+  }
+
+  function aggiornaContoPiatto() {
+    const { platePieces: n, plateMinutes: pieno } = leggiPiatto();
+    const uno = parseEditorPrintMinutes();
+    const stima = stimaPezziPiatto();
+    const btn = $('btn-plate-stima');
+    btn.classList.toggle('hidden', !!n || stima.n < 2);
+    btn.textContent = `Circa ${stima.n}`;
+    btn.title = stima.pr ? `Stima dalle misure sul piatto di ${stima.pr.name}` : '';
+    const el = $('f-plate-conto');
+    let testo = '';
+    let avviso = false;
+    if (n > 1 && pieno && uno && pieno < uno) {
+      testo = 'Il piatto pieno dura meno di un pezzo solo: controlla i due tempi.';
+      avviso = true;
+    } else if (n > 1 && pieno) {
+      testo = `A piatto pieno sono ${formatPrintTime(Math.round(pieno / n))} al pezzo${uno ? ` invece di ${formatPrintTime(uno)}` : ''}. Corrente e usura si dividono per ${n}.`;
+    } else if (n > 1 && uno) {
+      testo = `Senza il tempo del piatto pieno conto ${n} × ${formatPrintTime(uno)} = ${formatPrintTime(uno * n)}.`;
+    } else if (pieno && !n) {
+      testo = 'Scrivi anche quanti pezzi stanno sul piatto.';
+      avviso = true;
+    }
+    el.textContent = testo;
+    el.classList.toggle('is-avviso', avviso);
+    costiPrima = costiDaiTempi();
+  }
+
+  // "4 pezzi in 1h 40m"
+  function testoPiatto(part) {
+    const n = PZ.perPiatto(part);
+    if (n < 1) return '';
+    const min = Math.round(PZ.minuti(part, n));
+    return `${n} ${n === 1 ? 'pezzo' : 'pezzi'}${min ? ` in ${formatPrintTime(min)}` : ''}`;
   }
 
   function updatePowerCostFromKwh() {
@@ -10878,14 +11726,16 @@
     const eRate = parseFloat($('f-energy-rate').value) || (state.settings.defaultEnergyRate ?? 0.30);
 
     $('f-printer-watts').value = String(watts);
-    $('f-wear-cost').value = Number(wear).toFixed(2);
+    $('f-wear-cost').value = (Number(wear) / (leggiPiatto().platePieces || 1)).toFixed(2);
     $('editor-wear-info-tag').textContent = pr
       ? `${pr.name} (${formatPrinterBed(pr, true)}): ${watts}W · Usura ${formatMoney(wear)}`
       : `Usura base: ${formatMoney(wear)} / stampa`;
     updateEditorBedFitBadge();
 
+    aggiornaContoPiatto();
+
     if (recalculateEnergy) {
-      const mins = parseEditorPrintMinutes();
+      const mins = minutiPerPezzo();
       if (mins > 0 && watts > 0) {
         const kwh = (mins / 60) * (watts / 1000);
         $('f-power-kwh').value = kwh.toFixed(2);
@@ -10901,7 +11751,7 @@
     const fRate = parseFloat($('f-filament-rate').value) || (state.settings.defaultFilamentRate ?? 22);
     const watts = parseFloat($('f-printer-watts').value) || (state.settings.defaultPrinterWatts ?? 150);
     const eRate = parseFloat($('f-energy-rate').value) || (state.settings.defaultEnergyRate ?? 0.30);
-    const mins = parseEditorPrintMinutes();
+    const mins = minutiPerPezzo();
     let updated = [];
 
     if (!isNaN(w) && w > 0 && fRate > 0) {
@@ -10917,7 +11767,7 @@
       updated.push(`Corr ${kwh.toFixed(2)} kWh (€ ${powC.toFixed(2)})`);
     }
     if ($('f-wear-cost').value === '') {
-      const defWear = state.settings.defaultPrinterWear ?? 1.2;
+      const defWear = costiDaiTempi().usura;
       $('f-wear-cost').value = defWear.toFixed(2);
       updated.push(`Usura € ${defWear.toFixed(2)}`);
     }
@@ -10987,6 +11837,12 @@
       if (meta.weightGrams && (!$('f-weight').value || parseFloat($('f-weight').value) === 0)) {
         $('f-weight').value = String(meta.weightGrams);
         filled.push(`${meta.weightGrams} g`);
+      }
+      if (meta.platePieces && !leggiPiatto().platePieces) {
+        const prima = costiDaiTempi();
+        scriviPiatto(meta);
+        seguiIlPiatto(prima);
+        filled.push(`Piatto da ${testoPiatto(meta)}`);
       }
       if (meta.printTimeMinutes && parseEditorPrintMinutes() === 0) {
         $('f-print-h').value = String(Math.floor(meta.printTimeMinutes / 60));
@@ -11310,14 +12166,29 @@
 
     let id = $('f-id').value.trim();
     if (!state.editingPartId) {
-      id = generateReadablePartId(brand, model);
+      // Resta il codice mostrato nella scheda, se nel frattempo è rimasto libero
+      const fresco = generateReadablePartId(brand, model);
+      const prefisso = (x) => x.split('-').slice(0, -1).join('-');
+      if (!id || prefisso(id) !== prefisso(fresco) || await PartDB.getPart(id)) id = fresco;
+      while (await PartDB.getPart(id)) { state.codiciChiusi.add(id); id = generateReadablePartId(brand, model); }
       $('f-id').value = id;
+    }
+
+    let oldId = state.editingPartId;
+    let existing = oldId ? await PartDB.getPart(oldId) : null;
+    // Il codice è cambiato su un altro dispositivo mentre la scheda era aperta: si salva su quello nuovo
+    if (existing && existing.deleted && existing.movedTo) {
+      const spostata = await PartDB.getPart(existing.movedTo);
+      if (spostata && !spostata.deleted) {
+        if (id === oldId) { id = spostata.id; $('f-id').value = id; }
+        oldId = spostata.id;
+        state.editingPartId = oldId;
+        existing = spostata;
+      }
     }
 
     recomputeEditorFilenames();
 
-    const oldId = state.editingPartId;
-    const existing = oldId ? await PartDB.getPart(oldId) : null;
     const now = new Date().toISOString();
 
     const targetSegs = DriveSync.getProjectPathSegments({ id, name, brand, model });
@@ -11426,6 +12297,7 @@
         oldRec.attachments = [];
         oldRec.assets = [];
         oldRec.deleted = true;
+        oldRec.movedTo = id; // ordini, Kit e preventivi seguono la scheda
         oldRec.driveCleaned = false;
         delete oldRec.undoPendingUntil;
         oldRec.updatedAt = now;
@@ -11434,6 +12306,7 @@
       }
     }
 
+    if (!$('f-anche-nuovo').classList.contains('hidden') && ancheMarca.getValue()) await aggiungiAnche();
     const printTimeMinutes = parseEditorPrintMinutes();
     const printTime = formatPrintTime(printTimeMinutes);
     const cleanAutodesk = sanitizeExternalUrl($('f-autodesk').value);
@@ -11456,8 +12329,11 @@
       model,
       recommendedMaterial,
       material: recommendedMaterial,
+      compat: ATT.pulisci(state.editorCompat, brand, model),
       printTimeMinutes,
       printTime,
+      ...leggiPiatto(),
+      misure: state.editorMisure || '',
       status: $('f-status').value,
       autodeskUrl: cleanAutodesk,
       link3mf: cleanLink3mf,
@@ -11475,11 +12351,6 @@
       laborCost: parseNonNegFloat($('f-labor-cost').value),
       price: parseNonNegFloat($('f-price').value),
       stock: $('f-stock').value !== '' ? Math.max(0, parseInt($('f-stock').value, 10)) : '',
-      stockUpdatedAt: (() => {
-        const nextStockVal = $('f-stock').value !== '' ? Math.max(0, parseInt($('f-stock').value, 10)) : '';
-        if (!existing || existing.stock !== nextStockVal) return now;
-        return existing.stockUpdatedAt || existing.updatedAt || now;
-      })(),
       stockMin: $('f-stock-min').value !== '' ? Math.max(0, parseInt($('f-stock-min').value, 10)) : '',
       stockLocation: $('f-stock-loc').value.trim(),
       notes: $('f-notes').value.trim(),
@@ -11517,6 +12388,37 @@
       deleted: false,
       driveCleaned: false
     };
+    if (existing && state.editorBase) {
+      const ora = fotografaScheda();
+      const base = state.editorBase;
+      for (const [k, caselle] of Object.entries(CAMPI_SCHEDA)) {
+        if (caselle.every((c) => ora[c] === base[c]) && existing[k] !== undefined) partRecord[k] = existing[k];
+      }
+      // Foto e file arrivati da un altro dispositivo mentre la scheda era aperta
+      const tolti = new Set(state.deletedFileIds);
+      for (const k of ['photos', 'attachments', 'assets']) {
+        const presenti = new Set(partRecord[k].map((x) => x.id));
+        for (const x of existing[k] || []) {
+          if (x && x.id && !presenti.has(x.id) && !base.file.has(x.id) && !tolti.has(x.id)) partRecord[k].push(x);
+        }
+      }
+    }
+    // Campi aggiunti da una versione più recente su un altro dispositivo: non si perdono salvando da qui
+    if (existing) {
+      const lasciati = ['machineCost', 'undoPendingUntil', 'movedTo'];
+      for (const k of Object.keys(existing)) if (!(k in partRecord) && !lasciati.includes(k)) partRecord[k] = existing[k];
+    }
+    if (existing) {
+      const scritta = partRecord.stock;
+      partRecord.stock = existing.stock ?? '';
+      partRecord.stockUpdatedAt = existing.stockUpdatedAt || existing.updatedAt || now;
+      if (existing.mov) partRecord.mov = existing.mov;
+      if (String(partRecord.stock) !== String(scritta)) {
+        PVMovimenti.imposta(partRecord, 'ricambio', scritta, { w: 'Corretta nella scheda', o: firmaMovimento() });
+      }
+    } else {
+      partRecord.stockUpdatedAt = now;
+    }
     // v9.3.2: tombstone per i file eliminati (impediscono che una sync li riporti in vita)
     {
       const prevTomb = (existing && existing.id === id) ? existing : { tombstones: (existing && existing.tombstones) || [] };
@@ -11530,6 +12432,8 @@
     await PartDB.savePart(partRecord);
     if (oldId && oldId !== id) {
       state.parts = state.parts.filter((p) => p.id !== oldId);
+      state.codiciChiusi.add(oldId);
+      await riallineaCodiciSpostati(await PartDB.getAllParts(true));
     }
     const existIdx = state.parts.findIndex((p) => p.id === id);
     if (existIdx >= 0) state.parts[existIdx] = partRecord;
@@ -11561,11 +12465,15 @@
       ? (partObj.photos || []).length + (partObj.attachments || []).length + (partObj.assets || []).length
       : 0;
 
+    const aperti = getActiveQueueJobs().filter((j) => j.partId === targetId && j.status !== 'Completato');
+    const avvisoOrdini = aperti.length === 0 ? ''
+      : aperti.length === 1 ? `\n\nC'è un ordine ancora aperto con questo ricambio${aperti[0].client ? ` (${aperti[0].client})` : ''}: resterà negli Ordini, ma senza scheda.`
+      : `\n\nCi sono ${aperti.length} ordini ancora aperti con questo ricambio: resteranno negli Ordini, ma senza scheda.`;
     const ok = await showConfirm({
       title: 'Elimina Scheda e File su Drive',
-      message: mediaTotal > 0
+      message: (mediaTotal > 0
         ? `Eliminare la scheda ${targetId} insieme ai suoi ${mediaTotal} file associati (verranno rimossi automaticamente anche da Google Drive)?`
-        : `Eliminare la scheda ${targetId} (verrà rimossa anche dal catalogo su Google Drive)?`,
+        : `Eliminare la scheda ${targetId} (verrà rimossa anche dal catalogo su Google Drive)?`) + avvisoOrdini,
       okText: 'Elimina Tutto',
       danger: true
     });
@@ -11645,7 +12553,7 @@
     }
 
     const mat = getPartMaterial(part);
-    const ptStr = part.printTime || formatPrintTime(part.printTimeMinutes);
+    const ptStr = tempoPezzo(part);
     const totCost = getPartTotalProductionCost(part);
     const priceNum = part.price !== '' && part.price !== null && !isNaN(Number(part.price)) ? Number(part.price) : null;
     const marginNum = priceNum !== null && totCost !== null ? Number((priceNum - totCost).toFixed(2)) : null;
@@ -11678,6 +12586,7 @@
       <div class="cat-dp-title-block">
         <div class="cat-dp-brand">${escapeHtml(part.model ? `${part.brand} · ${part.model}` : (part.brand || 'Generico'))}</div>
         <h3 class="cat-dp-title">${escapeHtml(part.name)}</h3>
+        ${ATT.altri(part).length ? `<p class="cat-dp-anche">Va bene anche per ${escapeHtml(ATT.testo(ATT.altri(part)))}</p>` : ''}
       </div>
 
       <div class="cat-dp-econ-grid">
@@ -11696,10 +12605,11 @@
       </div>
 
       <div class="cat-dp-stock-box${low ? ' is-low' : ''}">
-        <div>
+        <button type="button" class="cat-dp-stock-apri" data-dp-act="movimenti" title="Carichi e scarichi">
           <span class="cat-dp-stock-lbl">${low ? 'Sotto scorta' : 'Giacenza magazzino'}</span>
           <small>${part.stockLocation ? `Posizione: ${escapeHtml(part.stockLocation)}` : 'Scaffale officina'}</small>
-        </div>
+          <span class="cat-dp-stock-mov">Movimenti</span>
+        </button>
         <div class="stock-stepper">
           <button type="button" class="stock-step-btn" data-dp-act="stock-dec" aria-label="Riduci stock">−</button>
           <span class="stock-qty-val">${stkVal}</span>
@@ -11720,6 +12630,7 @@
       <div class="cat-dp-specs-box">
         ${mat ? `<div class="cat-dp-spec-row"><span>Materiale</span><strong>${escapeHtml(mat)}</strong></div>` : ''}
         ${ptStr ? `<div class="cat-dp-spec-row"><span>Tempo stampa</span><strong>${escapeHtml(ptStr)}</strong></div>` : ''}
+        ${testoPiatto(part) ? `<div class="cat-dp-spec-row"><span>Piatto pieno</span><strong>${escapeHtml(testoPiatto(part))}</strong></div>` : ''}
         ${part.weight !== '' && part.weight !== null && part.weight !== undefined ? `<div class="cat-dp-spec-row"><span>Peso</span><strong>${escapeHtml(String(part.weight))} g</strong></div>` : ''}
         ${part.dimensions ? `<div class="cat-dp-spec-row"><span>Dimensioni</span><strong>${escapeHtml(part.dimensions)}</strong></div>` : ''}
         ${linkedFil ? `<div class="cat-dp-spec-row"><span>Filamento</span><button type="button" class="filament-chip clickable-fil" data-dp-act="open-filament" data-fil-id="${escapeHtml(linkedFil.id)}"><span class="spool-swatch-sm" style="background:${escapeHtml(linkedFil.colorHex || '#6b7280')}"></span><span>${escapeHtml(linkedFil.code)} · ${escapeHtml(linkedFil.location || '')}</span></button></div>` : ''}
@@ -11757,6 +12668,7 @@
           try { await navigator.clipboard.writeText(part.id); showToast(`Codice ${part.id} copiato!`, 'success'); } catch {}
         } else if (act === 'stock-inc') await adjustPartStock(part.id, 1);
         else if (act === 'stock-dec') await adjustPartStock(part.id, -1);
+        else if (act === 'movimenti') window.PVMagazzino.apriMovimenti('ricambio', part.id);
         else if (act === 'edit') openEditor(part.id);
         else if (act === 'add-queue') openQueueModal(null, part.id);
         else if (act === 'print-qr') printWarehouseQrLabels([part]);
@@ -11810,6 +12722,8 @@
     $('psm-rev').textContent = part.revision || 'Rev. A';
     $('psm-name').textContent = part.name || part.id;
     $('psm-brand-model').textContent = part.model ? `${part.brand} · ${part.model}` : (part.brand || '');
+    $('psm-anche').textContent = ATT.altri(part).length ? `Va bene anche per ${ATT.testo(ATT.altri(part))}` : '';
+    $('psm-anche').classList.toggle('hidden', !ATT.altri(part).length);
 
     const statusWrap = $('psm-status-wrap');
     statusWrap.innerHTML = '';
@@ -11849,7 +12763,10 @@
 
     const prn = part.printerId ? findPrinterById(part.printerId) : null;
     setSpecRow('psm-row-printer', 'psm-spec-printer', prn ? prn.name : (part.printerName || ''));
-    setSpecRow('psm-row-time', 'psm-spec-time', part.printTime || (part.printTimeMinutes ? formatPrintTime(part.printTimeMinutes) : ''));
+    setSpecRow('psm-row-time', 'psm-spec-time', tempoPezzo(part));
+    setSpecRow('psm-row-plate', 'psm-spec-plate', testoPiatto(part));
+    setSpecRow('psm-row-fallite', 'psm-spec-fallite', testoFallite(part.id));
+    setSpecRow('psm-row-misure', 'psm-spec-misure', part.misure && window.PVRicette.ricetta(part.misure.t) ? window.PVRicette.ricetta(part.misure.t).nome : '');
 
     const hasW = part.weight !== '' && part.weight !== null && part.weight !== undefined;
     setSpecRow('psm-row-weight', 'psm-spec-weight', hasW ? `${part.weight} g` : '');
@@ -11958,6 +12875,8 @@
 
     if ($('cm-row-model')) $('cm-row-model').classList.toggle('hidden', !part.model);
     if (part.model && $('cm-spec-model')) $('cm-spec-model').textContent = part.model;
+    $('cm-row-anche').classList.toggle('hidden', !ATT.altri(part).length);
+    $('cm-spec-anche').textContent = ATT.testo(ATT.altri(part));
 
     if ($('cm-row-dims')) $('cm-row-dims').classList.toggle('hidden', !part.dimensions);
     if (part.dimensions && $('cm-spec-dims')) $('cm-spec-dims').textContent = part.dimensions;
@@ -12060,6 +12979,7 @@
     const rows = [];
     if (part.brand) rows.push(['Marca', part.brand]);
     if (part.model) rows.push(['Modello / Linea', part.model]);
+    if (ATT.altri(part).length) rows.push(['Va bene anche per', ATT.testo(ATT.altri(part))]);
     if (part.dimensions) rows.push(['Dimensioni', part.dimensions]);
     if (rows.length > 0) {
       const tbl = document.createElement('table');
@@ -12102,7 +13022,8 @@
     const company = state.settings.companyName || 'PartVault Studio';
     const lines = [
       `*${p.name || 'Prodotto'}*`,
-      p.model ? `${p.brand || ''} — ${p.model}`.trim() : (p.brand || '')
+      p.model ? `${p.brand || ''} — ${p.model}`.trim() : (p.brand || ''),
+      ATT.altri(p).length ? `Va bene anche per ${ATT.testo(ATT.altri(p))}` : ''
     ].filter(Boolean);
     if (p.dimensions) lines.push(`Dimensioni: ${p.dimensions}`);
     lines.push(`Prezzo: *${p.price !== '' && p.price !== null ? formatMoney(p.price) : 'Su richiesta'}*`);
@@ -12226,6 +13147,10 @@
         if (ss.defaultPrinterWear !== undefined && !isNaN(Number(ss.defaultPrinterWear))) state.settings.defaultPrinterWear = Number(ss.defaultPrinterWear);
         if (ss.defaultPrinterWatts !== undefined && !isNaN(Number(ss.defaultPrinterWatts))) state.settings.defaultPrinterWatts = Number(ss.defaultPrinterWatts);
         if (ss.defaultEnergyRate !== undefined && !isNaN(Number(ss.defaultEnergyRate))) state.settings.defaultEnergyRate = Number(ss.defaultEnergyRate);
+        if (ss.workFrom !== undefined && ss.workTo !== undefined && !isNaN(Number(ss.workFrom)) && !isNaN(Number(ss.workTo))) {
+          state.settings.workFrom = Number(ss.workFrom);
+          state.settings.workTo = Number(ss.workTo);
+        }
         if (typeof ss.compressPhotos === 'boolean') state.settings.compressPhotos = ss.compressPhotos;
         if (typeof ss.hideWipInClientMode === 'boolean') state.settings.hideWipInClientMode = ss.hideWipInClientMode;
         if (ss.geminiModel) state.settings.geminiModel = (typeof DriveSync.normalizeGeminiModel === 'function' ? DriveSync.normalizeGeminiModel(ss.geminiModel) : String(ss.geminiModel));
@@ -12275,9 +13200,28 @@
       await Platform.setStorage('printers_v1', state.printers);
     }
     if (Array.isArray(src.printQueue)) {
-      state.printQueue = DriveSync.mergeByIdTimestamp(state.printQueue, src.printQueue);
+      state.printQueue = DriveSync.mergeOrders(state.printQueue, src.printQueue);
       await Platform.setStorage('printQueue_v1', state.printQueue);
     }
+  }
+
+  // Una scheda di questo dispositivo ha cambiato codice perché il suo era già preso da un collega
+  async function applicaRinumerazione(lista) {
+    if (!Array.isArray(lista) || !lista.length) return;
+    let kit = false;
+    for (const r of lista) {
+      for (const t of state.kitTemplates || []) for (const it of t.items || []) if (it.partId === r.from) { it.partId = r.to; kit = true; }
+      if (state.selectedQuoteIds.delete(r.from)) state.selectedQuoteIds.add(r.to);
+      for (const it of state.quoteDraftItems) if (it.partId === r.from) it.partId = r.to;
+      if (state.editingPartId === r.from && !$('editor-modal').classList.contains('hidden')) {
+        state.editingPartId = r.to;
+        $('f-id').value = r.to;
+        $('editor-header-code').textContent = r.to;
+      }
+    }
+    if (kit) await saveKitTemplatesToStorage();
+    const testo = lista.map((r) => `"${r.name}" ora è ${r.to} (${r.from} era già usato su un altro dispositivo)`).join('; ');
+    showToast(`${testo}. Se avevi stampato l'etichetta, ristampala.`, 'info');
   }
 
   async function runBackgroundMediaQueue(engine, tasks, oauthContext, silent) {
@@ -12300,6 +13244,7 @@
 
       if (mRes.resynced && mRes.resyncData) {
         await applySyncedLists(mRes.resyncData);
+        await applicaRinumerazione(mRes.resyncData.renumbered);
         if (applySyncedTeamMeta(mRes.resyncData)) {
           await Platform.setStorage('settings', state.settings);
         }
@@ -12416,6 +13361,7 @@
       }
 
       await applySyncedLists(res);
+      await applicaRinumerazione(res.renumbered);
       if (Array.isArray(res.printers) && res.printers.length > 0) {
         refreshPrinterPickerOptions();
         renderPrintersSettingsList();
@@ -12476,7 +13422,46 @@
 
 
   // ---------- Backup ZIP (Binary Anti-OOM) & Legacy JSON Export / Import ----------
-  async function exportFullBackup() {
+  // I dati dell'archivio, senza password né chiavi. Vale per il backup .zip e per le copie automatiche.
+  function manifestoBackup(parts, files, format) {
+    const st = state.settings;
+    const studioPrefs = {
+      companyName: st.companyName || 'PartVault Studio',
+      operatorName: st.operatorName || 'Operatore',
+      customLogo: st.customLogo || '',
+      customLogoUpdatedAt: st.customLogoUpdatedAt || '',
+      whatsappNumber: st.whatsappNumber || '',
+      catalogSubtitle: st.catalogSubtitle || '',
+      idFormat: st.idFormat || 'dec-seq',
+      defaultFilamentRate: st.defaultFilamentRate ?? 22,
+      defaultPrinterWear: st.defaultPrinterWear ?? 1.2,
+      defaultPrinterWatts: st.defaultPrinterWatts ?? 150,
+      defaultEnergyRate: st.defaultEnergyRate ?? 0.30,
+      workFrom: st.workFrom ?? 8,
+      workTo: st.workTo ?? 20,
+      theme: st.theme || 'dark',
+      qrLabelFormat: st.qrLabelFormat || '50x30',
+      compressPhotos: st.compressPhotos !== false,
+      hideWipInClientMode: st.hideWipInClientMode !== false,
+      editorQuickMode: !!st.editorQuickMode
+    };
+    return {
+      app: 'PartVault',
+      version: '9.7.0',
+      format,
+      exportedAt: new Date().toISOString(),
+      studioPrefs,
+      taxonomy: state.taxonomy,
+      filaments: state.filaments,
+      printers: state.printers,
+      printQueue: state.printQueue,
+      kitTemplates: state.kitTemplates,
+      parts,
+      files
+    };
+  }
+
+  async function exportFullBackup({ nome = 'PartVault_Backup' } = {}) {
     try {
       showToast('Preparazione archivio backup .zip in corso...', 'info');
       const parts = await PartDB.getAllParts(true);
@@ -12501,39 +13486,11 @@
         zipEntries.push({ name: zipPath, data: f.blob });
       }
 
-      const studioPrefs = {
-        companyName: state.settings.companyName || 'PartVault Studio',
-        operatorName: state.settings.operatorName || 'Operatore',
-        customLogo: state.settings.customLogo || '',
-        customLogoUpdatedAt: state.settings.customLogoUpdatedAt || '',
-        idFormat: state.settings.idFormat || 'dec-seq',
-        defaultFilamentRate: state.settings.defaultFilamentRate ?? 22,
-        defaultPrinterWear: state.settings.defaultPrinterWear ?? 1.2,
-        defaultPrinterWatts: state.settings.defaultPrinterWatts ?? 150,
-        defaultEnergyRate: state.settings.defaultEnergyRate ?? 0.30,
-        theme: state.settings.theme || 'dark',
-        qrLabelFormat: state.settings.qrLabelFormat || '50x30',
-        compressPhotos: state.settings.compressPhotos !== false,
-        hideWipInClientMode: state.settings.hideWipInClientMode !== false,
-        editorQuickMode: !!state.settings.editorQuickMode
-      };
-      const manifest = {
-        app: 'PartVault',
-        version: '9.4.0',
-        format: 'zip-v1',
-        exportedAt: new Date().toISOString(),
-        studioPrefs,
-        taxonomy: state.taxonomy,
-        filaments: state.filaments,
-        printers: state.printers,
-        printQueue: state.printQueue,
-        parts,
-        files: fileMetas
-      };
+      const manifest = manifestoBackup(parts, fileMetas, 'zip-v1');
       zipEntries.unshift({ name: 'backup.json', data: JSON.stringify(manifest) });
 
       const zipBlob = await Parser3MF.buildZipBlob(zipEntries);
-      const fname = `PartVault_Backup_${new Date().toISOString().slice(0, 10)}.zip`;
+      const fname = `${nome}_${new Date().toISOString().slice(0, 10)}.zip`;
       let savedLocal = false;
       if (window.PVLocalFolder && typeof window.PVLocalFolder.hasFolder === 'function' && window.PVLocalFolder.hasFolder()) {
         savedLocal = await window.PVLocalFolder.saveBlob(fname, zipBlob, { silent: true });
@@ -12548,9 +13505,167 @@
         setTimeout(() => URL.revokeObjectURL(a.href), 3000);
         showToast(`Backup .zip esportato (${formatBytes(zipBlob.size)}).`, 'success');
       }
+      return true;
     } catch (err) {
       showToast('Errore export backup: ' + (err && err.message ? err.message : String(err)), 'error');
+      return false;
     }
+  }
+
+  // Con "Sostituisci tutto" vale il backup, anche su Drive e sugli altri dispositivi. La sync tiene per
+  // ogni scheda la versione più recente: le righe del backup prendono quindi la data di adesso, e ciò
+  // che nel backup non c'è viene segnato come eliminato. Prima, con la sync attiva, dopo pochi secondi
+  // Drive rimetteva tutto com'era.
+  function preparaRipristino(data, fileRecs, attuali) {
+    const now = new Date().toISOString();
+    const op = state.settings.operatorName || 'Operatore';
+    const SM = window.PVSyncMerge;
+    const GRUPPI = ['photos', 'attachments', 'assets'];
+    const ripristinato = { w: 'Ripristino dal backup', o: firmaMovimento() }; // conta più dei movimenti fatti dopo il backup
+    const recPerId = new Map(fileRecs.map((r) => [r.id, r]));
+    const oggi = new Map(attuali.map((p) => [p.id, p]));
+    const nelBackup = new Set(data.parts.map((p) => p.id));
+    const elimina = (p) => {
+      const t = Object.assign({}, p, { deleted: true, driveCleaned: false, updatedAt: now, updatedBy: op });
+      delete t.undoPendingUntil;
+      return t;
+    };
+    const parts = data.parts.map((b) => {
+      const a = oggi.get(b.id);
+      if (b.deleted) return a && !a.deleted ? elimina(a) : b;
+      const p = Object.assign({}, b, { updatedAt: now });
+      delete p.undoPendingUntil;
+      PVMovimenti.imposta(p, 'ricambio', b.stock, ripristinato);
+      if (!a || SM.schedeDiverse(a, b)) return p;
+      const vivi = new Map(a.deleted ? [] : GRUPPI.flatMap((k) => a[k] || []).map((x) => [x.id, x]));
+      const eliminati = new Set((a.tombstones || []).map((t) => t.id));
+      for (const k of GRUPPI) {
+        p[k] = (b[k] || []).map((x) => {
+          const it = Object.assign({}, x);
+          const rec = recPerId.get(x.id);
+          if (eliminati.has(x.id)) it.id = randomFileId('f'); // era stato eliminato: con lo stesso id sparirebbe di nuovo
+          const suDrive = vivi.get(x.id);
+          if (it.driveFileId && !(suDrive && suDrive.driveFileId)) it.driveFileId = null; // non è più su Drive: si ricarica
+          if (rec) { rec.id = it.id; if (!it.driveFileId) rec.driveFileId = null; }
+          return it;
+        });
+      }
+      const tieni = new Set([...GRUPPI.flatMap((k) => p[k]), ...(p.revisionHistory || [])].map((x) => x && x.id));
+      const via = [...vivi.keys(), ...(a.deleted ? [] : SM.normalizeRevisionHistory(a.id, a.revisionHistory).map((x) => x.id))].filter((id) => !tieni.has(id));
+      const tombe = SM.addTombstones({ tombstones: [...(a.tombstones || []), ...(b.tombstones || [])] }, via, 'file', now).filter((t) => !tieni.has(t.id));
+      if (tombe.length) p.tombstones = tombe;
+      else delete p.tombstones;
+      return p;
+    });
+    for (const a of attuali) if (!nelBackup.has(a.id)) parts.push(a.deleted ? a : elimina(a));
+
+    const righe = (dalBackup, adesso) => {
+      const lista = Array.isArray(dalBackup) ? dalBackup.filter((x) => x && x.id) : [];
+      const ids = new Set(lista.map((x) => x.id));
+      return lista.map((x) => Object.assign({}, x, { updatedAt: now }))
+        .concat((adesso || []).filter((x) => x && x.id && !ids.has(x.id)).map((x) => (x.deleted ? x : Object.assign({}, x, { deleted: true, updatedAt: now }))));
+    };
+    return {
+      parts,
+      filaments: Array.isArray(data.filaments)
+        ? righe(data.filaments, state.filaments).map((f) => {
+          if (!f.deleted) PVMovimenti.imposta(f, 'bobina', f.remainingGrams, ripristinato);
+          return f;
+        })
+        : state.filaments,
+      printers: Array.isArray(data.printers) && data.printers.length ? righe(data.printers, state.printers) : state.printers,
+      printQueue: Array.isArray(data.printQueue) ? righe(data.printQueue, state.printQueue) : state.printQueue
+    };
+  }
+
+  // Le copie automatiche hanno i dati ma non le foto e i file 3D, e un backup .zip può non averli tutti.
+  // Prima di sostituire qualcosa si prendono da qui; quelli eliminati dopo la copia, dal cestino di Drive.
+  async function recuperaFileMancanti(parts, recs) {
+    const avuti = new Set(recs.map((r) => r.id));
+    const attuali = new Map((await PartDB.getAllParts(true)).map((p) => [p.id, p]));
+    const servono = [];
+    for (const p of parts) {
+      if (p.deleted) continue;
+      const a = attuali.get(p.id);
+      const vivi = new Map(!a || a.deleted ? [] : ['photos', 'attachments', 'assets'].flatMap((k) => a[k] || []).map((x) => [x.id, x]));
+      for (const [k, kind] of [['photos', 'photo'], ['attachments', 'attachment'], ['assets', 'asset']]) {
+        for (const x of p[k] || []) if (x && x.id && !avuti.has(x.id)) servono.push({ p, k, x, kind, suDrive: !!(vivi.get(x.id) || {}).driveFileId || !a });
+      }
+    }
+    const locali = servono.length ? await PartDB.getFilesBatch(servono.map((s) => s.x.id)) : new Map();
+    const conSync = DriveSync.isConfigured(state.settings);
+    let persi = 0;
+    for (const s of servono) {
+      const loc = locali.get(s.x.id);
+      if (loc && loc.blob) { recs.push(Object.assign({}, loc, { partId: s.p.id })); continue; }
+      if (s.suDrive && s.x.driveFileId) continue; // è su Drive: si scarica quando serve
+      let blob = null;
+      if (conSync && s.x.driveFileId) {
+        try { blob = await DriveSync.leggiFileDrive(state.settings, s.x.driveFileId); } catch { blob = null; }
+      }
+      if (blob && blob.size) {
+        recs.push({ id: s.x.id, partId: s.p.id, kind: s.kind, name: s.x.name, mime: s.x.mime || blob.type, size: blob.size, blob, driveFileId: null, driveBrandFolder: '', driveModelFolder: '', driveProjectFolder: '', createdAt: s.x.createdAt || new Date().toISOString() });
+      } else {
+        s.p[s.k] = s.p[s.k].filter((y) => y !== s.x);
+        persi++;
+      }
+    }
+    return persi;
+  }
+
+  // "Recupera solo quello che manca": rimette ciò che nella copia c'è e adesso no
+  async function recuperaDallaCopia(data, recs) {
+    const now = new Date().toISOString();
+    const attuali = await PartDB.getAllParts(true);
+    const oggi = new Map(attuali.map((p) => [p.id, p]));
+    const perId = (l) => new Map((l || []).filter((x) => x && x.id).map((x) => [x.id, x]));
+    const fil = perId(state.filaments);
+    const ord = perId(state.printQueue);
+    const kit = perId(state.kitTemplates);
+    const schede = data.parts.filter((p) => { const a = oggi.get(p.id); return !p.deleted && (!a || (a.deleted && !a.movedTo)); });
+    const bobine = (data.filaments || []).filter((f) => f && f.id && !f.deleted && (!fil.has(f.id) || fil.get(f.id).deleted));
+    // un ordine archiviato non manca: è nello Storico
+    const ordini = (data.printQueue || []).filter((j) => { const a = j && ord.get(j.id); return j && j.id && !j.deleted && (!a || (a.deleted && (a.eliminato || a.status !== 'Completato'))); });
+    const modelli = (data.kitTemplates || []).filter((t) => t && t.id && !kit.has(t.id));
+    const quante = (n, uno, tanti) => (n ? [`${n} ${n === 1 ? uno : tanti}`] : []);
+    const cosa = [...quante(schede.length, 'ricambio', 'ricambi'), ...quante(bobine.length, 'bobina', 'bobine'), ...quante(ordini.length, 'ordine', 'ordini'), ...quante(modelli.length, 'modello di Kit', 'modelli di Kit')];
+    if (!cosa.length) { showToast('Nella copia non c\'è niente che adesso manchi.', 'info'); return; }
+    const nomi = [...schede.map((p) => `${p.id} ${p.name || ''}`.trim()), ...bobine.map((f) => `Bobina ${f.code || f.model || ''}`), ...ordini.map((j) => `Ordine ${j.client || j.partId}`), ...modelli.map((t) => `Kit ${t.name}`)];
+    const ok = await showConfirm({
+      title: 'Recupera quello che manca',
+      message: `La copia del ${new Date(data.exportedAt || Date.now()).toLocaleDateString('it-IT')} ha ${cosa.join(', ').replace(/, ([^,]*)$/, ' e $1')} che adesso non hai:\n\n${nomi.slice(0, 8).join('\n')}${nomi.length > 8 ? `\ne altri ${nomi.length - 8}` : ''}\n\nIl resto dell'archivio non cambia.`,
+      okText: 'Rimetti'
+    });
+    if (!ok) return;
+    const persi = await recuperaFileMancanti(schede, recs);
+    const ids = new Set(schede.map((p) => p.id));
+    const pronte = preparaRipristino({ parts: schede }, recs, attuali).parts.filter((p) => ids.has(p.id));
+    markSelfStorageWrite();
+    if (pronte.length) await PartDB.savePartsBatch(pronte);
+    const miei = recs.filter((r) => ids.has(r.partId));
+    for (let i = 0; i < miei.length; i += 20) await PartDB.saveFilesBatch(miei.slice(i, i + 20));
+    const rimessi = (attuale, nuovi) => { const n = new Set(nuovi.map((x) => x.id)); return attuale.filter((x) => !x || !n.has(x.id)).concat(nuovi); };
+    if (bobine.length) {
+      state.filaments = rimessi(state.filaments, bobine.map((f) => {
+        const r = Object.assign({}, f, { updatedAt: now });
+        contaGrammi(r, f.remainingGrams, { w: 'Ripristino dal backup' });
+        return r;
+      }));
+      await saveFilamentsToStorage(false);
+    }
+    if (ordini.length) {
+      state.printQueue = rimessi(state.printQueue, ordini.map((j) => Object.assign({}, j, { updatedAt: now })));
+      await savePrintQueueToStorage(false);
+    }
+    if (modelli.length) { state.kitTemplates.push(...modelli); await saveKitTemplatesToStorage(); }
+    if (data.taxonomy) {
+      state.taxonomy = DriveSync.mergeTaxonomies(state.taxonomy, data.taxonomy);
+      await Platform.setStorage('taxonomy_v4', state.taxonomy);
+    }
+    state.filesMetaDirty = true;
+    await markPendingSync();
+    await reloadData();
+    showToast(`Rimessi al loro posto: ${cosa.join(', ')}.${persi ? ` ${persi === 1 ? 'Un file non era' : `${persi} file non erano`} più recuperabili.` : ''}`, 'success');
   }
 
   async function importBackupFile(file, mode = 'merge') {
@@ -12600,9 +13715,64 @@
         }
       }
 
+      if (mode === 'recupera') { await recuperaDallaCopia(data, preparedFileRecs); return; }
+
+      let ripristino = null;
+      let persi = 0;
+      if (mode === 'replace') {
+        const attuali = await PartDB.getAllParts(true);
+        const eliminate = attuali.filter((p) => !p.deleted && !data.parts.some((b) => b.id === p.id && !b.deleted)).length;
+        const pieno = attuali.some((p) => !p.deleted) || getActiveFilaments().length > 0;
+        if (pieno) {
+          const conSync = !!DriveSync.parseFolderId(state.settings.driveFolderUrl);
+          const n = eliminate;
+          const nuove = n === 0 ? '' : `\n\n${n === 1 ? 'Una scheda che hai adesso non è' : `${n} schede che hai adesso non sono`} nel backup e ${n === 1 ? 'verrà eliminata' : 'verranno eliminate'}${conSync ? ', anche da Drive e dagli altri dispositivi' : ''}.`;
+          const ok = await showConfirm({
+            title: 'Ripristina dal backup',
+            message: `Backup del ${data.exportedAt ? new Date(data.exportedAt).toLocaleDateString('it-IT') : 'file scelto'}: ${data.parts.filter((p) => !p.deleted).length} schede.${nuove}\n\nPrima salvo una copia dell'archivio di adesso.`,
+            okText: 'Salva copia e ripristina',
+            danger: true
+          });
+          if (!ok) return;
+          if (!await exportFullBackup({ nome: 'PartVault_Prima-del-ripristino' })) {
+            const senza = await showConfirm({
+              title: 'Copia non riuscita',
+              message: "Non sono riuscito a salvare la copia dell'archivio di adesso. Ripristinare comunque?",
+              okText: 'Ripristina comunque',
+              danger: true
+            });
+            if (!senza) return;
+          }
+        }
+        persi = await recuperaFileMancanti(data.parts, preparedFileRecs);
+        ripristino = preparaRipristino(data, preparedFileRecs, attuali);
+      }
+
+      // Unione: un pezzo del backup con lo stesso codice di un altro pezzo già presente prende un codice libero
+      const altroCodice = new Map();
+      if (mode === 'merge' && window.PVSyncMerge) {
+        const presenti = await PartDB.getAllParts(true);
+        const usati = new Set([...presenti, ...data.parts].map((p) => String(p.id).toUpperCase()));
+        for (const j of state.printQueue) if (j && j.partId) usati.add(String(j.partId).toUpperCase());
+        const perId = new Map(presenti.map((p) => [p.id, p]));
+        for (const p of data.parts) {
+          if (p.deleted || !window.PVSyncMerge.schedeDiverse(p, perId.get(p.id))) continue;
+          const nuovoId = window.PVSyncMerge.codiceLibero(p.id, usati);
+          usati.add(nuovoId.toUpperCase());
+          altroCodice.set(p.id, nuovoId);
+        }
+        if (altroCodice.size) {
+          const ordiniPresenti = new Set(state.printQueue.map((j) => j.id));
+          const cambia = (id) => altroCodice.get(id) || id;
+          data.parts = data.parts.map((p) => (altroCodice.has(p.id) ? Object.assign({}, p, { id: cambia(p.id) }) : p));
+          for (const r of preparedFileRecs) r.partId = cambia(r.partId);
+          if (Array.isArray(data.printQueue)) data.printQueue = data.printQueue.map((j) => (j && !ordiniPresenti.has(j.id) ? Object.assign({}, j, { partId: cambia(j.partId) }) : j));
+        }
+      }
+
       markSelfStorageWrite();
       if (mode === 'replace') {
-        await PartDB.clearAll();
+        await PartDB.clearParts();
         state.photoUrlCache.forEach((u) => URL.revokeObjectURL(u));
         state.photoUrlCache.clear();
         state.selectedQuoteIds.clear();
@@ -12613,17 +13783,24 @@
           state.taxonomy = DriveSync.normalizeTaxonomy(data.taxonomy);
           await Platform.setStorage('taxonomy_v4', state.taxonomy);
         }
-        state.filaments = Array.isArray(data.filaments) ? data.filaments : [];
+        data.parts = ripristino.parts;
+        state.filaments = ripristino.filaments;
         await Platform.setStorage('filaments_v1', state.filaments);
-        state.printers = Array.isArray(data.printers) && data.printers.length > 0 ? data.printers : createDefaultPrinters();
+        state.printers = ripristino.printers.length ? ripristino.printers : createDefaultPrinters();
         await Platform.setStorage('printers_v1', state.printers);
-        state.printQueue = Array.isArray(data.printQueue) ? data.printQueue : [];
+        state.printQueue = ripristino.printQueue;
         await Platform.setStorage('printQueue_v1', state.printQueue);
+        if (Array.isArray(data.kitTemplates)) {
+          state.kitTemplates = data.kitTemplates;
+          await saveKitTemplatesToStorage();
+        }
         state.settings.lastRemoteModifiedTime = '';
         state.settings.sheetsSpreadsheetId = '';
         state.settings.sheetsLastSyncAt = null;
         if (data.studioPrefs && typeof data.studioPrefs === 'object') {
           Object.assign(state.settings, data.studioPrefs);
+          state.settings.studioSettingsUpdatedAt = new Date().toISOString();
+          if (state.settings.customLogo) state.settings.customLogoUpdatedAt = state.settings.studioSettingsUpdatedAt;
         }
         state.settings.hasPendingSync = true;
         await saveSettings();
@@ -12650,8 +13827,13 @@
           await Platform.setStorage('printers_v1', state.printers);
         }
         if (Array.isArray(data.printQueue)) {
-          state.printQueue = DriveSync.mergeByIdTimestamp(state.printQueue, data.printQueue);
+          state.printQueue = DriveSync.mergeOrders(state.printQueue, data.printQueue);
           await Platform.setStorage('printQueue_v1', state.printQueue);
+        }
+        if (Array.isArray(data.kitTemplates)) {
+          const presenti = new Set(state.kitTemplates.map((t) => t.id));
+          const nuovi = data.kitTemplates.filter((t) => t && t.id && !presenti.has(t.id));
+          if (nuovi.length) { state.kitTemplates.push(...nuovi); await saveKitTemplatesToStorage(); }
         }
       }
 
@@ -12681,7 +13863,7 @@
         }
         partsBatch.push(p);
       }
-      const imported = partsBatch.length;
+      const imported = partsBatch.filter((p) => !p.deleted).length;
       if (partsBatch.length > 0) await PartDB.savePartsBatch(partsBatch);
 
       if (preparedFileRecs.length > 0) {
@@ -12690,10 +13872,17 @@
           await PartDB.saveFilesBatch(preparedFileRecs.slice(i, i + CHUNK));
         }
       }
+      if (mode === 'replace') {
+        // i file delle schede che non ci sono più
+        const usati = new Set(data.parts.filter((p) => !p.deleted).flatMap((p) => [...(p.photos || []), ...(p.attachments || []), ...(p.assets || [])]).map((x) => x && x.id));
+        await PartDB.deleteFilesBatch((await PartDB.getAllFileKeys()).filter((id) => !usati.has(id)));
+      }
       await markPendingSync();
       await reloadData();
       if (importRelabels.length > 0) setTimeout(() => { showRelabelNotices().catch(() => {}); }, 350);
-      showToast(`Importazione completata (${imported} schede).`, 'success');
+      showToast(mode === 'replace'
+        ? `Archivio ripristinato: ${imported} ${imported === 1 ? 'scheda' : 'schede'}.${persi ? ` ${persi === 1 ? 'Un file eliminato dopo la copia non era' : `${persi} file eliminati dopo la copia non erano`} più recuperabili.` : ''}`
+        : `Importazione completata (${imported} schede).`, 'success');
     } catch (err) {
       showToast('Errore importazione: ' + err.message, 'error');
     }
@@ -12784,6 +13973,7 @@
     if (!state.clientMode) {
       actions.push(
         { id: 'act-new-part', group: 'Azioni rapide', title: 'Nuovo ricambio', sub: 'Crea un nuovo ricambio in magazzino', badge: 'N', run: () => openEditor(null) },
+        { id: 'act-misura', group: 'Azioni rapide', title: 'Pezzo su misura', sub: 'Boccole, pulegge, tappi: dalle misure al file da stampare', badge: '3D', run: () => window.PVPezzi.apri() },
         { id: 'act-new-job', group: 'Azioni rapide', title: 'Nuovo ordine in coda di stampa', sub: 'Pianifica un pezzo da stampare per un cliente', badge: 'Coda', run: () => openQueueModal(null, null) },
         { id: 'act-smart-spool', group: 'Azioni rapide', title: 'Riconosci bobina', sub: 'Con una foto dell\'etichetta, un codice o un tag NFC', badge: 'Foto', run: () => { if (window.PVSpoolRecognizer) window.PVSpoolRecognizer.open({ tab: 'local' }); } },
         { id: 'act-new-fil', group: 'Azioni rapide', title: 'Nuova bobina in libreria', sub: 'Registra una bobina con codice Modello-Tipo-Colore', badge: 'Bobina', run: () => openFilamentModal(null, false) },
@@ -12815,7 +14005,7 @@
     // 2. Articoli del Catalogo
     const visibleParts = state.parts.filter((p) => {
       if (state.clientMode && state.settings.hideWipInClientMode !== false && p.status === 'Da sistemare') return false;
-      return match(`${p.id} ${p.name} ${p.brand} ${p.model} ${getPartMaterial(p)} ${p.stockLocation}`);
+      return match(`${p.id} ${p.name} ${p.brand} ${p.model} ${ATT.ricerca(p)} ${getPartMaterial(p)} ${p.stockLocation}`);
     }).slice(0, q ? 12 : 5);
 
     for (const p of visibleParts) {
@@ -13245,7 +14435,7 @@
 
     // Quote Builder Modal controls
     $('q-discount').addEventListener('input', updateQuoteBuilderSummaryUI);
-    $('btn-qm-to-queue').addEventListener('click', sendQuoteDraftToPrintQueue);
+    $('btn-qm-to-queue').addEventListener('click', unaVolta(sendQuoteDraftToPrintQueue, 'quote-modal'));
     $('btn-qm-whatsapp').addEventListener('click', copyQuoteBuilderWhatsApp);
     $('btn-qm-pdf').addEventListener('click', printQuoteBuilderPdf);
 
@@ -13260,8 +14450,8 @@
     // Print Job Queue View & Modal Controls
     $('btn-new-job').addEventListener('click', () => openQueueModal(null, null));
     if ($('btn-new-bundle')) $('btn-new-bundle').addEventListener('click', () => openKitModal());
-    if ($('bundle-form')) $('bundle-form').addEventListener('submit', saveBundleForm);
-    if ($('kit-bundle-modal')) $('kit-bundle-modal').addEventListener('click', (e) => { if (e.target === $('kit-bundle-modal')) closeModal('kit-bundle-modal'); });
+    if ($('bundle-form')) $('bundle-form').addEventListener('submit', unaVolta(saveBundleForm, 'kit-bundle-modal'));
+    if ($('kit-bundle-modal')) $('kit-bundle-modal').addEventListener('click', (e) => { if (e.target === $('kit-bundle-modal')) chiudiModulo('kit-bundle-modal'); });
     if ($('btn-qbm-qty-dec')) $('btn-qbm-qty-dec').addEventListener('click', () => {
       $('qbm-kit-qty').value = String(Math.max(1, (parseInt($('qbm-kit-qty').value || '1', 10) || 1) - 1));
       renderBundleDraftItems();
@@ -13381,22 +14571,24 @@
     if ($('jq-priority-seg')) {
       $('jq-priority-seg').addEventListener('click', (e) => {
         const b = e.target.closest('button[data-jprio]');
-        if (b) syncQueueModalPriorityUI(b.dataset.jprio);
+        if (b) { syncQueueModalPriorityUI(b.dataset.jprio); updateQueueModalEstimate(); }
       });
     }
     if ($('jq-due-chips')) {
       $('jq-due-chips').addEventListener('click', (e) => {
         const clr = e.target.closest('button[data-due-clear]');
-        if (clr && $('jq-due-date')) { $('jq-due-date').value = ''; return; }
+        if (clr && $('jq-due-date')) { $('jq-due-date').value = ''; updateQueueModalEstimate(); return; }
         const btn = e.target.closest('button[data-due-offset]');
         if (btn && $('jq-due-date')) {
           const dt = new Date();
           dt.setDate(dt.getDate() + (parseInt(btn.dataset.dueOffset, 10) || 0));
           const p2 = (n) => String(n).padStart(2, '0');
           $('jq-due-date').value = `${dt.getFullYear()}-${p2(dt.getMonth() + 1)}-${p2(dt.getDate())}`;
+          updateQueueModalEstimate();
         }
       });
     }
+    $('jq-due-date').addEventListener('change', updateQueueModalEstimate);
     if ($('btn-jq-duplicate')) {
       $('btn-jq-duplicate').addEventListener('click', async () => {
         if (!state.editingJobId) return;
@@ -13432,10 +14624,11 @@
       const st = $('jq-status').value;
       $('jqm-status-chip').className = jobStatusBadgeClass(st);
       $('jqm-status-chip').textContent = st;
+      updateQueueModalEstimate();
     });
-    $('queue-form').addEventListener('submit', saveQueueForm);
+    $('queue-form').addEventListener('submit', salvaOrdine);
     $('btn-jq-delete').addEventListener('click', deleteCurrentJob);
-    $('queue-modal').addEventListener('click', (e) => { if (e.target === $('queue-modal')) closeModal('queue-modal'); });
+    $('queue-modal').addEventListener('click', (e) => { if (e.target === $('queue-modal')) chiudiModulo('queue-modal'); });
 
     // Multi-Printer Fleet & 3-Tab Configuration Modal (v9.3.20)
     if ($('btn-add-printer')) {
@@ -13521,7 +14714,7 @@
       });
     }
     if ($('f-dimensions')) {
-      $('f-dimensions').addEventListener('input', updateEditorBedFitBadge);
+      $('f-dimensions').addEventListener('input', () => { updateEditorBedFitBadge(); aggiornaContoPiatto(); });
     }
     if ($('jq-printer-id')) {
       $('jq-printer-id').addEventListener('change', updateQueueModalEstimate);
@@ -13745,10 +14938,7 @@
       });
     }
     $('btn-qm-reset').addEventListener('click', () => {
-      $('q-client-name').value = '';
-      $('q-discount').value = '0';
-      $('q-delivery').value = '';
-      $('q-notes').value = '';
+      svuotaCampiPreventivo();
       updateQuoteBuilderSummaryUI();
     });
 
@@ -13797,7 +14987,7 @@
 
     // Modals close
     document.querySelectorAll('[data-close-modal]').forEach((btn) => {
-      btn.addEventListener('click', () => closeModal(btn.dataset.closeModal));
+      btn.addEventListener('click', () => (MODULI[btn.dataset.closeModal] ? chiudiModulo(btn.dataset.closeModal) : closeModal(btn.dataset.closeModal)));
     });
     ['client-modal', 'bundle-modal', 'quote-modal'].forEach((mid) => {
       $(mid).addEventListener('click', (e) => { if (e.target === $(mid)) closeModal(mid); });
@@ -13834,11 +15024,10 @@
       if ($('f-power-kwh').value !== '') updatePowerCostFromKwh();
     });
     $('btn-reset-wear-default').addEventListener('click', () => {
-      const defWear = state.settings.defaultPrinterWear ?? 1.2;
-      $('f-wear-cost').value = defWear.toFixed(2);
+      $('f-wear-cost').value = costiDaiTempi().usura.toFixed(2);
       setEditorDirty(true);
       updateEditorEconomics();
-      showToast(`Usura stampante ripristinata a ${formatMoney(defWear)}.`, 'info');
+      showToast(`Usura stampante ripristinata a ${formatMoney(costiDaiTempi().usura)}.`, 'info');
     });
 
     // Filament Picker inside Part Editor
@@ -13978,6 +15167,8 @@
       const p = state.parts.find((x) => x.id === pid);
       if (p) printWarehouseQrLabels([p]);
     });
+    $('btn-psm-movimenti').addEventListener('click', () => { if (state.currentSummaryPartId) window.PVMagazzino.apriMovimenti('ricambio', state.currentSummaryPartId); });
+    $('btn-f-movimenti').addEventListener('click', () => { if (state.editingPartId) window.PVMagazzino.apriMovimenti('ricambio', state.editingPartId); else showToast('Salva la scheda: i movimenti partono da lì.', 'info'); });
     $('btn-psm-stock-inc').addEventListener('click', async () => {
       const pid = state.currentSummaryPartId;
       if (!pid) return;
@@ -14074,13 +15265,13 @@
       if (u) { $('fil-purchase-url').value = u; window.open(u, '_blank', 'noopener,noreferrer'); }
       else showToast('Inserisci un link d\'acquisto valido (es. https://...).', 'info');
     });
-    $('filament-form').addEventListener('submit', saveFilamentForm);
+    $('filament-form').addEventListener('submit', salvaBobina);
     $('btn-fil-delete').addEventListener('click', deleteCurrentFilament);
     $('btn-fil-print-qr').addEventListener('click', () => {
       const f = findFilamentById(state.editingFilamentId);
       if (f) printFilamentQrLabels([f]);
     });
-    $('filament-modal').addEventListener('click', (e) => { if (e.target === $('filament-modal')) closeModal('filament-modal'); });
+    $('filament-modal').addEventListener('click', (e) => { if (e.target === $('filament-modal')) chiudiModulo('filament-modal'); });
 
     $('status-selector').addEventListener('click', (e) => {
       const btn = e.target.closest('button[data-val]');
@@ -14130,6 +15321,38 @@
 
     // Auto-calculator & multiplier chips (multiplies total production cost!)
     $('btn-toggle-calc').addEventListener('click', () => $('filament-calc-box').classList.toggle('hidden'));
+    ancheMarca = new CreatableCombobox({
+      inputEl: $('f-anche-marca'), toggleEl: $('f-anche-marca-toggle'), menuEl: $('f-anche-marca-menu'),
+      allowEmpty: false, addPrefix: 'Usa', nextCodeProvider: (q) => previewBrandCode(q),
+      onSelect: (v) => { ancheModello.setValue(''); ancheModello.setOptions(getModelComboItems(v).map((x) => Object.assign(x, { removable: false }))); },
+      onAdd: () => ancheModello.setOptions([]),
+      onChange: (v) => ancheModello.setOptions(getModelComboItems(v).map((x) => Object.assign(x, { removable: false })))
+    });
+    ancheModello = new CreatableCombobox({
+      inputEl: $('f-anche-modello'), toggleEl: $('f-anche-modello-toggle'), menuEl: $('f-anche-modello-menu'),
+      allowEmpty: true, emptyLabel: 'Tutta la marca', addPrefix: 'Usa', nextCodeProvider: (q) => previewModelCode(ancheMarca.getValue(), q)
+    });
+    $('btn-mis-nuovo').addEventListener('click', () => window.PVPezzi.apri());
+    $('btn-f-misure').addEventListener('click', () => (state.editingPartId ? cambiaMisure(state.editingPartId) : window.PVPezzi.apri({ tipo: state.editorMisure.t, valori: state.editorMisure.v })));
+    $('btn-psm-misure').addEventListener('click', () => { const id = state.currentSummaryPartId; closeModal('part-summary-modal'); cambiaMisure(id); });
+    $('btn-anche-nuovo').addEventListener('click', () => apriAnche(true));
+    $('btn-anche-annulla').addEventListener('click', () => apriAnche(false));
+    $('btn-anche-ok').addEventListener('click', aggiungiAnche);
+
+    const campiPiatto = ['f-plate-pieces', 'f-plate-h', 'f-plate-m'];
+    campiPiatto.forEach((id) => {
+      $(id).addEventListener('focus', () => { costiPrima = costiDaiTempi(); });
+      $(id).addEventListener('input', () => seguiIlPiatto(costiPrima || costiDaiTempi()));
+      $(id).addEventListener('blur', () => { const p = leggiPiatto(); if (parseInt($('f-plate-m').value, 10) >= 60) scriviPiatto(p); });
+    });
+    $('btn-plate-stima').addEventListener('click', () => {
+      const prima = costiDaiTempi();
+      $('f-plate-pieces').value = String(stimaPezziPiatto().n);
+      setEditorDirty(true);
+      seguiIlPiatto(prima);
+      $('f-plate-h').focus();
+    });
+
     $('btn-calc-cost').addEventListener('click', () => {
       $('btn-calc-cost').classList.remove('btn-calc-stale');
       computeAutoFilamentAndEnergyCost(false);
@@ -14196,7 +15419,8 @@
 
     const autoPowerOnTimeBlur = () => {
       normalizePrintTimeInputs();
-      const mins = parseEditorPrintMinutes();
+      aggiornaContoPiatto();
+      const mins = minutiPerPezzo();
       if (mins > 0 && $('f-power-kwh').value === '' && $('f-power-cost').value === '') {
         const watts = parseFloat($('f-printer-watts').value) || (state.settings.defaultPrinterWatts ?? 150);
         const eRate = parseFloat($('f-energy-rate').value) || (state.settings.defaultEnergyRate ?? 0.30);
@@ -14581,6 +15805,11 @@
       const wearVal = parseFloat($('s-printer-wear').value);
       const wattsVal = parseFloat($('s-printer-watts').value);
       const energyVal = parseFloat($('s-energy-rate').value);
+      const daOra = Number($('s-work-from').value);
+      const aOra = Number($('s-work-to').value);
+      if (daOra >= aOra) { showToast('L\'orario di officina deve finire dopo l\'inizio.', 'error'); $('s-work-to').focus(); return; }
+      state.settings.workFrom = daOra;
+      state.settings.workTo = aOra;
       state.settings.defaultFilamentRate = parseFloat($('s-default-rate').value) || 22;
       state.settings.defaultPrinterWear = !isNaN(wearVal) && wearVal >= 0 ? wearVal : 1.2;
       state.settings.defaultPrinterWatts = !isNaN(wattsVal) && wattsVal >= 0 ? wattsVal : 150;
@@ -14598,6 +15827,7 @@
       state.settings.studioSettingsUpdatedAt = new Date().toISOString();
       await saveSettings();
       await markPendingSync();
+      pvNotify(); // tariffe e orari cambiano anche i conti in Dashboard e Ordini
       showToast('Preferenze e tariffe salvate e sincronizzate con il team.', 'success');
     });
 
@@ -14685,12 +15915,12 @@
       showToast('Sicurezza e PIN aggiornati e sincronizzati con tutto il team.', 'success');
     });
 
-    $('btn-export-json').addEventListener('click', exportFullBackup);
+    $('btn-export-json').addEventListener('click', () => exportFullBackup());
     $('btn-import-merge').addEventListener('click', () => { state.importMode = 'merge'; $('import-file-input').click(); });
     $('btn-import-replace').addEventListener('click', async () => {
       const ok = await showConfirm({
         title: 'Sostituisci tutto l\'archivio',
-        message: 'Cancellare schede, foto, file e documenti locali per sostituirli con il file di backup?',
+        message: 'Schede, foto, ordini, bobine e stampanti di adesso verranno sostituiti con quelli del file di backup.',
         okText: 'Scegli File e Sostituisci',
         danger: true
       });
@@ -14802,10 +16032,10 @@
           saveEditorForm(null, false);
         } else if (!$('filament-modal').classList.contains('hidden')) {
           e.preventDefault();
-          saveFilamentForm(null);
+          salvaBobina(null);
         } else if (!$('queue-modal').classList.contains('hidden')) {
           e.preventDefault();
-          saveQueueForm(null);
+          salvaOrdine(null);
         }
       } else if (!typing && !e.ctrlKey && !e.metaKey && e.altKey && !state.clientMode) {
         const viewMap = { '0': 'dashboard', '1': 'catalog', '2': 'queue', '3': 'filaments', '4': 'assets', '5': 'settings' };
@@ -14836,8 +16066,13 @@
         else if (!$('label-print-modal').classList.contains('hidden')) closeModal('label-print-modal');
         else if (!$('shortcuts-modal').classList.contains('hidden')) closeModal('shortcuts-modal');
         else if (!$('catalog-pdf-modal').classList.contains('hidden')) closeModal('catalog-pdf-modal');
-        else if (!$('queue-modal').classList.contains('hidden')) closeModal('queue-modal');
-        else if (!$('filament-modal').classList.contains('hidden')) closeModal('filament-modal');
+        else if (!$('mis-modal').classList.contains('hidden')) closeModal('mis-modal');
+        else if (!$('fallita-modal').classList.contains('hidden')) closeModal('fallita-modal');
+        else if (!$('mov-modal').classList.contains('hidden')) closeModal('mov-modal');
+        else if (!$('queue-modal').classList.contains('hidden')) chiudiModulo('queue-modal');
+        else if (!$('kit-bundle-modal').classList.contains('hidden')) chiudiModulo('kit-bundle-modal');
+        else if (!$('filament-modal').classList.contains('hidden')) chiudiModulo('filament-modal');
+        else if (!$('printer-modal').classList.contains('hidden')) closeModal('printer-modal');
         else if (!$('quote-modal').classList.contains('hidden')) closeModal('quote-modal');
         else if (!$('bundle-modal').classList.contains('hidden')) closeModal('bundle-modal');
         else if (!$('part-summary-modal').classList.contains('hidden')) closeModal('part-summary-modal');
@@ -15239,7 +16474,7 @@
     const lowSpools = getFilamentGroups().filter((g) => g.level !== 'ok')
       .map((g) => ({ id: g.rep.id, code: g.code || '', label: [g.model, g.type, g.colorName].filter(Boolean).join(' ') || g.code || 'Filamento', availability: g.level === 'err' ? 'Esaurito' : 'In esaurimento' }));
     const lowStockParts = (state.parts || []).filter((p) => p && !p.deleted && isPartLowStock(p))
-      .map((p) => ({ id: p.id, name: p.name || p.id, stock: Number(p.stock || 0), minStock: Number(p.minStock || 0) }));
+      .map((p) => ({ id: p.id, name: p.name || p.id, stock: Number(p.stock || 0), minStock: Number(p.stockMin || 0) }));
     return {
       activeQueueCount: activeJobs.length,
       pendingRelabelCount: pendingRelabels.length,
@@ -15281,16 +16516,37 @@
     open3DBlob: (blob, filename, partId = null) => open3DViewerForBlob(blob, filename, partId),
     importIncomingFilesToNewPart,
     importIncomingFilesToPart,
+    schedaDaMisure,
+    cambiaMisure,
     isPendingRemotePinBootstrap,
     unlockLocallyBiometric,
     getPendingRelabelCount: () => getPendingRelabelNotices().length,
     getAttentionMetrics,
     newJobForPart: (id) => openQueueModal(null, id),
     setJobStatus: (jobId, status, opts) => updateJobStatus(jobId, status, opts),
+    pianoOrdine,
+    piattoFinito,
+    datiFallita,
+    registraFallita,
+    apriFallita: (jobId, pct) => apriFallita(jobId, pct),
     closeJob: (jobId, toStock) => completeJobOrder(jobId, !!toStock),
+    closeQuickPanel: () => closeCatalogDetailPanel(),
     openJob: (jobId) => { switchView('queue'); openQueueModal(jobId); },
     openFilament: (id) => { switchView('filaments'); openFilamentModal(id); },
     adjustStock: (id, delta) => adjustPartStock(id, delta),
+    registraMovimento,
+    datiPerCopia: async () => manifestoBackup(await PartDB.getAllParts(true), [], 'dati-v1'),
+    importaCopia: (file, modo) => importBackupFile(file, modo),
+    salvaImpostazione: async (k, v) => { state.settings[k] = v; await saveSettings(); },
+    pesaBobina: (id) => openWeighSpoolModal({ mode: 'direct', filId: id }),
+    getCoverPhotoRef,
+    valoreOrdini: (jobs) => computeJobsTotalValueEuro(jobs),
+    riordina,
+    riportaOrdini,
+    togliDaStorico,
+    mostraStorico,
+    toast: (msg, tipo, azione) => showToast(msg, tipo, azione),
+    openMenu: (da, voci) => openFilMenu(da, voci),
     exitClientMode: () => { showLockScreen('exit-client'); },
     cancelCoverGeneration,
     partsMissingCover,

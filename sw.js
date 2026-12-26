@@ -1,8 +1,8 @@
-// PartVault Studio PWA — service worker v9.4.0
+// PartVault Studio PWA — service worker v9.7.0
 // Per pubblicare un aggiornamento incrementa VERSION.
 // L'installazione scarica i file scavalcando la cache HTTP del browser (GitHub Pages
 // la tiene 10 minuti): senza { cache: 'reload' } la nuova versione partiva con file vecchi.
-const VERSION = 'pv-studio-9.4.0-app1';
+const VERSION = 'pv-studio-9.7.0-app1';
 const SHARE_CACHE = 'pv-share-incoming-v1';
 const ASSETS = [
   './',
@@ -27,8 +27,17 @@ const ASSETS = [
   './spool_codes.js',
   './spool_engine.js',
   './spool_recognizer.js',
+  './spool_worker.js',
   './client_card_share.js',
   './fuzzy_search.js',
+  './movimenti.js',
+  './attrezzi.js',
+  './pezzi_ricette.js',
+  './pezzi_motore.js',
+  './pezzi.js',
+  './piatti.js',
+  './magazzino.js',
+  './copie.js',
   './sync_merge.js',
   './drive_sync.js',
   './spoolmandb.js',
@@ -124,7 +133,7 @@ self.addEventListener('message', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== VERSION && k !== 'pv-ocr-locale-v2' && k !== SHARE_CACHE).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => k !== VERSION && k !== 'pv-ocr-locale-v2' && k !== 'pv-cad-v1' && k !== SHARE_CACHE).map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
@@ -220,10 +229,12 @@ self.addEventListener('fetch', (event) => {
   }
   if (req.method !== 'GET') return;
   if (url.origin !== self.location.origin) return;
-  // Lettore di etichette (circa 7 MB): si scarica al primo uso e resta anche dopo gli aggiornamenti
-  if (/\/ocr\//.test(url.pathname)) {
+  // Lettore di etichette (circa 7 MB) e motore dei pezzi su misura (700 KB): si scaricano al primo uso
+  // e restano anche dopo gli aggiornamenti
+  const aParte = /\/ocr\//.test(url.pathname) ? 'pv-ocr-locale-v2' : /\/cad\//.test(url.pathname) ? 'pv-cad-v1' : '';
+  if (aParte) {
     event.respondWith((async () => {
-      const c = await caches.open('pv-ocr-locale-v2');
+      const c = await caches.open(aParte);
       const gia = await c.match(req, { ignoreSearch: true });
       if (gia) return gia;
       const r = await fetch(req);

@@ -58,7 +58,8 @@ window.PVClientCardShare = (() => {
     const studio = getStudioInfo();
     const lines = [
       `*${part.name || 'Prodotto'}*`,
-      part.model ? `${part.brand || ''} — ${part.model}`.trim() : (part.brand || '')
+      part.model ? `${part.brand || ''} — ${part.model}`.trim() : (part.brand || ''),
+      PVAttrezzi.altri(part).length ? `Va bene anche per ${PVAttrezzi.testo(PVAttrezzi.altri(part))}` : ''
     ].filter(Boolean);
     if (part.dimensions) lines.push(`Dimensioni: ${part.dimensions}`);
     if (showPrice) {
@@ -297,7 +298,8 @@ window.PVClientCardShare = (() => {
     if (part.model) specs.push({ label: 'MODELLO / LINEA', value: part.model });
     if (part.dimensions) specs.push({ label: 'DIMENSIONI', value: part.dimensions });
 
-    const clientDesc = String(part.clientNotes || '').trim();
+    const anche = PVAttrezzi.altri(part);
+    const clientDesc = [anche.length ? `Va bene anche per ${PVAttrezzi.testo(anche, 8)}.` : '', String(part.clientNotes || '').trim()].filter(Boolean).join('\n');
     const pubStatus = getPublicStatus(part, studio.hideWipInClientMode);
 
     const measCanvas = document.createElement('canvas');

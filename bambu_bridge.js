@@ -210,8 +210,12 @@ window.PVBambuBridge = (() => {
           // stock e filamento si aggiornano quando l'operatore conferma con "+N Stock" o "Consegnato".
           const qty = Math.max(1, parseInt(job.qty || 1, 10) || 1);
           const label = job.partId || job.partName || '';
+          const pn = window.PVApp.pianoOrdine ? window.PVApp.pianoOrdine(job) : null;
           try {
-            if (autoToStock && qty === 1 && !job.bundleId && isStockJob(job)) {
+            if (pn && pn.contati && pn.attuale < pn.piatti) {
+              await window.PVApp.piattoFinito(job.id);
+              notifyNative(`Piatto ${pn.attuale} di ${pn.piatti} finito · ${snap.name}`, `Ordine ${label}: togli i pezzi e avvia il piatto ${pn.attuale + 1}.`);
+            } else if (autoToStock && qty === 1 && !job.bundleId && isStockJob(job)) {
               await window.PVApp.closeJob(job.id, true);
               notifyNative(`Stampa completata · ${snap.name}`, `Ordine ${label}: +1 a scaffale e bobina scalata.`);
             } else {
@@ -238,6 +242,11 @@ window.PVBambuBridge = (() => {
     } else if (gState === 'FAILED' && tr.sawActiveRunning) {
       tr.sawActiveRunning = false;
       notifyNative(`Stampa interrotta · ${snap.name}`, `${snap.subtaskName || 'Lavoro'} fermato al ${snap.mcPercent}%.`);
+      const fermo = findMatchingQueueJob(pid, snap.subtaskName || tr.lastSubtask, ['In stampa']);
+      if (fermo && window.PVApp && window.PVApp.apriFallita) {
+        const pct = Math.max(1, Math.min(100, Number(snap.mcPercent) || 1));
+        window.PVApp.toast(`${fermo.partName || fermo.partId}: stampa fermata al ${pct}%.`, 'error', { label: 'Segna fallita', onClick: () => window.PVApp.apriFallita(fermo.id, pct) });
+      }
     }
 
     // 4) HMS error alerts

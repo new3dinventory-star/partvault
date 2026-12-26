@@ -1,6 +1,6 @@
 {
   "name": "partvault-studio-desktop",
-  "version": "9.4.0",
+  "version": "9.7.0",
   "private": true,
   "description": "PartVault Studio Desktop (Tauri v2) con bridge live Bambu Lab LAN MQTT/TLS",
   "scripts": {
@@ -10,7 +10,7 @@
     "build": "tauri build",
     "bump": "node scripts/bump-version.mjs",
     "lint": "eslint .",
-    "test": "npm run lint && node tests/spool_engine.test.js && node tests/sync_merge.test.js && node tests/e2e_two_devices.js && node tests/e2e_flows.js && node tests/e2e_bobine.js"
+    "test": "npm run lint && node tests/spool_engine.test.js && node tests/movimenti.test.js && node tests/piatti.test.js && node tests/ricette.test.js && node tests/sync_merge.test.js && node tests/e2e_two_devices.js && node tests/e2e_flows.js && node tests/e2e_bobine.js && node tests/e2e_dati.js && node tests/e2e_magazzino.js && node tests/e2e_officina.js && node tests/e2e_misura.js"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.2.0",
