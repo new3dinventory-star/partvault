@@ -1,0 +1,7 @@
+Motore geometrico dei "Pezzi su misura".
+
+  manifold.js, manifold.wasm   manifold-3d 4.0.0, licenza Apache 2.0 (LICENSE.txt)
+                               https://github.com/elalish/manifold
+
+Si scarica al primo uso (circa 700 KB) e poi resta sul dispositivo, anche senza rete.
+Le ricette dei pezzi non sono qui: stanno in pezzi_ricette.js.

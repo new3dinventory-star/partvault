@@ -247,6 +247,21 @@ test('Ricostruisci revisioni: file su Drive ricollegati per revisionId, revision
   assert.strictEqual(r.part.assets.filter((a) => a.name === 'scheda.pdf').length, 1);
 });
 
-console.log('PartVault v9.3.2 — sync_merge.test.js');
+test('stesso codice, pezzi creati su due dispositivi: sono schede diverse', () => {
+  const a = { id: 'PAN-MON-005', name: 'Puleggia grande', createdAt: '2026-12-01T10:00:00.000Z' };
+  const b = { id: 'PAN-MON-005', name: 'Manopola rossa', createdAt: '2026-12-01T10:05:00.000Z' };
+  assert.ok(M.schedeDiverse(a, b));
+  assert.ok(!M.schedeDiverse(a, Object.assign({}, a, { name: 'Puleggia 80 mm' })), 'rinominata: è sempre lei');
+  assert.ok(!M.schedeDiverse(a, Object.assign({}, b, { name: ' puleggia  GRANDE ' })), 'lo stesso pezzo inserito due volte');
+  assert.ok(!M.schedeDiverse(a, undefined) && !M.schedeDiverse(a, { id: a.id, name: 'x' }), 'senza data di creazione non si separa');
+});
+
+test('primo codice libero, numerico e alfanumerico', () => {
+  assert.strictEqual(M.codiceLibero('PAN-MON-005', new Set(['PAN-MON-005', 'PAN-MON-006'])), 'PAN-MON-007');
+  assert.strictEqual(M.codiceLibero('PAN-MON-999', new Set(['PAN-MON-999'])), 'PAN-MON-1000');
+  assert.strictEqual(M.codiceLibero('PAN-MON-A9MQ', new Set(['PAN-MON-A9MQ'])), 'PAN-MON-A9MQ2');
+});
+
+console.log('PartVault — sync_merge.test.js');
 console.log(results.join('\n'));
 console.log(`\n${passed}/${results.length} test superati`);

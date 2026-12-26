@@ -48,7 +48,14 @@ async function unlock(page) {
 
 // Bridge Apps Script finto: lento come quello vero, con controllo di versione su writeCatalog
 function createFakeBridge({ delay = 0 } = {}) {
-  const drive = { catalog: null, modifiedTime: '', log: [], delay, seq: 0 };
+  const drive = { catalog: null, modifiedTime: '', log: [], delay, seq: 0, files: new Map() };
+  const cartella = (r) => [r.brandFolder, r.modelFolder, r.projectFolder].filter(Boolean).join('/') + (r.projectFolder ? '' : '/' + (r.subfolder || 'File'));
+  const metti = (f) => {
+    const id = 'drv' + (drive.files.size + 1);
+    for (const v of drive.files.values()) if (v.dir === cartella(f) && v.name === f.name) v.trashed = true;
+    drive.files.set(id, { fileId: id, dir: cartella(f), name: f.name, mime: f.mime, base64: f.base64, size: f.base64.length, modifiedTime: new Date().toISOString(), trashed: false });
+    return id;
+  };
   const handle = (r) => {
     drive.log.push(r.action);
     switch (r.action) {
@@ -62,7 +69,18 @@ function createFakeBridge({ delay = 0 } = {}) {
         drive.catalog = r.catalog;
         drive.modifiedTime = new Date(Date.now() + drive.seq++).toISOString();
         return { ok: true, modifiedTime: drive.modifiedTime };
-      case 'deleteFiles': return { ok: true, trashedCount: 0 };
+      case 'uploadFile': return { ok: true, fileId: metti(r) };
+      case 'uploadFilesBatch': return { ok: true, results: r.files.map((f) => ({ id: f.id, ok: true, fileId: metti(f) })) };
+      case 'listProjectFiles': return { ok: true, found: true, files: [...drive.files.values()].filter((f) => f.dir === cartella(r) && !f.trashed).map(({ fileId, name, size, mime, modifiedTime }) => ({ fileId, name, size, mime, modifiedTime })) };
+      case 'downloadFile': { // come DriveApp.getFileById: legge anche dal cestino
+        const f = drive.files.get(r.fileId);
+        return f ? { ok: true, fileId: f.fileId, mime: f.mime, base64: f.base64 } : { ok: false, error: 'File non trovato su Drive.' };
+      }
+      case 'deleteFiles': {
+        let n = 0;
+        for (const x of r.files || []) { const f = drive.files.get(x.fileId); if (f && !f.trashed) { f.trashed = true; n++; } }
+        return { ok: true, trashedCount: n };
+      }
       default: return { ok: false, error: 'Azione non prevista: ' + r.action };
     }
   };
