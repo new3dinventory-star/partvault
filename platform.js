@@ -26,7 +26,7 @@ const Platform = (() => {
       if (parsed !== undefined) {
         if (await isIndexedDbUsable()) {
           // Riporta il dato in IndexedDB prima di restituirlo (niente scritture concorrenti in volo)
-          const ok = await PartDB.setCache('kv_' + key, parsed).catch(() => false);
+          const ok = await PartDB.setCache('kv_' + key, parsed).catch((err) => { window.PVRegistro.scrivi('Salvataggio', err); return false; });
           if (ok) {
             try { localStorage.removeItem('pv_' + key); } catch { /* ignore */ }
           }
@@ -65,6 +65,7 @@ const Platform = (() => {
 
   let lastStorageFailureAt = 0;
   function reportStorageFailure(key) {
+    window.PVRegistro.scrivi('Salvataggio', 'Non riuscito per ' + key + ': spazio pieno o memoria bloccata');
     const now = Date.now();
     if (now - lastStorageFailureAt < 15000) return;
     lastStorageFailureAt = now;
@@ -288,7 +289,7 @@ const Platform = (() => {
 
 // PartVault Studio v9.3.13 — Instant App Lazy Loader (carica moduli on-demand dalla cache SW in ~15ms)
 window.PVLazy = (() => {
-  const APP_VER = '9.7.0';
+  const APP_VER = '9.8.0';
   const loaded = new Map();
   function loadOne(src) {
     if (loaded.has(src)) return loaded.get(src);

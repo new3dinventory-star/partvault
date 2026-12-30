@@ -1,5 +1,5 @@
 // =========================================================================
-// PartVault v9.6.0: Google Apps Script Bridge (Progetti/Marca/Modello/Progetto + lettura etichette bobine)
+// PartVault v9.8.0: Google Apps Script Bridge (password del team e una chiave per ogni dispositivo)
 // =========================================================================
 // STRUTTURA SU GOOGLE DRIVE:
 //   [Cartella Root]/
@@ -22,11 +22,14 @@
 //    -> Versione: "Nuova versione" -> "Esegui il deployment"
 //    (oppure "Nuovo deployment": App web | Esegui come: Me | Accesso: Chiunque).
 // 5. Verifica URL Web App + SECRET_KEY in PartVault -> Impostazioni.
+//
+// PASSWORD DIMENTICATA: scegli "azzeraPasswordTeam" nel menu in alto e premi Esegui, poi crea
+// la password nuova da un dispositivo gia collegato (oppure entra con la SECRET_KEY).
 // =========================================================================
 
 var SECRET_KEY = 'CAMBIA_QUESTA_CHIAVE_SEGRETA';
 
-// SICUREZZA (v9.3.4 — Folder Pinning obbligatorio per unlockWithPin e Vetrina):
+// SICUREZZA (v9.3.4 — Folder Pinning obbligatorio per l'accesso con password e la Vetrina):
 // Incolla qui l'ID della tua cartella Google Drive PartVault (oppure impostalo in
 // Proprieta script -> ALLOWED_FOLDER_ID). Se copi lo script da Impostazioni -> Sync,
 // questo campo viene precompilato automaticamente. Se lasciato vuoto, il Bridge si
@@ -44,7 +47,7 @@ var GEMINI_API_KEY = '';
 // Imposta un token dedicato (diverso da SECRET_KEY!) qui sotto oppure in
 // Impostazioni progetto -> Proprieta script -> PUBLIC_CATALOG_TOKEN.
 // Consente ai clienti di consultare catalogo.html e le sole foto approvate
-// senza mai esporre costi, margini, codici interni, materiale, peso, stock o PIN.
+// senza mai esporre costi, margini, codici interni, materiale, peso, stock o password.
 var PUBLIC_CATALOG_TOKEN = '';
 
 function getPublicCatalogToken_() {
@@ -57,11 +60,12 @@ function getPublicCatalogToken_() {
   return t;
 }
 
-// Opzionale (Accesso Team solo PIN senza codice invito):
-// Se true, un nuovo dispositivo con team_config.js (senza SECRET_KEY) puo
-// sbloccare e avviare la sync inserendo direttamente il PIN ufficiale del team.
-// Rifiuta sempre il PIN base '1234' e blocca dopo 5 tentativi errati per 15 minuti.
-var ALLOW_PIN_UNLOCK = true;
+// Accesso del team con password (v9.8.0):
+// un dispositivo nuovo inserisce la password del team e riceve una chiave SUA, che si puo
+// togliere da Impostazioni -> Team senza toccare gli altri. La SECRET_KEY non esce mai da qui.
+// La password e salvata solo nelle Proprieta script, mai nel catalogo su Drive.
+// Metti false per accettare soltanto dispositivi configurati a mano con la SECRET_KEY.
+var ALLOW_PASSWORD_SIGNIN = true;
 var DEFAULT_PIN_1234_HASH_ = '03ac674216f3e15c761ee1a5e255f067953623c8b388b4459e13f978d7c846f4';
 
 function constTimeEq_(a, b) {
@@ -177,6 +181,150 @@ function writePinFailState_(rlKey, obj) {
 function clearPinFailState_(rlKey) {
   try { PropertiesService.getScriptProperties().deleteProperty(rlKey); } catch (e1) {}
   try { CacheService.getScriptCache().remove(rlKey); } catch (e2) {}
+}
+
+// ---------- Password del team e chiavi dei dispositivi (v9.8.0) ----------
+// La password non arriva mai fin qui: l'app manda una chiave ricavata dalla password con PBKDF2
+// (600.000 passaggi). Qui se ne conserva solo l'impronta, mescolata a un valore casuale.
+var TEAM_PWD_PROP_ = 'PV_TEAM_PWD';
+var DEVICE_PROP_ = 'PV_DEV_';
+var DEVICE_KEY_PREFIX_ = 'pvd1.';
+var MAX_DEVICES_ = 60;
+
+function sha256Hex_(text) {
+  var bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, String(text), Utilities.Charset.UTF_8);
+  var out = '';
+  for (var i = 0; i < bytes.length; i++) out += ('0' + (bytes[i] & 255).toString(16)).slice(-2);
+  return out;
+}
+
+function randomHex_() {
+  return (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, '');
+}
+
+function cleanDeviceName_(raw) {
+  return String(raw || '').replace(/[\x00-\x1f<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40) || 'Dispositivo';
+}
+
+function getTeamPassword_() {
+  try {
+    var raw = PropertiesService.getScriptProperties().getProperty(TEAM_PWD_PROP_);
+    var o = raw ? JSON.parse(raw) : null;
+    return (o && o.h && o.p) ? o : null;
+  } catch (e) { return null; }
+}
+
+function isAuthKey_(v) { return /^[a-f0-9]{64}$/.test(String(v || '')); }
+
+function saveTeamPassword_(authKey) {
+  var pepper = randomHex_();
+  var rec = { h: sha256Hex_(pepper + ':' + authKey), p: pepper, at: new Date().toISOString() };
+  PropertiesService.getScriptProperties().setProperty(TEAM_PWD_PROP_, JSON.stringify(rec));
+  return rec;
+}
+
+// Quello che gli altri dispositivi devono sapere: che c'e una password e da quando.
+// updatedAt e lontano nel futuro apposta: le versioni 9.7 e precedenti riscriverebbero il vecchio PIN.
+function teamSecurityForCatalog_(pwd) {
+  return { v: 2, pinHash: '', passwordAt: pwd.at, updatedAt: '2099-01-01T00:00:00.000Z' };
+}
+
+// Subito dopo un cambio: il vecchio PIN sparisce dal file e gli altri dispositivi si accorgono della novita.
+function updateCatalogSecurity_(root, dirCache, pwd) {
+  try {
+    var dir = findSubfolder(root, 'Asset', dirCache);
+    var file = dir ? findFileByName(dir, 'partvault_catalog.json') : null;
+    if (!file) return;
+    var cat = JSON.parse(file.getBlob().getDataAsString('UTF-8') || 'null');
+    if (!cat) return;
+    cat.studioSecurity = teamSecurityForCatalog_(pwd);
+    file.setContent(JSON.stringify(cat));
+  } catch (e) {
+    console.warn('Catalogo non aggiornato dopo il cambio password: ' + e); // lo fara la prossima sync
+  }
+}
+
+// Da chiamare dentro withScriptLock. bucket: tentativi contati a parte per ogni dispositivo gia
+// collegato, cosi chi prova da fuori non blocca chi lavora.
+function checkTeamPassword_(authKey, bucket) {
+  var pwd = getTeamPassword_();
+  if (!pwd) return { ok: false, noTeamPassword: true, error: 'Il team non ha ancora una password.' };
+  if (!isAuthKey_(authKey)) return { ok: false, wrongPassword: true, error: 'Password mancante.' };
+  var rlKey = 'pv_pwd_fail_' + String(bucket || 'nuovi').slice(0, 64);
+  var fail = readPinFailState_(rlKey);
+  var now = Date.now();
+  if (fail.until && now < fail.until) {
+    var min = Math.max(1, Math.ceil((fail.until - now) / 60000));
+    return { ok: false, locked: true, error: 'Troppi tentativi. Riprova tra ' + min + (min === 1 ? ' minuto.' : ' minuti.') };
+  }
+  if (fail.until && now >= fail.until) fail = { count: 0, until: 0 };
+  if (!constTimeEq_(sha256Hex_(pwd.p + ':' + authKey), pwd.h)) {
+    var n = (Number(fail.count) || 0) + 1;
+    writePinFailState_(rlKey, { count: n, until: n >= 8 ? now + 15 * 60 * 1000 : 0 });
+    if (n >= 8) return { ok: false, locked: true, error: 'Troppi tentativi. Riprova tra 15 minuti.' };
+    return { ok: false, wrongPassword: true, error: 'Password errata.' };
+  }
+  if (fail.count) clearPinFailState_(rlKey);
+  return { ok: true, at: pwd.at };
+}
+
+function listDevices_() {
+  var all = PropertiesService.getScriptProperties().getProperties();
+  var out = [];
+  for (var k in all) {
+    if (k.indexOf(DEVICE_PROP_) !== 0) continue;
+    try {
+      var d = JSON.parse(all[k]);
+      out.push({ id: k.slice(DEVICE_PROP_.length), name: d.n || 'Dispositivo', createdAt: d.c || '', lastSeenAt: d.s || d.c || '' });
+    } catch (e) {}
+  }
+  out.sort(function(a, b) { return a.lastSeenAt < b.lastSeenAt ? 1 : -1; });
+  return out;
+}
+
+function issueDevice_(name) {
+  var props = PropertiesService.getScriptProperties();
+  var list = listDevices_();
+  // Oltre il limite esce quello che non si vede da piu tempo
+  for (var i = MAX_DEVICES_ - 1; i < list.length; i++) props.deleteProperty(DEVICE_PROP_ + list[i].id);
+  var id = randomHex_().slice(0, 12);
+  var key = randomHex_();
+  var now = new Date().toISOString();
+  props.setProperty(DEVICE_PROP_ + id, JSON.stringify({ h: sha256Hex_(key), n: cleanDeviceName_(name), c: now, s: now }));
+  return { id: id, secret: DEVICE_KEY_PREFIX_ + id + '.' + key };
+}
+
+// Chi sta chiamando: { master: true } con la SECRET_KEY, { id: ... } con la chiave di un dispositivo.
+function authCaller_(secret) {
+  var s = String(secret || '');
+  if (!s) return null;
+  if (s.indexOf(DEVICE_KEY_PREFIX_) !== 0) return constTimeEq_(s, String(SECRET_KEY)) ? { master: true, id: '' } : null;
+  var m = /^pvd1\.([a-f0-9]{12})\.([a-f0-9]{64})$/.exec(s);
+  if (!m) return null;
+  try {
+    var props = PropertiesService.getScriptProperties();
+    var raw = props.getProperty(DEVICE_PROP_ + m[1]);
+    var d = raw ? JSON.parse(raw) : null;
+    if (!d || !constTimeEq_(sha256Hex_(m[2]), String(d.h))) return null;
+    // "Ultimo uso" si scrive al massimo due volte al giorno
+    if (Date.now() - (Date.parse(d.s) || 0) > 12 * 3600 * 1000) {
+      d.s = new Date().toISOString();
+      try { props.setProperty(DEVICE_PROP_ + m[1], JSON.stringify(d)); } catch (e1) {}
+    }
+    return { master: false, id: m[1] };
+  } catch (e) { return null; }
+}
+
+// Da eseguire a mano dall'editor di Apps Script se la password e andata persa.
+function azzeraPasswordTeam() {
+  PropertiesService.getScriptProperties().deleteProperty(TEAM_PWD_PROP_);
+  clearPinFailState_('pv_pwd_fail_nuovi');
+}
+
+// Da eseguire a mano: toglie l'accesso a tutti i dispositivi. Per rientrare serve la password.
+function scollegaTuttiIDispositivi() {
+  var props = PropertiesService.getScriptProperties();
+  listDevices_().forEach(function(d) { props.deleteProperty(DEVICE_PROP_ + d.id); });
 }
 
 function getPubCacheKeys_(folderId) {
@@ -655,7 +803,7 @@ function trashFolderIfEmpty(folder, rootId) {
   }
 }
 
-var BRIDGE_VERSION = '9.6.0';
+var BRIDGE_VERSION = '9.8.0';
 
 // v9.3.2: metadati PartVault salvati nella descrizione del file Drive
 function applyFileMeta_(file, meta) {
@@ -722,10 +870,35 @@ function doPost(e) {
     var req = JSON.parse(e.postData.contents);
     var action = req.action;
 
-    // --- ENDPOINT SBLOCCO PIN LATO SERVER (Accesso Team senza codice invito) ---
+    // --- ACCESSO CON LA PASSWORD DEL TEAM (v9.8.0) ---
+    if (action === 'signIn') {
+      if (!ALLOW_PASSWORD_SIGNIN) {
+        return jsonOut({ ok: false, error: 'Accesso con password disattivato nello script: usa la SECRET_KEY.' });
+      }
+      var siFolder = cleanFolderId_(req.folderId);
+      var siPinned = getPinnedFolderId_();
+      if (!siPinned) {
+        return jsonOut({ ok: false, error: 'Bridge non ancora vincolato a una cartella Drive. Esegui prima un Sync dal dispositivo principale.' });
+      }
+      if (!siFolder || !constTimeEq_(siFolder, siPinned)) {
+        return jsonOut({ ok: false, error: 'Cartella Google Drive non autorizzata per questo Bridge.' });
+      }
+      return withScriptLock(function() {
+        var siCaller = authCaller_(req.secret);
+        var siRes = checkTeamPassword_(req.authKey, siCaller && siCaller.id);
+        if (!siRes.ok) return jsonOut(siRes);
+        var siKey = (siCaller && siCaller.id) ? String(req.secret) : issueDevice_(req.deviceName).secret;
+        return jsonOut({ ok: true, secret: siKey, passwordAt: siRes.at });
+      });
+    }
+
+    // --- VECCHIO SBLOCCO CON PIN: resta solo finche il team non ha una password ---
     if (action === 'unlockWithPin') {
-      if (!ALLOW_PIN_UNLOCK) {
-        return jsonOut({ ok: false, error: 'Sblocco rapido con solo PIN disabilitato nello script Bridge.' });
+      if (!ALLOW_PASSWORD_SIGNIN) {
+        return jsonOut({ ok: false, error: 'Sblocco rapido disabilitato nello script Bridge.' });
+      }
+      if (getTeamPassword_()) {
+        return jsonOut({ ok: false, error: 'Il team ora usa una password: aggiorna PartVault e inserisci quella.' });
       }
       var reqFolderClean = cleanFolderId_(req.folderId);
       if (!reqFolderClean) {
@@ -799,12 +972,12 @@ function doPost(e) {
           return jsonOut({ ok: false, error: 'PIN errato. Tentativi rimasti: ' + (5 - nextCount) + '.' });
         }
 
-        // PIN validato: azzera il contatore errori e consegna la chiave operativa al dispositivo
+        // PIN validato: azzera il contatore errori e consegna al dispositivo una chiave sua
         clearPinFailState_(rlKey);
         var ssObj = (uCat && uCat.studioSettings && typeof uCat.studioSettings === 'object') ? uCat.studioSettings : {};
         return jsonOut({
           ok: true,
-          secret: SECRET_KEY,
+          secret: issueDevice_(req.deviceName).secret,
           companyName: String(ssObj.companyName || '').trim(),
           lockOnStartup: secObj.lockOnStartup !== false,
           autoLockMinutes: Number(secObj.autoLockMinutes || 0),
@@ -884,8 +1057,12 @@ function doPost(e) {
       });
     }
 
-    if (!req.secret || !constTimeEq_(String(req.secret), String(SECRET_KEY))) {
-      return jsonOut({ ok: false, error: 'Chiave segreta non valida.' });
+    var caller = authCaller_(req.secret);
+    if (!caller) {
+      if (String(req.secret || '').indexOf(DEVICE_KEY_PREFIX_) === 0) {
+        return jsonOut({ ok: false, revoked: true, error: 'Questo dispositivo è stato scollegato dal team. Per rientrare serve la password.' });
+      }
+      return jsonOut({ ok: false, badSecret: true, error: 'Chiave segreta non valida.' });
     }
     var authFolderClean = cleanFolderId_(req.folderId);
     if (!authFolderClean) {
@@ -907,11 +1084,81 @@ function doPost(e) {
         ok: true,
         folderName: root.getName(),
         version: BRIDGE_VERSION,
-        capabilities: ['listProjectFiles', 'fileMeta', 'uploadFilesBatch', 'folderPinning', 'pathConfinement', 'geminiVisionV2', 'geminiVisionV3', 'geminiVisionHighRes', 'geminiLettura'],
+        capabilities: ['listProjectFiles', 'fileMeta', 'uploadFilesBatch', 'folderPinning', 'pathConfinement', 'geminiVisionV2', 'geminiVisionV3', 'geminiVisionHighRes', 'geminiLettura', 'deviceKeys'],
         folderPinned: !!getPinnedFolderId_(),
         geminiEnabled: !!getGeminiApiKey_(),
         publicCatalogEnabled: !!getPublicCatalogToken_(),
-        pinUnlockEnabled: !!ALLOW_PIN_UNLOCK
+        pinUnlockEnabled: !!ALLOW_PASSWORD_SIGNIN,
+        teamPasswordSet: !!getTeamPassword_(),
+        passwordAt: (getTeamPassword_() || {}).at || '',
+        deviceId: caller.id
+      });
+    }
+
+    // Un dispositivo configurato con la SECRET_KEY riceve una chiave sua e smette di usarla
+    if (action === 'registerDevice') {
+      if (!caller.master) return jsonOut({ ok: true, secret: String(req.secret), deviceId: caller.id });
+      return withScriptLock(function() {
+        var reg = issueDevice_(req.deviceName);
+        return jsonOut({ ok: true, secret: reg.secret, deviceId: reg.id });
+      });
+    }
+
+    if (action === 'listDevices') {
+      return jsonOut({ ok: true, devices: listDevices_(), currentId: caller.id });
+    }
+
+    if (action === 'renameDevice') {
+      return withScriptLock(function() {
+        var rnProps = PropertiesService.getScriptProperties();
+        var rnRaw = caller.id ? rnProps.getProperty(DEVICE_PROP_ + caller.id) : '';
+        if (rnRaw) {
+          var rnDev = JSON.parse(rnRaw);
+          rnDev.n = cleanDeviceName_(req.deviceName);
+          rnProps.setProperty(DEVICE_PROP_ + caller.id, JSON.stringify(rnDev));
+        }
+        return jsonOut({ ok: true });
+      });
+    }
+
+    // Togliere un dispositivo o cambiare password chiede sempre la password attuale:
+    // un telefono lasciato sbloccato non basta per chiudere fuori gli altri.
+    if (action === 'revokeDevices') {
+      return withScriptLock(function() {
+        if (!caller.master) {
+          var rvRes = checkTeamPassword_(req.authKey, caller.id);
+          if (!rvRes.ok) return jsonOut(rvRes);
+        }
+        var rvIds = Array.isArray(req.ids) ? req.ids.map(String) : [];
+        var rvCount = 0;
+        listDevices_().forEach(function(d) {
+          if (d.id === caller.id) return;
+          if (!req.others && rvIds.indexOf(d.id) < 0) return;
+          PropertiesService.getScriptProperties().deleteProperty(DEVICE_PROP_ + d.id);
+          rvCount++;
+        });
+        return jsonOut({ ok: true, revoked: rvCount });
+      });
+    }
+
+    if (action === 'setTeamPassword') {
+      return withScriptLock(function() {
+        if (!isAuthKey_(req.newAuthKey)) return jsonOut({ ok: false, error: 'Password nuova mancante.' });
+        if (getTeamPassword_() && !caller.master) {
+          var spRes = checkTeamPassword_(req.authKey, caller.id);
+          if (!spRes.ok) return jsonOut(spRes);
+        }
+        var spRec = saveTeamPassword_(String(req.newAuthKey));
+        updateCatalogSecurity_(root, dirCache, spRec);
+        var spCount = 0;
+        if (req.revokeOthers) {
+          listDevices_().forEach(function(d) {
+            if (d.id === caller.id) return;
+            PropertiesService.getScriptProperties().deleteProperty(DEVICE_PROP_ + d.id);
+            spCount++;
+          });
+        }
+        return jsonOut({ ok: true, passwordAt: spRec.at, revoked: spCount });
       });
     }
 
@@ -1059,6 +1306,8 @@ function doPost(e) {
       } catch (parseErr) {
         return jsonOut({ ok: false, error: 'Catalogo remoto JSON corrotto: ' + String(parseErr) });
       }
+      var rcPwd = getTeamPassword_();
+      if (rcPwd && parsedCat) parsedCat.studioSecurity = teamSecurityForCatalog_(rcPwd);
       return jsonOut({
         ok: true,
         found: true,
@@ -1082,6 +1331,9 @@ function doPost(e) {
             });
           }
         }
+        // Con la password del team il vecchio PIN sparisce dal file, anche se lo manda un'app non aggiornata
+        var wcPwd = getTeamPassword_();
+        if (wcPwd && req.catalog) req.catalog.studioSecurity = teamSecurityForCatalog_(wcPwd);
         var jsonStr = JSON.stringify(req.catalog);
         var targetFile;
         if (existing) {

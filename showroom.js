@@ -3,7 +3,7 @@
 // foto, compatibilità, materiale, misure, prezzo e disponibilità. Niente codici interni di stato,
 // costi, margini, giacenze in pezzi, note d'officina, revisioni o file CAD.
 // Il cliente può comporre una richiesta e inviarla (condivisione, WhatsApp o copia).
-// Si esce solo con il PIN, dal pulsante "Esci" (stessa procedura di sempre).
+// Si esce solo con la password, dal pulsante "Esci" (stessa procedura di sempre).
 (() => {
   'use strict';
 
@@ -63,7 +63,7 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11l-1.5 9h-11z"/><path d="M9 6 8 3H4"/><circle cx="10" cy="20" r="1.4"/><circle cx="17" cy="20" r="1.4"/></svg>
           <span>Richiesta</span><b id="sr-basket-count">0</b>
         </button>
-        <button type="button" class="sr-exit" id="sr-exit" title="Torna all'officina (serve il PIN)">Esci</button>
+        <button type="button" class="sr-exit" id="sr-exit" title="Torna all'officina (serve la password)">Esci</button>
       </header>
       <main class="sr-main">
         <section class="sr-intro">

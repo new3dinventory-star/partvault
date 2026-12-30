@@ -64,7 +64,7 @@
     return Math.max(0, Math.min(100, Math.round((p.downloaded / p.total) * 100)));
   }
 
-  // L'avviso non deve comparire sopra il lucchetto PIN né in modalità vetrina cliente
+  // L'avviso non deve comparire sopra la schermata di accesso né in modalità vetrina cliente
   function canShowBanner() {
     if (document.body.classList.contains('client-mode')) return false;
     const lock = document.getElementById('lock-screen');
@@ -319,7 +319,7 @@
     });
   }
 
-  // Il banner aspetta lo sblocco del PIN o l'uscita dalla modalità vetrina
+  // Il banner aspetta l'accesso o l'uscita dalla modalità vetrina
   setInterval(() => {
     if (st.info && st.info.available && !document.getElementById('pv-desktop-update')) renderBanner();
   }, 15000);

@@ -1,8 +1,8 @@
-// PartVault Studio PWA — service worker v9.7.0
+// PartVault Studio PWA — service worker v9.8.0
 // Per pubblicare un aggiornamento incrementa VERSION.
 // L'installazione scarica i file scavalcando la cache HTTP del browser (GitHub Pages
 // la tiene 10 minuti): senza { cache: 'reload' } la nuova versione partiva con file vecchi.
-const VERSION = 'pv-studio-9.7.0-app1';
+const VERSION = 'pv-studio-9.8.0-app1';
 const SHARE_CACHE = 'pv-share-incoming-v1';
 const ASSETS = [
   './',
@@ -15,6 +15,7 @@ const ASSETS = [
   './app.css',
   './look.css',
   './print.css',
+  './registro.js',
   './platform.js',
   './db.js',
   './combobox.js',
@@ -42,7 +43,20 @@ const ASSETS = [
   './drive_sync.js',
   './spoolmandb.js',
   './team_config.js',
+  './accesso.js',
+  './base.js',
+  './stampanti.js',
+  './studio3d.js',
+  './documenti.js',
+  './ricambi.js',
+  './ordini.js',
+  './filamenti.js',
+  './archivio.js',
+  './scheda.js',
+  './comandi.js',
+  './impostazioni.js',
   './app.js',
+  './indietro.js',
   './pwa.js',
   './layout_v8.js',
   './bambu_bridge.js',

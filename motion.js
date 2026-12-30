@@ -544,7 +544,7 @@
   }
 
   // ---------------------------------------------------------------------------
-  // PIN: l'ugello stampa il marchio, poi lo schermo si apre sull'officina
+  // Accesso: l'ugello stampa il marchio, poi lo schermo si apre sull'officina
   // ---------------------------------------------------------------------------
   function stampaMarchio() {
     const svg = document.querySelector('.pv-lock-mark svg.pv-mark');
@@ -594,7 +594,7 @@
     }).observe(lock, { attributes: true, attributeFilter: ['class'] });
     const err = $('lock-error');
     if (err) new MutationObserver(() => {
-      if (!err.textContent.trim() || document.body.classList.contains('pv-touch')) return;
+      if (!err.textContent.trim()) return;
       const card = lock.querySelector('.lock-card');
       card.classList.remove('pv-scuoti');
       void card.offsetWidth;

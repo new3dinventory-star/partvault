@@ -74,7 +74,7 @@
   };
   try { applyGloves(localStorage.getItem(GLOVES_KEY) === '1'); } catch { /* storage non disponibile */ }
 
-  // Schermata PIN: il marchio si "stampa" strato per strato (solo con il logo predefinito).
+  // Schermata di accesso: il marchio si "stampa" strato per strato (solo con il logo predefinito).
   function animateLockMark() {
     const img = $('lock-logo-img');
     if (!img || !window.PVMark || img.dataset.pvMark) return;
@@ -101,7 +101,7 @@
       'btn-showroom-enter': 'Vista Cliente',
       'btn-sync-now': 'Sincronizza con Google Drive',
       'btn-theme-toggle': 'Cambia tema chiaro / scuro',
-      'btn-lock-now': 'Blocca con PIN',
+      'btn-lock-now': 'Blocca',
     };
     Object.entries(tips).forEach(([id, label]) => {
       const el = $(id);

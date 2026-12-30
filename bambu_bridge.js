@@ -44,7 +44,10 @@ window.PVBambuBridge = (() => {
   function saveSecrets(map) {
     try {
       localStorage.setItem(SECRETS_KEY, JSON.stringify(map || {}));
-    } catch { /* ignore */ }
+    } catch (err) {
+      window.PVRegistro.scrivi('Stampante', err);
+      window.PVApp.toast('Codice della stampante non salvato: lo spazio del browser è pieno.', 'error');
+    }
   }
 
   function getAccessCode(printerId) {
@@ -119,11 +122,35 @@ window.PVBambuBridge = (() => {
 
   async function reconnectPrinter(printerId) {
     if (!isDesktop()) return false;
+    certChiesto.delete(printerId); // "Riconnetti": se serve, la domanda torna
     await syncPrintersToBackend();
     try {
       return await invokeTauri('bambu_reconnect_printer', { printerId });
     } catch {
       return false;
+    }
+  }
+
+  // La stampante ha un certificato diverso da quello memorizzato: finché non si conferma, l'app desktop
+  // non le manda il codice di accesso (src-tauri/src/certificati.rs).
+  const certChiesto = new Set();
+  async function chiediCertificato(snap) {
+    if (certChiesto.has(snap.printerId) || !window.PVAccesso || !document.getElementById('lock-screen').classList.contains('hidden')) return;
+    certChiesto.add(snap.printerId);
+    const ok = await window.PVInterno.showConfirm({
+      title: `${snap.name || 'La stampante'}: è proprio lei?`,
+      message: 'Risponde con un certificato diverso da quello del primo collegamento. Succede dopo un ripristino o un cambio di scheda, ma potrebbe essere un altro apparecchio con lo stesso indirizzo.\n\nIl codice di accesso non è stato inviato.',
+      okText: 'È la mia stampante',
+      cancelText: 'Non collegare',
+      danger: false
+    });
+    if (!ok) return;
+    try {
+      await invokeTauri('bambu_trust_certificate', { printerId: snap.printerId });
+      certChiesto.delete(snap.printerId);
+    } catch (err) {
+      window.PVRegistro.scrivi('Stampante', err);
+      window.PVApp.toast('Conferma non riuscita: ' + (err && err.message ? err.message : err), 'error');
     }
   }
 
@@ -189,7 +216,7 @@ window.PVBambuBridge = (() => {
               try {
                 // La stampa e' gia' partita: niente finestra di controllo pre-stampa
                 await window.PVApp.setJobStatus(queuedJob.id, 'In stampa', { skipPreCheck: true });
-              } catch { /* ignore */ }
+              } catch (err) { window.PVRegistro.scrivi('Stampante', err); }
             }
           }
         }
@@ -522,6 +549,7 @@ window.PVBambuBridge = (() => {
       if (!snap || !snap.printerId) return;
       liveMap.set(snap.printerId, snap);
       patchLiveUI();
+      if (snap.certChanged) chiediCertificato(snap);
       processStateTransitions(snap);
     });
 

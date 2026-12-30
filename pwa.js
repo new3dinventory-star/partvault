@@ -1,14 +1,14 @@
-// PartVault Studio v9.7.0 — Desktop App (Tauri v2), Orders Redesign & Instant PWA
+// PartVault Studio v9.8.0 — Desktop App (Tauri v2), Orders Redesign & Instant PWA
 // Non modifica app.js: mantiene 100% compatibilità con l'estensione Chrome.
 // Novità v4.3.7-app:
 //  - Condivisione nativa Foto + Scheda su WhatsApp (navigator.share con File)
 //  - Swipe rapido sulle card della Coda (In coda -> In stampa -> Pronto) con feedback aptico
 //  - Scanner QR con Torcia (torch) + Decoder JS locale (QRCodeDecoder) per iPhone/Safari
-//  - Gesto Indietro nativo Android (popstate) per chiudere overlay senza uscire dalla PWA
+//  - Tasto Indietro: chiude, torna alla sezione di prima, e chiede conferma prima di uscire (indietro.js)
 //  - Memoria scroll per tab + tap su tab attivo per tornare in cima
 //  - Bottom-sheet Filtri con badge conteggio + Editor a 3 sotto-schede (Dati / Costi / Media)
 //  - Card Catalogo snelle (tap per aprire + Condividi + Coda + menu ⋯) + Screen Wake Lock
-//  - Fix audit: lightbox/cmd-palette in anyModalOpen, tastiera iOS su PIN keypad, observer snellito
+//  - Fix audit: lightbox/cmd-palette in anyModalOpen, observer snellito
 (() => {
   const isExtension = typeof chrome !== 'undefined' && !!chrome.runtime && !!chrome.runtime.id;
   if (isExtension) return;
@@ -243,13 +243,10 @@
   // ---------------------------------------------------------------------------
   // Aggiornamenti SW: sicuri, mai distruttivi durante il lavoro
   // ---------------------------------------------------------------------------
-  let pinInteracted = false;
-
   function hasWorkInProgress() {
     if (!isUnlocked()) {
-      const pinInp = $('lock-pin-input');
-      if (pinInteracted || (pinInp && pinInp.value.length > 0)) return true;
-      return false;
+      const campo = $('lock-pwd-input');
+      return !!(campo && campo.value.length > 0);
     }
     const ed = $('editor-modal');
     if (ed && !ed.classList.contains('hidden')) return true;
@@ -930,9 +927,8 @@
       }
     } catch { /* ignore */ }
   };
-  const anyModalOpen = () => !!document.querySelector(
-    '.modal-backdrop:not(.hidden), .drawer-backdrop:not(.hidden), .lightbox:not(.hidden), .cmd-backdrop:not(.hidden), #pwa-scan:not(.hidden), #pv-color-matcher:not(.hidden), #pv-spool-rec:not(.hidden), .pv-sheet-backdrop.pv-open'
-  );
+  const APERTI = '.modal-backdrop:not(.hidden), .drawer-backdrop:not(.hidden), .lightbox:not(.hidden), .cmd-backdrop:not(.hidden), #pwa-scan:not(.hidden), #pv-color-matcher:not(.hidden), #pv-spool-rec:not(.hidden), .pv-sheet-backdrop.pv-open';
+  const anyModalOpen = () => !!document.querySelector(APERTI);
   const textOf = (id) => (($(id) && $(id).textContent) || '').trim();
 
   async function toggleWakeLock() {
@@ -970,36 +966,15 @@
     }
   });
 
-  // ---- Gesto Indietro Android (history.pushState / popstate) ----
-  let backSentinelPushed = false;
-  let suppressPopHandler = false;
-
+  // ---- Tasto Indietro: qui si sa cosa è aperto e come si chiude, il resto è in indietro.js ----
   // Sul telefono il pannello rapido di un ricambio copre lo schermo: Indietro chiude lui, non l'app
   const pannelloRapido = () => {
     const el = $('catalog-detail-panel');
     return !!el && !el.classList.contains('hidden') && getComputedStyle(el).position === 'fixed';
   };
   const menuPiu = () => !!document.querySelector('.pv-fab-voci.aperto');
-  const qualcosaAperto = () => anyModalOpen() || pannelloRapido() || menuPiu();
-  // Rimandato: chi chiude una finestra per aprirne un'altra lo fa nello stesso istante
-  const aggiornaIndietro = () => { setTimeout(syncBackHistory, 0); };
-
-  function syncBackHistory() {
-    const open = qualcosaAperto();
-    if (open && !backSentinelPushed) {
-      try {
-        history.pushState({ pvOverlay: true }, '', location.href);
-        backSentinelPushed = true;
-      } catch { /* ignore */ }
-    } else if (!open && backSentinelPushed) {
-      backSentinelPushed = false;
-      if (history.state && history.state.pvOverlay) {
-        suppressPopHandler = true;
-        try { history.back(); } catch { suppressPopHandler = false; }
-        setTimeout(() => { suppressPopHandler = false; }, 120);
-      }
-    }
-  }
+  const quantiAperti = () => document.querySelectorAll(APERTI).length + (pannelloRapido() ? 1 : 0) + (menuPiu() ? 1 : 0);
+  const aggiornaIndietro = () => window.PVIndietro.aggiorna();
 
   function closeTopmostOverlay() {
     if (window.PVClientCardShare && window.PVClientCardShare.isOpen()) { window.PVClientCardShare.close(); return true; }
@@ -1021,17 +996,6 @@
     }
     return false;
   }
-
-  window.addEventListener('popstate', () => {
-    if (suppressPopHandler) { suppressPopHandler = false; return; }
-    backSentinelPushed = false;
-    if (qualcosaAperto()) {
-      closeTopmostOverlay();
-      setTimeout(() => {
-        if (qualcosaAperto()) syncBackHistory();
-      }, 60);
-    }
-  });
 
   // ---- Build Native Shell ----
   function buildShell() {
@@ -1090,7 +1054,7 @@
         <button type="button" class="pv-sheet-item" data-pv="theme">${ICON.theme}<span>Tema</span><small id="pv-menu-theme"></small></button>
         <button type="button" class="pv-sheet-item" data-pv="cmd">${ICON.cmd}<span>Comandi rapidi</span></button>
         <button type="button" class="pv-sheet-item" data-pv="install">${ICON.install}<span>Installa l'app</span></button>
-        <button type="button" class="pv-sheet-item" data-pv="lock">${ICON.lock}<span>Blocca con PIN</span></button>
+        <button type="button" class="pv-sheet-item" data-pv="lock">${ICON.lock}<span>Blocca</span></button>
       </div>`;
     document.body.appendChild(back);
 
@@ -1360,6 +1324,7 @@
     if (prev !== view) {
       if (prev) scrollByView[prev] = window.scrollY || 0;
       document.body.dataset.pvView = view;
+      window.PVIndietro.vista(view);
       const savedY = scrollByView[view] || 0;
       requestAnimationFrame(() => window.scrollTo(0, savedY));
       toggleFabMenu(false);
@@ -1395,16 +1360,17 @@
   function updateModalState() {
     const open = anyModalOpen();
     document.body.classList.toggle('pv-modal-open', open);
-    syncBackHistory();
+    aggiornaIndietro();
     if (typeof syncDynamicThemeColor === 'function') syncDynamicThemeColor();
   }
 
   let lastY = 0;
+  let fondoScorso = 0;
   function onScroll() {
     const y = window.scrollY || 0;
     document.body.classList.toggle('pv-scrolled', y > 28);
-    if (y > 140 && y > lastY + 4) document.body.classList.add('pv-fab-mini');
-    else if (y < lastY - 4 || y < 60) document.body.classList.remove('pv-fab-mini');
+    // Il "+" copre un angolo delle schede: sparisce appena si scorre in giù, torna risalendo
+    if (y > 16 && y > lastY + 2) { document.body.classList.add('pv-fab-mini'); fondoScorso = y; } else if (y <= 16 || y < fondoScorso - 32) document.body.classList.remove('pv-fab-mini');
     lastY = y;
   }
 
@@ -1924,108 +1890,6 @@
     }, true);
   }
 
-  function setupKeypad() {
-    const coarse = window.matchMedia('(pointer: coarse)').matches;
-    const form = $('lock-form');
-    const input = $('lock-pin-input');
-    if (!coarse || !form || !input) return;
-    document.body.classList.add('pv-touch');
-    input.setAttribute('inputmode', 'none');
-    input.readOnly = true;
-
-    let fullKeyboardMode = false;
-    input.addEventListener('focus', () => {
-      if (!fullKeyboardMode && document.body.classList.contains('pv-touch')) {
-        input.blur();
-      }
-    });
-
-    const pad = document.createElement('div');
-    pad.id = 'pv-keypad';
-    const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'del', '0', 'ok'];
-    pad.innerHTML = '<div class="pv-pin-dots" id="pv-pin-dots" aria-hidden="true"></div><div class="pv-keys">' +
-      keys.map((k) => k === 'del' ? `<button type="button" class="pv-key pv-key-fn" data-k="del" aria-label="Cancella">${ICON.del}</button>`
-        : k === 'ok' ? `<button type="button" class="pv-key pv-key-ok" data-k="ok" aria-label="Sblocca">${ICON.ok}</button>`
-          : `<button type="button" class="pv-key" data-k="${k}">${k}</button>`).join('') +
-      '</div><button type="button" id="pv-pin-kbd-toggle" class="pv-pin-kbd-toggle">PIN con lettere? Usa tastiera completa</button>';
-    form.insertBefore(pad, form.querySelector('.btn-primary'));
-
-    $('pv-pin-kbd-toggle').addEventListener('click', () => {
-      fullKeyboardMode = true;
-      document.body.classList.remove('pv-touch');
-      input.readOnly = false;
-      input.setAttribute('inputmode', 'text');
-      input.focus();
-    });
-
-    let keypadLocked = false;
-    let errorResetTimer = null;
-
-    const render = () => {
-      const n = input.value.length;
-      const slots = Math.max(6, n);
-      $('pv-pin-dots').innerHTML = Array.from({ length: slots }, (_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('');
-    };
-    const press = (k) => {
-      if (keypadLocked) return;
-      pinInteracted = true;
-      if (k === 'del') input.value = input.value.slice(0, -1);
-      else if (k === 'ok') {
-        if (input.value.length >= 1) {
-          if (form.requestSubmit) form.requestSubmit();
-          else form.querySelector('[type=submit]').click();
-        }
-        return;
-      } else if (input.value.length < 12) {
-        input.value += k;
-      }
-      $('pv-pin-dots').classList.remove('pv-error');
-      render();
-    };
-    pad.addEventListener('click', (e) => {
-      const b = e.target.closest('[data-k]');
-      if (!b) return;
-      e.preventDefault();
-      buzz(5);
-      press(b.dataset.k);
-    });
-    document.addEventListener('keydown', (e) => {
-      if (isUnlocked() || e.target === input || fullKeyboardMode) return;
-      if (/^[0-9]$/.test(e.key)) { press(e.key); e.preventDefault(); }
-      else if (e.key === 'Backspace') { press('del'); e.preventDefault(); }
-      else if (e.key === 'Enter') { press('ok'); e.preventDefault(); }
-    });
-    input.addEventListener('input', () => {
-      if (input.value.length > 0) pinInteracted = true;
-      render();
-    });
-    const err = $('lock-error');
-    if (err) new MutationObserver(() => {
-      if (!err.textContent.trim()) return;
-      keypadLocked = true;
-      if (errorResetTimer) clearTimeout(errorResetTimer);
-      buzz([30, 40, 30]);
-      const dots = $('pv-pin-dots');
-      dots.classList.remove('pv-error'); void dots.offsetWidth; dots.classList.add('pv-error');
-      errorResetTimer = setTimeout(() => {
-        errorResetTimer = null;
-        input.value = '';
-        keypadLocked = false;
-        render();
-      }, 360);
-    }).observe(err, { childList: true, characterData: true, subtree: true });
-    const lock = $('lock-screen');
-    if (lock) new MutationObserver(() => {
-      if (lock.classList.contains('hidden')) {
-        pinInteracted = false;
-        keypadLocked = false;
-        if (errorResetTimer) { clearTimeout(errorResetTimer); errorResetTimer = null; }
-      }
-      render();
-    }).observe(lock, { attributes: true, attributeFilter: ['class'] });
-    render();
-  }
-
   // ---------------------------------------------------------------------------
   // 4) TASTIERA VIRTUALE MOBILE (visualViewport + Auto-Scroll Campo Attivo)
   // ---------------------------------------------------------------------------
@@ -2065,7 +1929,6 @@
     document.addEventListener('focusin', (e) => {
       const el = e.target;
       if (!isEditable(el)) return;
-      if (el.id === 'lock-pin-input' && document.body.classList.contains('pv-touch')) return;
       updateKbdState();
       if (scrollTimer) clearTimeout(scrollTimer);
       scrollTimer = setTimeout(() => {
@@ -2267,12 +2130,11 @@
     } catch { /* ignore */ }
   }
 
-  function isBioValidForCurrentPin() {
+  // La biometria vale solo per la password con cui è stata attivata (pinHashAtBind: nome rimasto dal PIN)
+  function isBioValida() {
     const rec = loadBioRecord();
-    if (!rec || !rec.credId) return false;
-    const curHash = window.PVApp && window.PVApp.state && window.PVApp.state.settings && window.PVApp.state.settings.pinHash;
-    if (curHash && rec.pinHashAtBind && rec.pinHashAtBind !== curHash) return false;
-    return true;
+    if (!rec || !rec.credId || document.body.dataset.pvAppReady !== '1') return false;
+    return window.PVAccesso.protetto() && rec.pinHashAtBind === window.PVAccesso.improntaAttuale();
   }
 
   function syncBiometricUI() {
@@ -2280,13 +2142,12 @@
     const toggleBtn = $('btn-bio-toggle');
     const statusBadge = $('bio-status-badge');
     const statusText = $('bio-status-text');
-    const pendingRemote = !!(window.PVApp && typeof window.PVApp.isPendingRemotePinBootstrap === 'function' && window.PVApp.isPendingRemotePinBootstrap());
     const rec = loadBioRecord();
-    const valid = _bioSupported && isBioValidForCurrentPin();
+    const valid = _bioSupported && isBioValida();
     const invalidated = _bioSupported && !!rec && !valid;
 
     if (lockBtn) {
-      lockBtn.classList.toggle('hidden', !valid || pendingRemote);
+      lockBtn.classList.toggle('hidden', !valid || !window.PVAccesso.improntaValida());
     }
     if (statusBadge && toggleBtn && statusText) {
       if (!_bioSupported) {
@@ -2298,19 +2159,19 @@
       } else if (valid) {
         statusBadge.textContent = 'Attivo';
         statusBadge.className = 'pill-mini pill-ok';
-        statusText.textContent = 'Impronta / Face ID / Windows Hello attivo su questo dispositivo. Il PIN resta sempre valido come riserva.';
+        statusText.textContent = 'Attivo su questo dispositivo. La password resta valida.';
         toggleBtn.disabled = false;
         toggleBtn.textContent = 'Disattiva biometria';
       } else if (invalidated) {
         statusBadge.textContent = 'Da riattivare';
         statusBadge.className = 'pill-mini pill-warn';
-        statusText.textContent = 'Il PIN del team è cambiato: riattiva la biometria su questo dispositivo per collegarla al nuovo PIN.';
+        statusText.textContent = 'La password è cambiata: riattivala per usarla con quella nuova.';
         toggleBtn.disabled = false;
         toggleBtn.textContent = 'Riattiva biometria';
       } else {
         statusBadge.textContent = 'Disattivo';
         statusBadge.className = 'pill-mini';
-        statusText.textContent = 'Usa Impronta, Face ID o Windows Hello al banco al posto del PIN. Il PIN resta sempre attivo come riserva.';
+        statusText.textContent = 'Entra con impronta, Face ID o Windows Hello. La password resta valida.';
         toggleBtn.disabled = false;
         toggleBtn.textContent = 'Attiva biometria';
       }
@@ -2319,8 +2180,8 @@
 
   async function enrollBiometric() {
     if (!_bioSupported || _bioBusy) return;
-    const pinHash = window.PVApp && window.PVApp.state && window.PVApp.state.settings && window.PVApp.state.settings.pinHash;
-    if (!pinHash) { toast('Attendi il caricamento del profilo sicurezza.', 'error'); return; }
+    if (!window.PVAccesso.protetto()) { toast('Prima crea una password, qui sopra.', 'error'); return; }
+    const impronta = window.PVAccesso.improntaAttuale();
     _bioBusy = true;
     try {
       const rpId = location.hostname || undefined;
@@ -2350,7 +2211,7 @@
       if (!cred || !cred.rawId) throw new Error('Credenziale biometrica non creata.');
       saveBioRecord({
         credId: bytesToB64Url(cred.rawId),
-        pinHashAtBind: pinHash,
+        pinHashAtBind: impronta,
         createdAt: new Date().toISOString()
       });
       syncBiometricUI();
@@ -2369,7 +2230,7 @@
   async function verifyBiometricUnlock() {
     if (!_bioSupported || _bioBusy) return;
     const rec = loadBioRecord();
-    if (!rec || !isBioValidForCurrentPin()) {
+    if (!rec || !isBioValida()) {
       syncBiometricUI();
       return;
     }
@@ -2388,14 +2249,12 @@
           timeout: 60000
         }, rpId ? { rpId } : {})
       });
-      if (assertion && window.PVApp && typeof window.PVApp.unlockLocallyBiometric === 'function') {
-        window.PVApp.unlockLocallyBiometric();
-      }
+      if (assertion) window.PVAccesso.entraConImpronta();
     } catch (err) {
       if (err && err.name === 'NotAllowedError') {
-        if (errEl) errEl.textContent = 'Verifica biometrica annullata. Inserisci il PIN o riprova.';
+        if (errEl) errEl.textContent = 'Verifica biometrica annullata. Riprova o scrivi la password.';
       } else {
-        if (errEl) errEl.textContent = 'Biometria non riuscita. Usa il PIN.';
+        if (errEl) errEl.textContent = 'Biometria non riuscita. Scrivi la password.';
       }
     } finally {
       _bioBusy = false;
@@ -2424,7 +2283,7 @@
     if (toggleBtn) {
       toggleBtn.addEventListener('click', async () => {
         if (!_bioSupported) return;
-        if (isBioValidForCurrentPin()) {
+        if (isBioValida()) {
           saveBioRecord(null);
           syncBiometricUI();
           toast('Sblocco biometrico disattivato su questo dispositivo.', 'info');
@@ -3758,7 +3617,6 @@
     buildScanner();
     buildShell();
     buildColorMatcherTriggers();
-    setupKeypad();
     setupMobileKeyboardUX();
     setupWindowControlsOverlay();
     setupDocumentPip();
@@ -3805,6 +3663,16 @@
       syncWcoBar();
       flushQueuedIncomingFiles();
       setTimeout(evaluateWorkshopNotifications, 1800);
+    });
+    waitUntil(() => document.body.dataset.pvAppReady === '1', 20000, 40).then(() => {
+      window.PVIndietro.avvia({
+        aperti: quantiAperti,
+        chiudi: closeTopmostOverlay,
+        vai: (v) => window.PVApp.switchView(v),
+        bloccato: () => !isUnlocked(),
+        cliente: () => document.body.classList.contains('client-mode'),
+        avvisa: () => toast('Premi ancora Indietro per uscire.')
+      });
     });
   }
 

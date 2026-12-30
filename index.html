@@ -24,29 +24,33 @@
   <meta name="format-detection" content="telephone=no">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://accounts.google.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' blob:; worker-src 'self' blob:; frame-src 'self' https://accounts.google.com; connect-src 'self' blob: data: https://script.google.com https://script.googleusercontent.com https://www.googleapis.com https://accounts.google.com https://generativelanguage.googleapis.com https://donkie.github.io https://world.openproductsfacts.org https://api.upcitemdb.com; object-src 'none'; base-uri 'self'; form-action 'self'">
   <link rel="preload" href="fonts/Archivo-Variable.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="app.css?v=9.7.0">
-  <link rel="stylesheet" href="look.css?v=9.7.0" media="screen">
-  <link rel="stylesheet" href="print.css?v=9.7.0" media="print">
+  <link rel="stylesheet" href="app.css?v=9.8.0">
+  <link rel="stylesheet" href="look.css?v=9.8.0" media="screen">
+  <link rel="stylesheet" href="print.css?v=9.8.0" media="print">
 </head>
 <body class="is-pwa">
 
-  <!-- Lock / PIN Screen -->
-  <div id="lock-screen" class="lock-screen hidden" role="dialog" aria-modal="true">
+  <!-- Schermata di accesso (accesso.js) -->
+  <div id="lock-screen" class="lock-screen hidden" role="dialog" aria-modal="true" aria-labelledby="lock-title">
     <div class="lock-card">
       <img id="lock-logo-img" src="icons/icon128.png" alt="PartVault">
       <h2 id="lock-title">Accesso protetto</h2>
-      <p id="lock-subtitle">Inserisci il PIN per accedere all'archivio PartVault.</p>
-      <form id="lock-form" autocomplete="off">
-        <input id="lock-pin-input" class="pin-input pv-secret-input" type="text" inputmode="numeric" maxlength="12" autocomplete="off" spellcheck="false" autocapitalize="off" autocorrect="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" placeholder="••••••" required>
-        <div id="lock-error" class="lock-error"></div>
-        <button type="submit" class="btn btn-primary" style="width:100%; padding:11px; font-size:14px;">Sblocca</button>
+      <p id="lock-subtitle">Scrivi la password per aprire l'archivio.</p>
+      <form id="lock-form">
+        <input class="pwd-utente" type="text" name="username" autocomplete="username" value="PartVault" tabindex="-1" aria-hidden="true" readonly>
+        <div class="pwd-campo">
+          <input id="lock-pwd-input" type="password" name="password" maxlength="200" autocomplete="current-password" spellcheck="false" autocapitalize="off" autocorrect="off" placeholder="Password" aria-label="Password" aria-describedby="lock-error" required>
+          <button type="button" id="lock-occhio" class="pwd-occhio" data-mostra-password="lock-pwd-input" aria-pressed="false" aria-label="Mostra la password"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></svg></button>
+        </div>
+        <div id="lock-error" class="lock-error" role="alert"></div>
+        <button type="submit" id="lock-sblocca" class="btn btn-primary" style="width:100%;">Entra</button>
         <button type="button" id="lock-biometric-btn" class="btn lock-bio-btn hidden" style="width:100%; margin-top:8px;">
           <svg class="ico ico-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a7 7 0 0 0-7 7v1"/><path d="M19 11v-1a7 7 0 0 0-12.5-4.3"/><path d="M9 10a3 3 0 0 1 6 0v3a5 5 0 0 1-1.4 3.5"/><path d="M12 10v3a2 2 0 0 1-1 1.7"/><path d="M7 14a7 7 0 0 0 2.5 5.4"/><path d="M16.5 14.5A6.5 6.5 0 0 1 13 20.5"/></svg>
-          <span>Sblocca con Impronta / Face ID</span>
+          <span>Entra con impronta o volto</span>
         </button>
         <button type="button" id="lock-cancel-btn" class="btn hidden" style="width:100%; margin-top:8px;">Annulla</button>
+        <button type="button" id="lock-dimenticata" class="lock-link">Password dimenticata?</button>
       </form>
-      <div id="lock-default-hint" class="lock-hint">PIN predefinito al primo avvio: <strong>1234</strong> (modificabile in Impostazioni)</div>
     </div>
   </div>
 
@@ -62,7 +66,7 @@
         <div class="sidebar-brand-text" style="min-width:0; flex:1;">
           <div class="brand-name" id="brand-name-display">PartVault Studio</div>
           <div class="brand-meta">
-            <span class="ver-pill">v9.7.0</span>
+            <span class="ver-pill">v9.8.0</span>
             <span id="sidebar-operator-label" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">Operatore</span>
           </div>
         </div>
@@ -161,7 +165,7 @@
             <svg class="ico ico-sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
             <span id="theme-toggle-label">Chiaro</span>
           </button>
-          <button type="button" id="btn-lock-now" class="btn" title="Blocca schermata con PIN">
+          <button type="button" id="btn-lock-now" class="btn" title="Blocca: alla riapertura chiede la password">
             <svg class="ico ico-sm" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
             <span>Blocca</span>
           </button>
@@ -178,7 +182,7 @@
           <svg class="ico" style="color:var(--copper);" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
           <div><strong>MODALITÀ PRESENTAZIONE CLIENTE</strong> — Costi di produzione, tempi macchina, giacenze, link CAD/3MF, revisioni e note interne sono oscurati.</div>
         </div>
-        <button type="button" id="btn-exit-showroom" class="btn btn-sm" style="background:rgba(255,255,255,0.14); border-color:rgba(255,255,255,0.28); color:#fff;">Esci con PIN</button>
+        <button type="button" id="btn-exit-showroom" class="btn btn-sm" style="background:rgba(255,255,255,0.14); border-color:rgba(255,255,255,0.28); color:#fff;">Esci</button>
       </div>
 
       <!-- Sticky Command Bar -->
@@ -760,7 +764,7 @@
         <div class="view-header">
           <div>
             <h2>Impostazioni, parametri officina &amp; sync Drive</h2>
-            <p>Auto-Sync con eliminazione automatica dei file su Drive, tariffe di produzione predefinite, distribuzione Zero-Setup e sicurezza PIN.</p>
+            <p>Auto-Sync con eliminazione automatica dei file su Drive, tariffe di produzione predefinite, accesso del team con password.</p>
           </div>
         </div>
 
@@ -768,7 +772,7 @@
           <span class="st-pill" id="st-pill-studio">Studio: base</span>
           <span class="st-pill" id="st-pill-printers">Stampanti: 0</span>
           <span class="st-pill" id="st-pill-drive">Drive: locale</span>
-          <span class="st-pill" id="st-pill-pin">PIN: attivo</span>
+          <span class="st-pill" id="st-pill-pin">Password: attiva</span>
         </div>
 
         <section id="onboarding-banner" class="onboarding-banner hidden staff-only" aria-label="Configurazione rapida officina">
@@ -799,7 +803,7 @@
           <button type="button" class="settings-tab-btn active" role="tab" aria-selected="true" data-settings-tab="general">Generale &amp; tariffe</button>
           <button type="button" class="settings-tab-btn" role="tab" aria-selected="false" data-settings-tab="printers">Stampanti</button>
           <button type="button" class="settings-tab-btn" role="tab" aria-selected="false" data-settings-tab="cloud">Cloud Drive &amp; Sheets</button>
-          <button type="button" class="settings-tab-btn" role="tab" aria-selected="false" data-settings-tab="security">Team, PIN &amp; backup</button>
+          <button type="button" class="settings-tab-btn" role="tab" aria-selected="false" data-settings-tab="security">Accesso, team e backup</button>
         </div>
 
         <div class="settings-grid">
@@ -875,14 +879,14 @@
                 <button type="button" id="btn-run-bridge-sync" class="btn btn-sm btn-primary">Sincronizza ora</button>
                 <button type="button" id="btn-save-sync-config" class="btn btn-sm">Salva configurazione</button>
                 <button type="button" id="btn-test-bridge" class="btn btn-sm">Testa connessione</button>
-                <button type="button" id="btn-copy-apps-script" class="btn btn-sm">Copia script v9.6.0 (.gs)</button>
+                <button type="button" id="btn-copy-apps-script" class="btn btn-sm">Copia script</button>
               </div>
 
               <details class="pv-adv-drawer">
                 <summary>Avanzate: guida installazione, struttura cartelle Drive &amp; recupero revisioni</summary>
                 <div class="pv-adv-drawer-body">
                   <div class="info-banner success" style="margin-bottom:10px;">
-                    <strong>Installazione Bridge (una volta sola):</strong> 1) Clicca <em>Copia script v9.6.0 (.gs)</em> &rarr; 2) Incollalo su <strong>script.google.com</strong> (imposta <code>SECRET_KEY</code>) &rarr; 3) <em>Deployment &rarr; app web</em> &rarr; 4) Incolla URL e chiave qui sopra.
+                    <strong>Installazione Bridge (una volta sola):</strong> 1) Clicca <em>Copia script</em> &rarr; 2) Incollalo su <strong>script.google.com</strong> (imposta <code>SECRET_KEY</code>) &rarr; 3) <em>Deployment &rarr; app web</em> &rarr; 4) Incolla URL e chiave qui sopra.
                   </div>
                   <div class="drive-tree-preview">
                     <div class="tree-box">
@@ -923,21 +927,58 @@
             <div id="drive-progress" style="margin-top:8px; font-size:12px; color:var(--text-muted);"></div>
           </div>
 
+          <!-- ACCESSO -->
+          <div class="studio-panel hidden" data-settings-panel="security" style="grid-column: 1 / -1;">
+            <div class="panel-heading"><span class="panel-step"><span class="step-num">PWD</span>Accesso</span></div>
+            <div class="acc-riga">
+              <div>
+                <strong>Password</strong>
+                <p id="acc-stato" class="form-hint"></p>
+              </div>
+              <button type="button" id="btn-password" class="btn btn-primary">Crea password</button>
+            </div>
+            <div class="acc-riga">
+              <div>
+                <label for="s-chiedi-password"><strong>Chiedi la password</strong></label>
+                <p class="form-hint">Vale per questo dispositivo. Mentre lavori non ti interrompe. Il pulsante Blocca e l'uscita dalla Vista Cliente la chiedono sempre.</p>
+              </div>
+              <select id="s-chiedi-password" class="form-control">
+                <option value="0">A ogni apertura</option>
+                <option value="5">Dopo 5 minuti che non lo uso</option>
+                <option value="15">Dopo 15 minuti che non lo uso</option>
+                <option value="30">Dopo 30 minuti che non lo uso</option>
+                <option value="60">Dopo 1 ora che non lo uso</option>
+                <option value="240">Dopo 4 ore che non lo uso</option>
+                <option value="480">Dopo 8 ore che non lo uso</option>
+                <option value="1440">Dopo 1 giorno che non lo uso</option>
+                <option value="10080">Dopo 7 giorni che non lo uso</option>
+                <option value="43200">Dopo 30 giorni che non lo uso</option>
+                <option value="-1">Mai su questo dispositivo</option>
+              </select>
+            </div>
+            <div id="acc-dispositivi" class="acc-dispositivi hidden">
+              <strong>Dispositivi collegati</strong>
+              <ul id="acc-lista"></ul>
+              <p id="acc-nota" class="form-hint"></p>
+              <button type="button" id="btn-scollega-altri" class="btn btn-sm hidden">Scollega tutti gli altri</button>
+            </div>
+          </div>
+
           <!-- TEAM ZERO-SETUP -->
           <div class="studio-panel hidden" data-settings-panel="security" style="grid-column: 1 / -1;">
             <div class="panel-heading"><span class="panel-step"><span class="step-num">TEAM</span>Distribuzione team &amp; inviti zero-setup</span></div>
             <div class="team-setup-box" style="margin-top:0; border-top:none; padding-top:0;">
               <div class="team-subcard">
                 <div class="team-subcard-title">Distribuisci al team (zero-setup)</div>
-                <p>Esporta <strong><code>team_config.js</code> (senza segreti)</strong> sul tuo sito per far accedere e sincronizzare i colleghi inserendo <strong>solo il PIN del team</strong>, oppure usa un Codice Invito rapido.</p>
+                <p>Esporta <strong><code>team_config.js</code> (senza segreti)</strong> sul tuo sito e i colleghi entrano scrivendo <strong>solo la password del team</strong>. In alternativa manda un codice invito.</p>
                 <div style="display:flex; gap:7px; flex-wrap:wrap;">
                   <button type="button" id="btn-copy-invite" class="btn btn-xs btn-primary">Copia codice invito team</button>
-                  <button type="button" id="btn-export-team-config" class="btn btn-xs" title="Scarica team_config.js senza chiavi segrete: caricalo sul sito per far accedere i colleghi solo con il PIN">Esporta team_config.js (Solo PIN)</button>
+                  <button type="button" id="btn-export-team-config" class="btn btn-xs" title="Scarica team_config.js senza chiavi segrete: caricalo sul sito: i colleghi entrano con la password del team">Esporta team_config.js</button>
                 </div>
               </div>
               <div class="team-subcard">
                 <div class="team-subcard-title">Hai ricevuto un codice invito team?</div>
-                <p>Incolla il codice <code>PVTEAM-1-...</code> qui sotto per collegare e sincronizzare questo dispositivo in 1 secondo.</p>
+                <p>Incolla il codice <code>PVTEAM-1-...</code> qui sotto, poi scrivi la password del team.</p>
                 <div class="input-row">
                   <input id="s-invite-code-input" class="form-control" type="text" placeholder="PVTEAM-1-...">
                   <button type="button" id="btn-apply-invite" class="btn btn-xs btn-primary">Applica &amp; sync</button>
@@ -959,7 +1000,7 @@
                 <input id="s-operator" class="form-control" type="text" placeholder="Es. Marco / Laboratorio">
               </div>
               <div class="form-group full">
-                <label for="s-logo-input">Logo azienda / studio <span class="opt">(header, PIN, side panel e PDF clienti)</span></label>
+                <label for="s-logo-input">Logo azienda / studio <span class="opt">(testata, accesso, side panel e PDF clienti)</span></label>
                 <div class="studio-logo-picker">
                   <img id="s-logo-preview" class="studio-logo-preview" src="icons/icon48.png" alt="Anteprima logo studio">
                   <div class="studio-logo-actions">
@@ -1078,7 +1119,7 @@
                   <button type="button" id="btn-open-public-catalog" class="btn btn-sm">Apri Vetrina &#8599;</button>
                   <button type="button" id="btn-export-catalogo-config" class="btn btn-sm" title="Scarica catalogo_config.js da caricare accanto a catalogo.html per avere un link pulito senza parametri">Esporta catalogo_config.js</button>
                 </div>
-                <small class="form-hint" id="s-public-catalog-hint">Imposta lo stesso <code>PUBLIC_CATALOG_TOKEN</code> nello script <strong>Apps Script Bridge v9.3.7</strong> e pubblica una nuova versione: i clienti vedranno solo <code>catalogo.html</code> (foto, marca, modello, dimensioni, prezzo e richiesta WhatsApp), senza mai accedere all'officina né a codici, materiale, peso, costi o PIN.</small>
+                <small class="form-hint" id="s-public-catalog-hint">Imposta lo stesso <code>PUBLIC_CATALOG_TOKEN</code> nello script <strong>script Google</strong> e pubblica una nuova versione: i clienti vedranno solo <code>catalogo.html</code> (foto, marca, modello, dimensioni, prezzo e richiesta WhatsApp), senza mai accedere all'officina né a codici, materiale, peso, costi o PIN.</small>
               </div>
             </div>
             <div style="margin-top:12px;">
@@ -1088,44 +1129,14 @@
 
           <!-- SECURITY & BACKUP -->
           <div class="studio-panel hidden" data-settings-panel="security" style="grid-column: 1 / -1;">
-            <div class="panel-heading"><span class="panel-step"><span class="step-num">SEC</span>Sicurezza PIN &amp; backup locale</span></div>
-            <div class="form-grid">
-              <div class="form-group">
-                <label for="s-lock-startup">Richiedi PIN all'apertura</label>
-                <select id="s-lock-startup" class="form-control">
-                  <option value="true">Attivo (consigliato)</option>
-                  <option value="false">Disattivo (solo uscita Modalità Cliente)</option>
-                </select>
-              </div>
-              <div class="form-group">
-                <label for="s-autolock">Blocco automatico inattività</label>
-                <select id="s-autolock" class="form-control">
-                  <option value="0">Mai</option>
-                  <option value="5">Dopo 5 minuti</option>
-                  <option value="15">Dopo 15 minuti</option>
-                  <option value="30">Dopo 30 minuti</option>
-                </select>
-              </div>
-              <div class="form-group">
-                <label for="s-new-pin">Nuovo PIN (min. 6 caratteri)</label>
-                <input id="s-new-pin" class="form-control pv-secret-input" type="text" name="pv-new-pin" autocomplete="off" spellcheck="false" autocapitalize="off" autocorrect="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" placeholder="Vuoto = invariato">
-              </div>
-              <div class="form-group">
-                <label for="s-new-pin-confirm">Conferma nuovo PIN</label>
-                <input id="s-new-pin-confirm" class="form-control pv-secret-input" type="text" name="pv-new-pin-confirm" autocomplete="off" spellcheck="false" autocapitalize="off" autocorrect="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" placeholder="Ripeti PIN">
-              </div>
-            </div>
-            <div style="margin-top:11px;">
-              <button type="button" id="btn-save-security" class="btn btn-primary btn-sm">Aggiorna sicurezza</button>
-            </div>
-            <hr style="border:none; border-top:1px solid var(--border); margin:14px 0;">
+            <div class="panel-heading"><span class="panel-step"><span class="step-num">SEC</span>Questo dispositivo e backup</span></div>
             <div class="device-feature-grid">
               <div class="device-feature-box">
                 <div class="device-feature-head">
                   <strong>Sblocco biometrico (questo dispositivo)</strong>
                   <span id="bio-status-badge" class="pill-mini">Verifica…</span>
                 </div>
-                <p id="bio-status-text" class="form-hint" style="margin:4px 0 10px;">Usa Impronta, Face ID o Windows Hello al banco al posto del PIN. Il PIN resta sempre attivo come riserva.</p>
+                <p id="bio-status-text" class="form-hint" style="margin:4px 0 10px;">Entra con impronta, Face ID o Windows Hello. La password resta valida.</p>
                 <div style="display:flex; gap:7px; flex-wrap:wrap;">
                   <button type="button" id="btn-bio-toggle" class="btn btn-sm" disabled>Attiva biometria</button>
                 </div>
@@ -1171,6 +1182,18 @@
               <button type="button" id="btn-import-merge" class="btn btn-sm">Importa e unisci</button>
               <input id="import-file-input" type="file" accept=".zip,.json,application/zip,application/json" class="hidden">
             </div>
+            <details id="registro" class="pv-adv-drawer" style="margin-top:10px;">
+              <summary>Registro dei problemi <span id="registro-conta"></span></summary>
+              <div class="pv-adv-drawer-body">
+                <p id="registro-vuoto" class="form-hint">Nessun problema registrato.</p>
+                <pre id="registro-lista" class="registro-lista hidden" tabindex="0"></pre>
+                <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                  <button type="button" id="btn-registro-copia" class="btn btn-sm">Copia</button>
+                  <button type="button" id="btn-registro-svuota" class="btn btn-sm">Svuota</button>
+                </div>
+                <p class="form-hint">Resta su questo dispositivo. Password e chiavi sono coperte.</p>
+              </div>
+            </details>
             <details class="pv-adv-drawer" style="margin-top:10px;">
               <summary>Manutenzione cache interfaccia &amp; ripristino distruttivo</summary>
               <div class="pv-adv-drawer-body" style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
@@ -3215,6 +3238,46 @@
   </div>
 
   <!-- Custom Confirm Modal -->
+  <!-- Password: crearla, cambiarla, confermarla (accesso.js) -->
+  <div id="pwd-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="pwd-titolo">
+    <div class="modal modal-sm" style="max-width:440px;">
+      <form id="pwd-form">
+        <div class="modal-header"><h3 class="modal-title" id="pwd-titolo">Crea la password</h3></div>
+        <div class="modal-body">
+          <p id="pwd-testo" class="pwd-testo"></p>
+          <input class="pwd-utente" type="text" name="username" autocomplete="username" value="PartVault" tabindex="-1" aria-hidden="true" readonly>
+          <div class="form-group" id="pwd-attuale-box">
+            <label for="pwd-attuale" id="pwd-attuale-et">Password attuale</label>
+            <div class="pwd-campo">
+              <input id="pwd-attuale" class="form-control" type="password" name="password" maxlength="200" autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false">
+              <button type="button" class="pwd-occhio" data-mostra-password="pwd-attuale" aria-pressed="false" aria-label="Mostra la password"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></svg></button>
+            </div>
+          </div>
+          <div id="pwd-nuova-box">
+            <div class="form-group">
+              <label for="pwd-nuova">Password nuova <span class="opt">(almeno 8 caratteri)</span></label>
+              <div class="pwd-campo">
+                <input id="pwd-nuova" class="form-control" type="password" name="new-password" maxlength="200" autocomplete="new-password" autocapitalize="off" autocorrect="off" spellcheck="false" aria-describedby="pwd-forza">
+                <button type="button" class="pwd-occhio" data-mostra-password="pwd-nuova pwd-ripeti" aria-pressed="false" aria-label="Mostra la password"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></svg></button>
+              </div>
+              <div id="pwd-forza" class="pwd-forza" data-livello="0"><i></i><i></i><i></i><span></span></div>
+            </div>
+            <div class="form-group">
+              <label for="pwd-ripeti">Ripetila</label>
+              <input id="pwd-ripeti" class="form-control" type="password" name="new-password-2" maxlength="200" autocomplete="new-password" autocapitalize="off" autocorrect="off" spellcheck="false">
+            </div>
+            <label id="pwd-altri-box" class="pwd-altri"><input type="checkbox" id="pwd-altri"> <span>Scollega gli altri dispositivi: per rientrare serve la password nuova</span></label>
+          </div>
+          <p id="pwd-errore" class="pwd-errore" role="alert"></p>
+        </div>
+        <div class="modal-footer" style="justify-content:flex-end;">
+          <button type="button" id="pwd-dopo" class="btn">Più tardi</button>
+          <button type="submit" id="pwd-salva" class="btn btn-primary">Crea password</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <div id="confirm-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
     <div class="modal modal-sm">
       <div class="modal-header">
@@ -3251,33 +3314,47 @@
   <div id="toast-container" class="toast-container"></div>
 
   <!-- External MV3 Scripts -->
-  <script src="platform.js?v=9.7.0"></script>
-  <script src="db.js?v=9.7.0"></script>
-  <script src="combobox.js?v=9.7.0"></script>
-  <script src="parser3mf.js?v=9.7.0"></script>
-  <script src="viewer3d.js?v=9.7.0"></script>
-  <script src="qrcode.js?v=9.7.0"></script>
-  <script src="fuzzy_search.js?v=9.7.0"></script>
-  <script src="movimenti.js?v=9.7.0"></script>
-  <script src="attrezzi.js?v=9.7.0"></script>
-  <script src="pezzi_ricette.js?v=9.7.0"></script>
-  <script src="piatti.js?v=9.7.0"></script>
-  <script src="sync_merge.js?v=9.7.0"></script>
-  <script src="drive_sync.js?v=9.7.0"></script>
-  <script src="spool_codes.js?v=9.7.0"></script>
-  <script src="spoolmandb.js?v=9.7.0"></script>
-  <script src="team_config.js?v=9.7.0"></script>
-  <script src="app.js?v=9.7.0"></script>
-  <script src="magazzino.js?v=9.7.0"></script>
-  <script src="pezzi.js?v=9.7.0"></script>
-  <script src="copie.js?v=9.7.0"></script>
+  <script src="registro.js?v=9.8.0"></script>
+  <script src="platform.js?v=9.8.0"></script>
+  <script src="db.js?v=9.8.0"></script>
+  <script src="combobox.js?v=9.8.0"></script>
+  <script src="parser3mf.js?v=9.8.0"></script>
+  <script src="viewer3d.js?v=9.8.0"></script>
+  <script src="qrcode.js?v=9.8.0"></script>
+  <script src="fuzzy_search.js?v=9.8.0"></script>
+  <script src="movimenti.js?v=9.8.0"></script>
+  <script src="attrezzi.js?v=9.8.0"></script>
+  <script src="pezzi_ricette.js?v=9.8.0"></script>
+  <script src="piatti.js?v=9.8.0"></script>
+  <script src="sync_merge.js?v=9.8.0"></script>
+  <script src="drive_sync.js?v=9.8.0"></script>
+  <script src="spool_codes.js?v=9.8.0"></script>
+  <script src="spoolmandb.js?v=9.8.0"></script>
+  <script src="team_config.js?v=9.8.0"></script>
+  <script src="accesso.js?v=9.8.0"></script>
+  <script src="base.js?v=9.8.0"></script>
+  <script src="stampanti.js?v=9.8.0"></script>
+  <script src="studio3d.js?v=9.8.0"></script>
+  <script src="documenti.js?v=9.8.0"></script>
+  <script src="ricambi.js?v=9.8.0"></script>
+  <script src="ordini.js?v=9.8.0"></script>
+  <script src="filamenti.js?v=9.8.0"></script>
+  <script src="archivio.js?v=9.8.0"></script>
+  <script src="scheda.js?v=9.8.0"></script>
+  <script src="comandi.js?v=9.8.0"></script>
+  <script src="impostazioni.js?v=9.8.0"></script>
+  <script src="app.js?v=9.8.0"></script>
+  <script src="magazzino.js?v=9.8.0"></script>
+  <script src="pezzi.js?v=9.8.0"></script>
+  <script src="copie.js?v=9.8.0"></script>
   <!-- v9.3.13 Instant App: qr_decoder, barcode1d, color_matcher, spool_recognizer, client_card_share caricati on-demand da PVLazy -->
-  <script src="pwa.js?v=9.7.0"></script>
-  <script src="layout_v8.js?v=9.7.0"></script>
-  <script src="bambu_bridge.js?v=9.7.0"></script>
-  <script src="updater.js?v=9.7.0"></script>
-  <script src="dashboard.js?v=9.7.0"></script>
-  <script src="showroom.js?v=9.7.0"></script>
-  <script src="motion.js?v=9.7.0"></script>
+  <script src="indietro.js?v=9.8.0"></script>
+  <script src="pwa.js?v=9.8.0"></script>
+  <script src="layout_v8.js?v=9.8.0"></script>
+  <script src="bambu_bridge.js?v=9.8.0"></script>
+  <script src="updater.js?v=9.8.0"></script>
+  <script src="dashboard.js?v=9.8.0"></script>
+  <script src="showroom.js?v=9.8.0"></script>
+  <script src="motion.js?v=9.8.0"></script>
 </body>
 </html>

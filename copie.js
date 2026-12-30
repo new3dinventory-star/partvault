@@ -69,7 +69,7 @@
             if (forzata || (!giaSu && (!recente || t - recente.t >= OGNI - 6 * 36e5))) {
               await DriveSync.salvaCopia(app().state.settings, nome, testo);
               esito.drive = true;
-              if (l.length + 1 > SU_DRIVE) await DriveSync.eliminaCopie(app().state.settings, l.slice(SU_DRIVE - 1)).catch(() => {});
+              if (l.length + 1 > SU_DRIVE) await DriveSync.eliminaCopie(app().state.settings, l.slice(SU_DRIVE - 1)).catch((err) => window.PVRegistro.scrivi('Copie automatiche', err));
             }
           }
           suDrive = null;
