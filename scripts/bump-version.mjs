@@ -36,13 +36,15 @@ const cur = esc(current);
 // [file, regex, sostituzione, occorrenze minime attese]
 const rules = [
   ['package.json', new RegExp(`("version"\\s*:\\s*")${cur}(")`), `$1${next}$2`, 1],
+  ['package-lock.json', new RegExp(`("name": "partvault-studio-desktop",\\s*"version": ")${cur}(")`, 'g'), `$1${next}$2`, 2],
+  ['src-tauri/Cargo.lock', new RegExp(`(name = "partvault-studio"\\r?\\nversion = ")${cur}(")`), `$1${next}$2`, 1],
   ['src-tauri/tauri.conf.json', new RegExp(`("version"\\s*:\\s*")${cur}(")`), `$1${next}$2`, 1],
   ['src-tauri/Cargo.toml', new RegExp(`^(version\\s*=\\s*")${cur}(")`, 'm'), `$1${next}$2`, 1],
   ['index.html', new RegExp(`\\?v=${cur}(?=["'])`, 'g'), `?v=${next}`, 1],
   ['index.html', new RegExp(`(class="ver-pill">v)${cur}(<)`, 'g'), `$1${next}$2`, 1],
   ['catalogo.html', new RegExp(`\\?v=${cur}(?=["'])`, 'g'), `?v=${next}`, 1],
   ['platform.js', new RegExp(`(const APP_VER = ')${cur}(')`), `$1${next}$2`, 1],
-  ['app.js', new RegExp(`(version: ')${cur}(',)`), `$1${next}$2`, 1],
+  ['archivio.js', new RegExp(`(version: ')${cur}(',)`), `$1${next}$2`, 1],
   ['sw.js', new RegExp(`(service worker v)${cur}`), `$1${next}`, 1],
   ['sw.js', new RegExp(`(const VERSION = 'pv-studio-)${cur}-app\\d+(')`), `$1${next}-app1$2`, 1],
   ['pwa.js', new RegExp(`^(// PartVault Studio v)${cur}`), `$1${next}`, 0]

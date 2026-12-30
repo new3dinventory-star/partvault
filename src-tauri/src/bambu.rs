@@ -3,7 +3,8 @@ use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
+use crate::certificati::{Certificati, Esito};
 use crate::mqtt::{
     build_mqtt_connect, build_mqtt_publish, build_mqtt_subscribe, parse_publish, MqttReadBuffer,
 };
@@ -75,6 +76,8 @@ pub struct BambuPrinterSnapshot {
     pub ams_trays: Vec<BambuAmsTray>,
     pub hms_errors: Vec<BambuHmsError>,
     pub last_error: String,
+    /// Il certificato non è più quello del primo collegamento: serve la conferma di chi usa l'app
+    pub cert_changed: bool,
     pub updated_at_ms: u64,
 }
 
@@ -104,6 +107,7 @@ impl BambuPrinterSnapshot {
             ams_trays: Vec::new(),
             hms_errors: Vec::new(),
             last_error: String::new(),
+            cert_changed: false,
             updated_at_ms: now_ms(),
         }
     }
@@ -189,6 +193,10 @@ impl BambuManager {
         }
     }
 
+    pub async fn serial_of(&self, printer_id: &str) -> Option<String> {
+        self.workers.lock().await.get(printer_id).map(|w| w.cfg.serial.clone())
+    }
+
     pub async fn reconnect_printer(&self, app: AppHandle, printer_id: String) -> bool {
         let mut workers = self.workers.lock().await;
         if let Some(old) = workers.remove(&printer_id) {
@@ -207,6 +215,8 @@ impl BambuManager {
         false
     }
 }
+
+const CERT_CAMBIATO: &str = "Certificato diverso dal solito: codice di accesso non inviato";
 
 fn now_ms() -> u64 {
     SystemTime::now()
@@ -249,6 +259,7 @@ async fn run_printer_worker(
                         s.connected = false;
                         s.gcode_state = "OFFLINE".to_string();
                         s.last_error = err_msg.clone();
+                        s.cert_changed = err_msg == CERT_CAMBIATO;
                         s.status_text = format!("Disconnessa ({})", err_msg);
                         s.updated_at_ms = now_ms();
                         let _ = app.emit("bambu://telemetry", s.clone());
@@ -283,6 +294,7 @@ async fn connect_and_stream(
         .map_err(|_| "Timeout TCP su porta 8883 (controlla IP e Wi-Fi)".to_string())?
         .map_err(|e| format!("Connessione LAN fallita: {}", e))?;
 
+    // Il certificato della stampante è fatto in casa: lo controlla certificati.rs, qui sotto
     let raw_tls = native_tls::TlsConnector::builder()
         .danger_accept_invalid_certs(true)
         .danger_accept_invalid_hostnames(true)
@@ -297,6 +309,18 @@ async fn connect_and_stream(
     .await
     .map_err(|_| "Timeout handshake TLS".to_string())?
     .map_err(|e| format!("Handshake TLS fallito: {}", e))?;
+
+    // È la stessa stampante dell'altra volta? Si controlla prima di mandarle il codice di accesso.
+    let der = tls
+        .get_ref()
+        .peer_certificate()
+        .ok()
+        .flatten()
+        .and_then(|c| c.to_der().ok())
+        .ok_or_else(|| "La stampante non ha presentato un certificato".to_string())?;
+    if app.state::<Certificati>().verifica(&cfg.serial, &der)? == Esito::Cambiato {
+        return Err(CERT_CAMBIATO.to_string());
+    }
 
     // 1) MQTT 3.1.1 CONNECT (username: bblp, password: access_code)
     let client_id = format!("partvault_{}", &cfg.printer_id.chars().take(12).collect::<String>());
@@ -343,6 +367,7 @@ async fn connect_and_stream(
         if let Some(s) = map.get_mut(&cfg.printer_id) {
             s.connected = true;
             s.last_error.clear();
+            s.cert_changed = false;
             if s.gcode_state == "OFFLINE" {
                 s.gcode_state = "IDLE".to_string();
             }

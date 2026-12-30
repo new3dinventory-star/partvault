@@ -1,5 +1,5 @@
 'use strict';
-/* PartVault Studio — strumenti comuni ai test nel browser (server locale, sblocco PIN, Bridge e Bambu finti). */
+/* PartVault Studio — strumenti comuni ai test nel browser (server locale, accesso, Bridge e Bambu finti). */
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
@@ -32,18 +32,24 @@ async function waitFor(fn, { timeout = 15000, every = 120, what = 'condizione' }
   }
 }
 
-async function unlock(page) {
+const PASSWORD = 'boccola verde 12';
+
+// Primo avvio: l'app propone di creare una password ("Più tardi"). Se c'è già, si scrive quella.
+async function unlock(page, password = PASSWORD) {
   await page.waitForFunction(() => document.body.dataset.pvAppReady === '1', null, { timeout: 20000 });
   await page.waitForTimeout(150);
-  await page.evaluate(() => {
+  await page.evaluate((pwd) => {
+    const invito = document.getElementById('pwd-modal');
+    if (invito && !invito.classList.contains('hidden')) document.getElementById('pwd-dopo').click();
     const ls = document.getElementById('lock-screen');
     if (!ls || ls.classList.contains('hidden')) return;
-    const i = document.getElementById('lock-pin-input');
-    i.readOnly = false;
-    i.value = '1234';
+    const vecchio = document.getElementById('lock-pin-input'); // versioni fino alla 9.7, con PV_APP_DIR
+    const campo = vecchio || document.getElementById('lock-pwd-input');
+    campo.readOnly = false;
+    campo.value = vecchio ? '1234' : pwd;
     document.getElementById('lock-form').requestSubmit();
-  });
-  await page.waitForFunction(() => document.getElementById('lock-screen').classList.contains('hidden'), null, { timeout: 5000 });
+  }, password);
+  await page.waitForFunction(() => document.getElementById('lock-screen').classList.contains('hidden'), null, { timeout: 8000 });
 }
 
 // Bridge Apps Script finto: lento come quello vero, con controllo di versione su writeCatalog
@@ -92,4 +98,4 @@ function createFakeBridge({ delay = 0 } = {}) {
   return { drive, attach };
 }
 
-module.exports = { APP_DIR, BRIDGE_URL, FOLDER_URL, startServer, waitFor, unlock, sleep, createFakeBridge };
+module.exports = { APP_DIR, BRIDGE_URL, FOLDER_URL, startServer, waitFor, unlock, sleep, createFakeBridge, PASSWORD };

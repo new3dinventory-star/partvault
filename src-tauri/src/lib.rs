@@ -1,10 +1,12 @@
 mod bambu;
+mod certificati;
 mod mqtt;
 #[cfg(desktop)]
 mod updater;
 
 use bambu::{BambuManager, BambuPrinterConfig, BambuPrinterSnapshot};
 use base64::Engine;
+use certificati::Certificati;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -44,6 +46,19 @@ async fn bambu_reconnect_printer(
     mgr: State<'_, Arc<BambuManager>>,
     printer_id: String,
 ) -> Result<bool, String> {
+    Ok(mgr.reconnect_printer(app, printer_id).await)
+}
+
+/// "È la mia stampante": dimentica il certificato di prima e si ricollega, memorizzando quello nuovo.
+#[tauri::command]
+async fn bambu_trust_certificate(
+    app: AppHandle,
+    mgr: State<'_, Arc<BambuManager>>,
+    certs: State<'_, Certificati>,
+    printer_id: String,
+) -> Result<bool, String> {
+    let serial = mgr.serial_of(&printer_id).await.ok_or("Stampante non collegata")?;
+    certs.dimentica(&serial)?;
     Ok(mgr.reconnect_printer(app, printer_id).await)
 }
 
@@ -204,6 +219,7 @@ pub fn run() {
             bambu_sync_printers,
             bambu_get_snapshot,
             bambu_reconnect_printer,
+            bambu_trust_certificate,
             send_native_notification,
             open_3mf_in_bambu_connect,
             open_3mf_in_system_app,
@@ -217,6 +233,9 @@ pub fn run() {
             updater::updater_install
         ])
         .setup(|app| {
+            let dir = app.path().app_config_dir()?;
+            app.manage(Certificati::new(dir.join("certificati_stampanti.json")));
+
             let open_item = MenuItem::with_id(app, "open", "Apri PartVault Studio", true, None::<&str>)?;
             let quit_item = MenuItem::with_id(app, "quit", "Esci da PartVault", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&open_item, &quit_item])?;

@@ -178,18 +178,7 @@ async function openSettings(page) {
   await page.waitForTimeout(400);
 }
 
-async function unlock(page) {
-  await page.waitForTimeout(500);
-  await page.evaluate(() => {
-    const ls = document.getElementById('lock-screen');
-    if (!ls || ls.classList.contains('hidden')) return;
-    const i = document.getElementById('lock-pin-input');
-    i.readOnly = false;
-    i.value = '1234';
-    document.getElementById('lock-form').requestSubmit();
-  });
-  await page.waitForTimeout(500);
-}
+const { unlock } = require('./helpers.js');
 
 async function runSync(page, bridge) {
   const before = bridge.drive.log.length;
@@ -380,7 +369,7 @@ async function relabelModalText(page) {
     check(rebuiltLocal && rebuiltLocal.revision === 'Rev. D' && rebuiltLocal.revisionId === revD.id, 'Bridge 9.2.0: ricostruzione dai file locali, file ricollegato a Rev. D');
     check(bridge.drive.log.filter((a) => a === 'listProjectFiles').length === listCalls, 'Bridge 9.2.0: nessuna chiamata listProjectFiles');
     const status = await ipad.page.evaluate(() => document.getElementById('bridge-version-status').textContent);
-    check(/9\.2\.0/.test(status) && /9\.4\.0/.test(status), 'Impostazioni: avviso versione Bridge → "' + status + '"');
+    check(/9\.2\.0/.test(status) && /9\.8\.0/.test(status), 'Impostazioni: avviso versione Bridge → "' + status + '"');
 
     const errs = [].concat(pc.page.errors, ipad.page.errors);
     check(errs.length === 0, 'nessun errore JavaScript' + (errs.length ? ': ' + errs.join(' | ') : ''));
