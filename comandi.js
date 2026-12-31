@@ -8,7 +8,7 @@
   const {
     $, state, Accesso, ATT, closeModal, debounce, displayProjectStatus, formatMoney, getActiveFilaments, getActiveQueueJobs,
     getFilamentSpoolMetrics, getPartMaterial, normalizeFilamentAvailability, openCatalogPdfModal, openClientModal, openEditor, openFilamentModal,
-    openModal, openQueueModal, openWeighSpoolModal, showToast
+    openModal, openWeighSpoolModal, showToast
   } = A;
 
   // ---------- COMMAND PALETTE (macOS / Linear Style — Ctrl+K) ----------
@@ -21,18 +21,18 @@
     const actions = [];
     if (!state.clientMode) {
       actions.push(
-        { id: 'act-new-part', group: 'Azioni rapide', title: 'Nuovo ricambio', sub: 'Crea un nuovo ricambio in magazzino', badge: 'N', run: () => openEditor(null) },
+        { id: 'act-new-part', group: 'Azioni rapide', title: 'Nuovo progetto', sub: 'La scheda di un pezzo: foto, file 3D, costi, prezzo', badge: 'N', run: () => openEditor(null) },
         { id: 'act-misura', group: 'Azioni rapide', title: 'Pezzo su misura', sub: 'Boccole, pulegge, tappi: dalle misure al file da stampare', badge: '3D', run: () => window.PVPezzi.apri() },
-        { id: 'act-new-job', group: 'Azioni rapide', title: 'Nuovo ordine in coda di stampa', sub: 'Pianifica un pezzo da stampare per un cliente', badge: 'Coda', run: () => openQueueModal(null, null) },
+        { id: 'act-new-job', group: 'Azioni rapide', title: 'Nuovo ordine', sub: 'Uno o più pezzi, dallo scaffale o da stampare', badge: 'Ordine', run: () => A.apriOrdine() },
         { id: 'act-smart-spool', group: 'Azioni rapide', title: 'Riconosci bobina', sub: 'Con una foto dell\'etichetta, un codice o un tag NFC', badge: 'Foto', run: () => { if (window.PVSpoolRecognizer) window.PVSpoolRecognizer.open({ tab: 'local' }); } },
-        { id: 'act-new-fil', group: 'Azioni rapide', title: 'Nuova bobina in libreria', sub: 'Registra una bobina con codice Modello-Tipo-Colore', badge: 'Bobina', run: () => openFilamentModal(null, false) },
+        { id: 'act-new-fil', group: 'Azioni rapide', title: 'Nuova bobina', sub: 'Una sigla sua, i grammi, dove sta', badge: 'Bobina', run: () => openFilamentModal(null, false) },
         { id: 'act-cat-pdf', group: 'Azioni rapide', title: 'Esporta Listino Catalogo PDF', sub: 'Genera catalogo commerciale multi-pagina filtrato', badge: 'PDF', run: () => openCatalogPdfModal() },
         { id: 'act-sync', group: 'Azioni rapide', title: 'Sincronizza Google Drive Ora', sub: 'Allinea catalogo, filamenti, coda e file per marca', badge: 'Drive', run: () => A.runDriveSyncFlow({ silent: false, checkMetaFirst: false }) },
         { id: 'act-client-mode', group: 'Azioni rapide', title: 'Attiva Vista Cliente', sub: 'Oscura costi interni, tempi e note riservate', badge: 'Showroom', run: () => { A.setClientMode(true); showToast('Vista Cliente attiva.', 'info'); } },
         { id: 'act-nav-dash', group: 'Navigazione', title: 'Vai alla Dashboard', sub: 'Oggi in officina: ordini, scorte, bobine', badge: 'Alt+0', run: () => A.switchView('dashboard') },
-        { id: 'act-nav-cat', group: 'Navigazione', title: 'Vai a Ricambi', sub: 'Vista principale ricambi', badge: 'Alt+1', run: () => A.switchView('catalog') },
+        { id: 'act-nav-cat', group: 'Navigazione', title: 'Vai a Progetti', sub: 'Le schede di tutti i pezzi', badge: 'Alt+1', run: () => A.switchView('catalog') },
         { id: 'act-nav-queue', group: 'Navigazione', title: 'Vai a Ordini & Stampa', sub: 'Registro ordini e coda di stampa', badge: 'Alt+2', run: () => A.switchView('queue') },
-        { id: 'act-nav-fil', group: 'Navigazione', title: 'Vai a Libreria filamenti', sub: 'Bobine, residui in grammi e link acquisto', badge: 'Alt+3', run: () => A.switchView('filaments') },
+        { id: 'act-nav-fil', group: 'Navigazione', title: 'Vai alle bobine', sub: 'Magazzino: grammi, posizione, da riordinare', badge: 'Alt+3', run: () => A.switchView('filaments') },
         { id: 'act-nav-assets', group: 'Navigazione', title: 'Vai a Archivio Media', sub: 'Bundle unificati e tabella DB completa', badge: 'Alt+4', run: () => A.switchView('assets') },
         { id: 'act-nav-set', group: 'Navigazione', title: 'Vai a Impostazioni', sub: 'Drive, stampanti, manutenzione e password', badge: 'Alt+5', run: () => A.switchView('settings') }
       );
@@ -65,7 +65,7 @@
         title: p.name,
         sub: [p.model ? `${p.brand} · ${p.model}` : p.brand, getPartMaterial(p), p.price !== '' && p.price !== null ? formatMoney(p.price) : ''].filter(Boolean).join(' · '),
         badge: displayProjectStatus(p.status),
-        secondaryAction: !state.clientMode ? { label: '+ Coda', run: () => openQueueModal(null, p.id) } : null,
+        secondaryAction: !state.clientMode ? { label: 'Ordina', run: () => A.apriOrdine({ pezzi: [{ partId: p.id }] }) } : null,
         run: () => (state.clientMode ? openClientModal(p.id) : openEditor(p.id))
       });
     }
@@ -82,7 +82,7 @@
         const st = normalizeFilamentAvailability(f.availability);
         items.push({
           id: 'fil-' + f.id,
-          group: 'Libreria filamenti',
+          group: 'Bobine',
           code: f.code,
           colorHex: f.colorHex || '#6b7280',
           title: `${f.model}${f.type ? ' · ' + f.type : ''} — ${f.colorName}`,
@@ -96,18 +96,18 @@
       // 4. Ordini in Coda (Attivi)
       const matchedJobs = getActiveQueueJobs()
         .filter((j) => j.status !== 'Completato')
-        .filter((j) => match(`${j.partId} ${j.partName} ${j.client} ${j.status} ${j.notes}`))
+        .filter((j) => match(`${j.partId} ${j.partName} ${j.client} ${j.orderRef} ${j.clientRef || ''} ${j.status} ${j.notes}`))
         .slice(0, q ? 6 : 3);
 
       for (const j of matchedJobs) {
         items.push({
           id: 'job-' + j.id,
-          group: 'Ordini & Stampa',
+          group: 'Ordini',
           code: j.partId,
           title: `${j.partName || j.partId} (×${j.qty || 1})`,
-          sub: [j.client ? `Cliente: ${j.client}` : '', j.status].filter(Boolean).join(' · '),
+          sub: [j.client || 'Magazzino', j.orderRef, j.status].filter(Boolean).join(' · '),
           badge: j.status,
-          run: () => { A.switchView('queue'); openQueueModal(j.id); }
+          run: () => A.vediOrdine(j.id)
         });
       }
     }

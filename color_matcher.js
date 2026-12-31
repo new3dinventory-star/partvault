@@ -1289,8 +1289,7 @@ window.PVColorMatcher = (() => {
   // ---------------------------------------------------------------------------
   function openLocalFilamentInStudio(code) {
     if (!code) return;
-    const tabBtn = document.querySelector('#main-nav-tabs [data-view="filaments"]');
-    if (tabBtn) tabBtn.click();
+    if (window.PVApp) window.PVApp.switchView('filaments');
     setTimeout(() => {
       const inp = $('search-input');
       if (!inp) return;
@@ -1311,8 +1310,7 @@ window.PVColorMatcher = (() => {
   }
 
   function addSpoolmanItemToStudio(it) {
-    const tabBtn = document.querySelector('#main-nav-tabs [data-view="filaments"]');
-    if (tabBtn) tabBtn.click();
+    if (window.PVApp) window.PVApp.switchView('filaments');
     setTimeout(() => {
       const newBtn = $('btn-new-filament');
       if (newBtn) newBtn.click();

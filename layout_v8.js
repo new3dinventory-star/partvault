@@ -12,7 +12,7 @@
   const mqPhone = window.matchMedia('(max-width: 760px)');
 
   const SUMMARY_ID = 'part-summary-modal';
-  const VIEWS = ['dashboard', 'catalog', 'queue', 'filaments', 'assets', 'settings'];
+  const VIEWS = ['dashboard', 'catalog', 'queue', 'magazzino', 'assets', 'settings'];
 
   function summaryOpen() {
     const m = $(SUMMARY_ID);
@@ -97,7 +97,6 @@
   // Pulsanti a sola icona nella rail desktop: nome accessibile ed etichetta al passaggio.
   function labelRail() {
     const tips = {
-      'btn-new-part': 'Nuovo ricambio (N)',
       'btn-showroom-enter': 'Vista Cliente',
       'btn-sync-now': 'Sincronizza con Google Drive',
       'btn-theme-toggle': 'Cambia tema chiaro / scuro',
@@ -169,20 +168,6 @@
     });
   }
 
-  // Telefono: "Listino PDF" sale sulla riga del riepilogo, così sopra le foto resta una riga in meno.
-  function dockPhone() {
-    const pdf = $('btn-open-catalog-pdf');
-    const bar = $('catalog-summary-bar');
-    if (!pdf || !bar) return;
-    if (!pdf.dataset.casa) {
-      pdf.dataset.casa = '1';
-      dockPhone.anchor = document.createComment('listino');
-      pdf.before(dockPhone.anchor);
-    }
-    if (mqPhone.matches) { if (pdf.parentElement !== bar) bar.appendChild(pdf); }
-    else if (pdf.parentElement === bar) dockPhone.anchor.after(pdf);
-  }
-
   function init() {
     const modal = $(SUMMARY_ID);
     if (modal) new MutationObserver(syncDetailState).observe(modal, { attributes: true, attributeFilter: ['class'] });
@@ -212,12 +197,10 @@
       if (sec) new MutationObserver(syncView).observe(sec, { attributes: true, attributeFilter: ['class'] });
     });
     new MutationObserver(syncDetailState).observe(document.body, { attributes: true, attributeFilter: ['class'] });
-    const onMq = () => { syncDetailState(); dockPhone(); };
-    if (mqDesk.addEventListener) { mqDesk.addEventListener('change', onMq); mqPhone.addEventListener('change', onMq); }
+    mqDesk.addEventListener('change', syncDetailState);
     bindKeys();
     syncView();
     syncDetailState();
-    dockPhone();
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);

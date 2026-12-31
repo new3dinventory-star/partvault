@@ -487,7 +487,7 @@ window.PVBambuBridge = (() => {
     const part = (window.PVApp.parts() || []).find((p) => p.id === partId);
     const ref3D = part ? window.PVApp.getFirst3DFileRef(part) : null;
     if (!ref3D) {
-      alert('Questo ricambio non ha un file .3mf / 3D allegato.');
+      alert('Questo progetto non ha un file .3mf / 3D allegato.');
       return;
     }
     const rec = await window.PVApp.getPartFileBlob(ref3D.id);

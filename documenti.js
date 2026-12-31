@@ -49,6 +49,7 @@
       f.pricePerKg !== '' && f.pricePerKg !== null && !isNaN(Number(f.pricePerKg)) ? `${formatMoney(f.pricePerKg)}/kg` : ''
     ].filter(Boolean);
     return {
+      bobina: f.id,
       qrValue: f.code,
       topLine: `${company} · ${normalizeFilamentAvailability(f.availability).toUpperCase()}${gradeTag}`,
       codeLine: f.code,
@@ -89,10 +90,35 @@
     if (!req || !req.items || req.items.length === 0) return;
     const fmtKey = req.format && req.format !== 'a4' ? req.format : '50x30';
     const spec = THERMAL_FORMATS[fmtKey] || THERMAL_FORMATS['50x30'];
-    const company = state.settings.companyName || 'PartVault Studio';
-    const sample = req.kind === 'filament'
-      ? mapFilamentToLabelItem(req.items[0], company)
-      : mapPartToLabelItem(req.items[0], company);
+    const files = [];
+    for (const it of req.items.slice(0, 30)) {
+      const f = await etichettaPng(it, spec, fmtKey);
+      if (!f) { showToast('Impossibile generare l\'immagine PNG dell\'etichetta.', 'error'); return; }
+      files.push(f);
+    }
+    A.etichetteFatte(req.items.map((x) => x.bobina).filter(Boolean));
+
+    // Sul telefono si passano direttamente all'app della stampante di etichette (Niimbot, Brother, Phomemo)
+    if (navigator.share && navigator.canShare && navigator.canShare({ files })) {
+      try {
+        await navigator.share({ title: files.length === 1 ? `Etichetta ${req.items[0].codeLine}` : `${files.length} etichette`, files });
+        return;
+      } catch (err) {
+        if (err && err.name === 'AbortError') return;
+      }
+    }
+    for (const f of files) {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(f);
+      a.download = f.name;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+      if (files.length > 1) await new Promise((r) => setTimeout(r, 120));
+    }
+    showToast(files.length === 1 ? 'Etichetta PNG salvata.' : `${files.length} etichette PNG salvate.`, 'success');
+  }
+
+  async function etichettaPng(sample, spec, fmtKey) {
 
     const scale = 12; // ~300 DPI (50x30mm -> 600x360px)
     const W = Math.round(spec.w * scale);
@@ -172,33 +198,9 @@
     drawWrapped(sample.metaLine, tx, curY, maxW, 24, 3, '500 20px system-ui, -apple-system, sans-serif', '#333333');
 
     const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
-    if (!blob) {
-      showToast('Impossibile generare l\'immagine PNG dell\'etichetta.', 'error');
-      return;
-    }
-
+    if (!blob) return null;
     const safeCode = String(sample.codeLine || 'etichetta').replace(/[^a-zA-Z0-9_-]/g, '_');
-    const fileName = `PartVault_${safeCode}_${fmtKey}.png`;
-
-    // On mobile PWA, prefer native share sheet so the user can send straight to Niimbot / Brother / Phomemo app
-    if (!Platform.isExtension && navigator.share) {
-      try {
-        const pngFile = new File([blob], fileName, { type: 'image/png' });
-        if (navigator.canShare && navigator.canShare({ files: [pngFile] })) {
-          await navigator.share({ title: `Etichetta ${sample.codeLine}`, files: [pngFile] });
-          return;
-        }
-      } catch (err) {
-        if (err && err.name === 'AbortError') return;
-      }
-    }
-
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = fileName;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 2500);
-    showToast(`Etichetta PNG (${W}×${H} px) salvata!`, 'success');
+    return new File([blob], `PartVault_${safeCode}_${fmtKey}.png`, { type: 'image/png' });
   }
 
   function openLabelPrintModal(kind, items) {
@@ -235,7 +237,7 @@
     if (fmtKey === 'a4') {
       const header = document.createElement('div');
       header.className = 'print-header';
-      const titleLbl = req.kind === 'filament' ? 'Etichette Libreria filamenti QR' : 'Etichette Magazzino QR';
+      const titleLbl = req.kind === 'filament' ? 'Etichette delle bobine' : 'Etichette dei pezzi';
       header.innerHTML = `<div class="print-company"></div><div class="print-meta">${titleLbl} · ${today}<br>${req.items.length} etichette</div>`;
       A.appendPrintBrandBlock(header, company);
       sheet.appendChild(header);
@@ -301,6 +303,7 @@
     }
 
     closeModal('label-print-modal');
+    A.etichetteFatte(req.items.map((x) => x.bobina).filter(Boolean));
     const onAfterPrint = () => {
       cleanupDynamicPrintPageStyle();
       window.removeEventListener('afterprint', onAfterPrint);
@@ -703,7 +706,7 @@
   async function generateCatalogPdf() {
     const list = getCatalogPdfParts();
     if (list.length === 0) {
-      showToast('Nessun ricambio corrisponde ai filtri del listino.', 'info');
+      showToast('Nessun progetto corrisponde ai filtri del listino.', 'info');
       return;
     }
 

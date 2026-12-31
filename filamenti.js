@@ -6,9 +6,9 @@
   'use strict';
   const A = window.PVInterno;
   const {
-    $, state, chiudiModulo, closeModal, debounce, filamentAvailabilityBadgeClass, filamentToken, findFilamentById, formatMoney,
+    $, state, chiudiModulo, closeModal, debounce, filamentAvailabilityBadgeClass, findFilamentById, formatMoney,
     generateFilamentCode, getActiveFilaments, getFilamentSpoolMetrics, getPartMaterial, leggiCampi, mapFilamentToLabelItem, markPendingSync,
-    markSelfStorageWrite, nextFilamentAvailability, normalizeFilamentAvailability, openLabelPrintModal, openModal, randomFileId, renderCatalog,
+    markSelfStorageWrite, nomeFilamento, normalizeFilamentAvailability, openLabelPrintModal, openModal, randomFileId, renderCatalog,
     renderFilamentAvailabilityAlert, renderQueueView, sanitizeExternalUrl, segnaModulo, setEditorDirty, showConfirm, showToast, unaVolta
   } = A;
 
@@ -23,10 +23,6 @@
   function filamentGroupKey(f) {
     if (!f) return '';
     return [normFilKeyPart(f.model), normFilKeyPart(f.type), normFilKeyPart(f.colorName) || normFilKeyPart(f.colorHex)].join('|');
-  }
-
-  function filamentBaseCode(code) {
-    return String(code || '').replace(/-\d{2}$/, '');
   }
 
   const SPOOL_STATE_RANK = { 'in-uso': 0, 'aperta': 1, 'sigillata': 2, 'esaurita': 3 };
@@ -82,10 +78,10 @@
       }
       remaining = Math.round(remaining * 10) / 10;
       const level = remaining <= 0 ? 'err' : (remaining <= threshold ? 'warn' : 'ok');
-      const codes = rows.map((r) => String(r.f.code || '')).filter(Boolean).sort((a, b) => a.length - b.length || a.localeCompare(b));
       groups.push({
         key, rows, rep,
-        code: filamentBaseCode(codes[0] || rep.code),
+        nome: nomeFilamento(rep),
+        code: rep.code || '',
         model: rep.model || '', type: rep.type || '', colorName: rep.colorName || '', colorHex: rep.colorHex || '#6b7280',
         remaining, initial, threshold, level,
         pct: initial > 0 ? Math.max(0, Math.min(100, Math.round((remaining / initial) * 100))) : 0,
@@ -117,8 +113,8 @@
   // Come getFilamentSpoolMetrics, ma sommando tutte le bobine dello stesso filamento
   function getFilamentGroupMetrics(fil) {
     const g = fil ? getFilamentGroupOf(fil.id) : null;
-    if (!g) return Object.assign({ code: fil ? fil.code : '', count: 1 }, getFilamentSpoolMetrics(fil));
-    return { initial: g.initial, remaining: g.remaining, threshold: g.threshold, tare: null, pct: g.pct, level: g.level, code: g.code, count: g.active || g.count };
+    if (!g) return Object.assign({ code: fil ? fil.code : '', nome: fil ? nomeFilamento(fil) : '', count: 1 }, getFilamentSpoolMetrics(fil));
+    return { initial: g.initial, remaining: g.remaining, threshold: g.threshold, tare: null, pct: g.pct, level: g.level, code: g.code, nome: g.nome, count: g.active || g.count };
   }
 
   // Ordine di consumo: prima la bobina "in uso" scelta dall'operatore, poi quella collegata,
@@ -151,7 +147,7 @@
       }
     }
     await saveFilamentsToStorage(true);
-    if (state.activeView === 'filaments') renderFilamentsView();
+    if (A.vistaBobine()) renderFilamentsView();
     showToast(`Bobina ${f.code} impostata come "in uso".`, 'success');
   }
 
@@ -167,11 +163,14 @@
         f.remainingGrams = st === 'Esaurito' ? 0 : st === 'In esaurimento' ? 120 : 1000;
       }
     }
-    state.filaments = list;
+    const r = window.PVSigle.separaDoppioni(list);
+    state.filaments = r.bobine;
+    if (r.cambiate.length) await Platform.setStorage('filaments_v1', state.filaments);
   }
 
   async function saveFilamentsToStorage(triggerSync = true) {
     markSelfStorageWrite();
+    state.filaments = window.PVSigle.separaDoppioni(state.filaments).bobine;
     await Platform.setStorage('filaments_v1', state.filaments);
     A.updateNavCounts();
     refreshFilamentPickerOptions();
@@ -250,7 +249,7 @@
   // v9.3.18: i selettori elencano un FILAMENTO per riga (non ogni bobina). Il valore resta l'id di
   // una bobina del gruppo: quella già collegata se c'è, altrimenti la bobina di riferimento.
   function fillFilamentGroupOptions(selectEl, spools, prevId) {
-    const groups = buildFilamentGroups(spools).sort((a, b) => a.code.localeCompare(b.code, 'it'));
+    const groups = buildFilamentGroups(spools).sort((a, b) => a.type.localeCompare(b.type, 'it') || a.nome.localeCompare(b.nome, 'it'));
     for (const g of groups) {
       const opt = document.createElement('option');
       const hasPrev = prevId && g.rows.some((r) => r.f.id === prevId);
@@ -258,7 +257,7 @@
       const tPart = g.type ? ` · ${g.type}` : '';
       const nPart = g.active > 1 ? ` · ${g.active} bobine` : '';
       const stPart = g.level === 'err' ? ' [FINITO]' : g.level === 'warn' ? ' [SOTTO SCORTA]' : (g.ordered ? ' [IN ORDINE]' : '');
-      opt.textContent = `[${g.code}] ${g.model}${tPart} — ${g.colorName} (${Math.round(g.remaining)} g${nPart})${stPart}`;
+      opt.textContent = `${g.model}${tPart} — ${g.colorName} (${Math.round(g.remaining)} g${nPart})${stPart}`;
       selectEl.appendChild(opt);
     }
     return groups;
@@ -356,7 +355,7 @@
 
     const mSel = $('fil-model-filter');
     const prevM = state.filModelFilter;
-    mSel.innerHTML = '<option value="">Tutti i modelli</option>';
+    mSel.innerHTML = '<option value="">Tutte le marche</option>';
     for (const m of models) {
       const o = document.createElement('option');
       o.value = m; o.textContent = m;
@@ -367,7 +366,7 @@
 
     const lSel = $('fil-location-filter');
     const prevL = state.filLocationFilter;
-    lSel.innerHTML = '<option value="">Tutte le ubicazioni</option>';
+    lSel.innerHTML = '<option value="">Ovunque</option>';
     for (const l of locs) {
       const o = document.createElement('option');
       o.value = l; o.textContent = l;
@@ -406,6 +405,7 @@
       if (reorderKeys) {
         if (!reorderKeys.has(filamentGroupKey(f))) return false;
       } else if (state.filAvailabilityFilter !== 'all' && st !== state.filAvailabilityFilter) return false;
+      if (state.filFamiglia && famiglia(f.type) !== state.filFamiglia) return false;
       if (state.filTypeFilter && (f.type || '').trim() !== state.filTypeFilter) return false;
       if (state.filModelFilter && (f.model || '').trim() !== state.filModelFilter) return false;
       if (state.filColorFilter && normalizeColorKey(f.colorName) !== state.filColorFilter) return false;
@@ -418,6 +418,7 @@
         if (pvSearch && typeof pvSearch.scoreFields === 'function') {
           const sc = pvSearch.scoreFields(qRaw, [
             { text: f.code, weight: 4.5 },
+            { text: f.codicePrima, weight: 3 },
             { text: f.barcode, weight: 4.0 },
             { text: f.model, weight: 2.8 },
             { text: f.type, weight: 2.5 },
@@ -438,46 +439,8 @@
       return true;
     });
 
-    const availRank = { 'Esaurito': 0, 'In esaurimento': 1, 'In ordine': 2, 'Disponibile': 3 };
-    list.sort((a, b) => {
-      if (scoreMap) {
-        const dScore = (scoreMap.get(b.id) || 0) - (scoreMap.get(a.id) || 0);
-        if (Math.abs(dScore) > 0.5) return dScore;
-      }
-      switch (state.filSortBy) {
-        case 'grade-desc': {
-          const ga = normalizeReliabilityGrade(a.reliabilityGrade);
-          const gb = normalizeReliabilityGrade(b.reliabilityGrade);
-          const sa = ga ? GRADE_META[ga].score : 0;
-          const sb = gb ? GRADE_META[gb].score : 0;
-          if (sb !== sa) return sb - sa;
-          return (a.code || '').localeCompare(b.code || '', 'it');
-        }
-        case 'avail-asc':
-          return (availRank[normalizeFilamentAvailability(a.availability)] ?? 9) -
-                 (availRank[normalizeFilamentAvailability(b.availability)] ?? 9) ||
-                 (a.code || '').localeCompare(b.code || '', 'it');
-        case 'model-asc': return (a.model || '').localeCompare(b.model || '', 'it');
-        case 'type-asc': return (a.type || '').localeCompare(b.type || '', 'it');
-        case 'color-asc': return (a.colorName || '').localeCompare(b.colorName || '', 'it');
-        case 'location-asc': return (a.location || '').localeCompare(b.location || '', 'it');
-        case 'updated-desc': return (Date.parse(b.updatedAt || 0) || 0) - (Date.parse(a.updatedAt || 0) || 0);
-        case 'code-asc':
-        default:
-          return (a.code || '').localeCompare(b.code || '', 'it');
-      }
-    });
+    if (scoreMap) list.sort((a, b) => (scoreMap.get(b.id) || 0) - (scoreMap.get(a.id) || 0));
     return list;
-  }
-
-  function syncFilamentKpiActiveUI() {
-    const row = $('fil-kpi-row');
-    if (!row) return;
-    row.querySelectorAll('[data-fil-kpi]').forEach((btn) => {
-      const isAct = btn.dataset.filKpi === state.filAvailabilityFilter;
-      btn.classList.toggle('kpi-active', isAct);
-      btn.setAttribute('aria-pressed', isAct ? 'true' : 'false');
-    });
   }
 
   function renderFilamentFilterChips() {
@@ -485,25 +448,15 @@
     if (!bar) return;
     bar.innerHTML = '';
     const chips = [];
-    if (state.filAvailabilityFilter !== 'all') {
-      chips.push({
-        label: `Stato: ${state.filAvailabilityFilter === 'reorder' ? 'Da riordinare' : state.filAvailabilityFilter}`,
-        clear: () => {
-          state.filAvailabilityFilter = 'all';
-          $('fil-availability-filters').querySelectorAll('.seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.favail === 'all'));
-          renderFilamentsView();
-        }
-      });
-    }
     if (state.filTypeFilter) {
       chips.push({
-        label: `Tipo: ${state.filTypeFilter}`,
+        label: state.filTypeFilter,
         clear: () => { state.filTypeFilter = ''; $('fil-type-filter').value = ''; renderFilamentsView(); }
       });
     }
     if (state.filModelFilter) {
       chips.push({
-        label: `Modello: ${state.filModelFilter}`,
+        label: state.filModelFilter,
         clear: () => { state.filModelFilter = ''; $('fil-model-filter').value = ''; renderFilamentsView(); }
       });
     }
@@ -547,26 +500,6 @@
     }
   }
 
-  async function cycleFilamentAvailability(filId, forcedVal = null) {
-    const f = findFilamentById(filId);
-    if (!f) return;
-    const prev = f.availability;
-    const next = forcedVal || nextFilamentAvailability(f.availability);
-    f.availability = next;
-    f.updatedAt = new Date().toISOString();
-    f.updatedBy = state.settings.operatorName || 'Operatore';
-    await saveFilamentsToStorage(true);
-    renderFilamentsView();
-    if (forcedVal) {
-      showToast(`Filamento ${f.code} ripristinato su "${next}".`, 'info');
-    } else {
-      showToast(`Filamento ${f.code}: "${next}".`, 'success', {
-        label: 'Annulla',
-        onClick: () => cycleFilamentAvailability(filId, prev)
-      });
-    }
-  }
-
   // ---------- FILAMENT RELIABILITY TARGET A–F ENGINE (v4.3) ----------
   const RELIABILITY_GRADES = ['A', 'B', 'C', 'D', 'E', 'F'];
   const GRADE_META = {
@@ -606,23 +539,6 @@
     if (desc) {
       desc.textContent = g ? `(Target ${g} — ${GRADE_META[g].label})` : '(Target A–F · opzionale)';
     }
-  }
-
-  async function cycleFilamentReliabilityGrade(filId) {
-    const f = findFilamentById(filId);
-    if (!f) return;
-    const cur = normalizeReliabilityGrade(f.reliabilityGrade);
-    const seq = ['', 'A', 'B', 'C', 'D', 'E', 'F'];
-    const next = seq[(seq.indexOf(cur) + 1) % seq.length];
-    f.reliabilityGrade = next;
-    f.updatedAt = new Date().toISOString();
-    f.updatedBy = state.settings.operatorName || 'Operatore';
-    await saveFilamentsToStorage(true);
-    renderFilamentsView();
-    showToast(
-      next ? `Affidabilità ${f.code}: Target ${next} (${GRADE_META[next].label}).` : `Affidabilità ${f.code} rimossa.`,
-      'info'
-    );
   }
 
   function renderBrandReliabilityPanel(activeFilaments) {
@@ -752,58 +668,142 @@
     return (0.299 * r + 0.587 * g + 0.114 * b) > 160;
   }
 
-  function buildSpoolDots(g, max = 8) {
-    const wrap = fgEl('span', 'fs-dots');
-    const rows = g.rows.slice(0, max);
-    for (const r of rows) {
-      const d = fgEl('span', 'fs-dot is-' + r.state);
-      d.style.setProperty('--p', `${r.state === 'esaurita' ? 0 : r.m.pct}%`);
-      d.title = `${r.f.code || ''} · ${SPOOL_STATE_LABEL[r.state]} · ${Math.round(r.m.remaining)} g`;
-      wrap.appendChild(d);
-    }
-    if (g.rows.length > max) wrap.appendChild(fgEl('span', 'fs-dots-more', `+${g.rows.length - max}`));
-    wrap.setAttribute('aria-label', `${g.active} bobine attive su ${g.count}`);
-    return wrap;
+  // PLA Basic, PLA Matte e PLA+ sono tutti PLA: per filtrare basta la famiglia
+  function famiglia(tipo) {
+    const t = String(tipo || '').toUpperCase();
+    if (/NYLON|PAHT|^PA\d*\b|^PA-/.test(t)) return 'PA';
+    const m = /PETG|PCTG|PET|PLA|ABS|ASA|TPU|TPE|PVA|PVB|BVOH|HIPS|PPS|PP|PEEK|PC/.exec(t);
+    return m ? (m[0] === 'TPE' ? 'TPU' : m[0]) : 'Altro';
   }
 
-  function buildFilamentShelfCard(g, idx) {
+  const quanteBobine = (g) => [
+    g.active ? `${g.active} ${g.active === 1 ? 'bobina' : 'bobine'}` : 'nessuna bobina',
+    g.sealed && g.active > 1 ? `${g.sealed} ${g.sealed === 1 ? 'sigillata' : 'sigillate'}` : '',
+    g.empty ? `${g.empty} ${g.empty === 1 ? 'finita' : 'finite'}` : ''
+  ].filter(Boolean).join(', ');
+  const problema = (g) => (g.level === 'err' ? fgEl('span', 'segno is-err', 'Finito') : g.level === 'warn' ? fgEl('span', 'segno is-warn', 'Sotto scorta') : g.ordered ? fgEl('span', 'segno is-info', 'In arrivo') : null);
+  function livello(pct, tono) {
+    const s = fgEl('span', 'livello' + (tono ? ` is-${tono}` : ''));
+    s.style.setProperty('--liv', `${Math.max(0, Math.min(100, pct))}%`);
+    return s;
+  }
+  // La bobina di quel colore: sempre piena, quanto ne resta lo dice la barra
+  function disco(g) {
+    const s = fgEl('span', 'fs-disco pv-bobina');
+    s.style.setProperty('--c', g.colorHex || '#6b7280');
+    s.style.setProperty('--q', '100');
+    s.setAttribute('aria-hidden', 'true');
+    return s;
+  }
+
+  function buildFilamentShelfCard(g) {
     const selected = state.filSelectedGroup === g.key;
-    const card = fgEl('button', 'fs-card' + (g.level !== 'ok' ? ' lvl-' + g.level : '') + (selected ? ' is-selected' : '') + (idx < 16 ? ' pv-card-enter' : ''));
+    const card = fgEl('button', 'fs-card' + (selected ? ' is-selected' : ''));
     card.type = 'button';
     card.dataset.groupKey = g.key;
     card.setAttribute('aria-pressed', selected ? 'true' : 'false');
-    if (idx < 16) card.style.setProperty('--stagger-i', String(idx));
-    card.style.setProperty('--c', g.colorHex || '#6b7280');
-
-    const band = fgEl('span', 'fs-band' + (hexInkIsDark(g.colorHex) ? ' ink-dark' : ''));
-    band.appendChild(fgEl('span', 'fs-type', g.type || 'Filamento'));
-    const flags = fgEl('span', 'fs-flags');
-    if (g.level === 'err') flags.appendChild(fgEl('span', 'fs-flag is-err', 'Finito'));
-    else if (g.level === 'warn') flags.appendChild(fgEl('span', 'fs-flag is-warn', 'Sotto scorta'));
-    if (g.ordered) flags.appendChild(fgEl('span', 'fs-flag is-info', 'In ordine'));
-    band.appendChild(flags);
-    const reel = fgEl('span', 'fs-reel pv-bobina');
-    reel.style.setProperty('--q', String(Math.round(g.pct || 0)));
-    reel.setAttribute('aria-hidden', 'true');
-    band.appendChild(reel);
-
-    const body = fgEl('span', 'fs-body');
-    body.appendChild(fgEl('span', 'fs-name', g.model || 'Senza marca'));
-    body.appendChild(fgEl('span', 'fs-color', g.colorName || g.code));
-    const foot = fgEl('span', 'fs-foot');
-    foot.append(fgEl('strong', 'fs-kg', formatFilamentGrams(g.remaining)), buildSpoolDots(g));
-    body.appendChild(foot);
-    const subBits = [];
-    if (g.active) subBits.push(`${g.active} ${g.active === 1 ? 'bobina' : 'bobine'}`);
-    if (g.sealed) subBits.push(`${g.sealed} ${g.sealed === 1 ? 'sigillata' : 'sigillate'}`);
-    if (g.empty) subBits.push(`${g.empty} ${g.empty === 1 ? 'finita' : 'finite'}`);
-    body.appendChild(fgEl('span', 'fs-sub', subBits.join(' · ')));
-    card.append(band, body);
+    const nome = fgEl('span', 'fs-nome');
+    nome.append(fgEl('strong', '', g.colorName || 'Colore non indicato'), fgEl('span', '', [g.type, g.model].filter(Boolean).join(', ')));
+    const su = fgEl('span', 'fs-su');
+    su.append(disco(g), nome);
+    const giu = fgEl('span', 'fs-giu');
+    const seg = problema(g);
+    giu.append(fgEl('b', 'fs-kg', formatFilamentGrams(g.remaining)), seg || fgEl('span', 'fs-quante', quanteBobine(g)));
+    card.append(su, giu, livello(g.pct, g.level === 'ok' ? '' : g.level));
     card.addEventListener('click', () => {
       if (state.filSelectedGroup === g.key) closeFilamentDetail();
       else openFilamentDetail(g.key);
     });
     return card;
+  }
+
+  // ---------- Tabella: una riga per filamento, che si apre sulle sue bobine ----------
+  const COLONNE = [
+    ['materiale', 'Materiale'], ['colore', 'Colore'], ['quantita', 'Quantità'], ['bobine', 'Bobine'], ['posizione', 'Dove'], ['prezzo', '€/kg'], ['', '']
+  ];
+  const ORDINI = {
+    materiale: (a, b) => famiglia(a.type).localeCompare(famiglia(b.type)) || a.type.localeCompare(b.type, 'it') || a.model.localeCompare(b.model, 'it') || a.colorName.localeCompare(b.colorName, 'it'),
+    colore: (a, b) => a.colorName.localeCompare(b.colorName, 'it') || a.type.localeCompare(b.type, 'it'),
+    quantita: (a, b) => a.remaining - b.remaining,
+    bobine: (a, b) => a.active - b.active,
+    posizione: (a, b) => (a.locations[0] || 'zzz').localeCompare(b.locations[0] || 'zzz', 'it', { numeric: true }),
+    prezzo: (a, b) => (a.pricePerKg ?? 1e9) - (b.pricePerKg ?? 1e9),
+    recenti: (a, b) => ultima(b) - ultima(a),
+    affidabilita: (a, b) => voto(b) - voto(a)
+  };
+  const ultima = (g) => Math.max(...g.rows.map((r) => Date.parse(r.f.updatedAt || 0) || 0));
+  const voto = (g) => (g.grade ? GRADE_META[g.grade].score : 0);
+  function ordinaFilamenti(gruppi) {
+    const f = ORDINI[state.filSortBy] || ORDINI.materiale;
+    const l = gruppi.slice().sort((a, b) => f(a, b) || ORDINI.materiale(a, b));
+    return state.filSortGiu ? l.reverse() : l;
+  }
+
+  function rigaFilamento(g) {
+    const aperta = state.filAperte.has(g.key);
+    const tr = fgEl('tr', 'ft-riga' + (aperta ? ' is-aperta' : ''));
+    tr.dataset.groupKey = g.key;
+    const td = (cls, ...x) => { const c = fgEl('td', cls); c.append(...x.filter((y) => y !== null && y !== undefined && y !== '')); return c; };
+    const apri = fgEl('button', 'ft-apri');
+    apri.type = 'button';
+    apri.setAttribute('aria-expanded', aperta ? 'true' : 'false');
+    const nome = fgEl('span');
+    nome.append(fgEl('strong', '', g.type || 'Filamento'), fgEl('small', '', g.model));
+    apri.append(fgEl('i', 'ft-freccia'), nome);
+    const colore = fgEl('span', 'ft-colore');
+    const c = fgEl('i');
+    c.style.background = g.colorHex || '#6b7280';
+    colore.append(c, g.colorName || '—');
+    const q = fgEl('span', 'ft-quanto');
+    q.append(fgEl('b', '', formatFilamentGrams(g.remaining)), livello(g.pct, g.level === 'ok' ? '' : g.level));
+    const az = fgEl('span', 'ft-azioni');
+    if (g.level !== 'ok' && g.purchaseUrl) {
+      const a = fgEl('a', 'btn btn-sm', 'Riordina');
+      a.href = g.purchaseUrl;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      az.append(a);
+    } else az.append(A.tasto('+ Bobina', 'btn btn-sm al-passaggio', () => openNewSpoolForGroup(g.key)));
+    az.append(A.tasto('⋯', 'btn btn-sm btn-ghost tasto-altro', (b) => openFilMenu(b, [
+      { label: 'Aggiungi una bobina', run: () => openNewSpoolForGroup(g.key) },
+      { label: 'Etichette QR', hint: 'Delle sue bobine', run: () => printFilamentQrLabels(g.rows.map((r) => r.f)) },
+      { label: `Affidabilità: ${g.grade || 'non valutata'}`, hint: 'Da A a F, tocca per cambiare', run: () => cycleFilamentGroupGrade(g.key) },
+      g.purchaseUrl ? { label: 'Pagina d\'acquisto', run: () => window.open(g.purchaseUrl, '_blank', 'noopener,noreferrer') } : null
+    ]), `Altre azioni per ${g.nome}`));
+    tr.append(td('', apri), td('', colore), td('ft-num', q), td('ft-bobine', quanteBobine(g)), td('ft-dove', g.locations.join(', ') || '—'), td('ft-num', g.pricePerKg !== null ? formatMoney(g.pricePerKg) : '—'), td('ft-fine', problema(g), az));
+    tr.addEventListener('click', (e) => {
+      if (e.target.closest('a, .ft-azioni')) return;
+      if (state.filAperte.has(g.key)) state.filAperte.delete(g.key); else state.filAperte.add(g.key);
+      renderFilamentsView();
+    });
+    return tr;
+  }
+  function rigaBobine(g) {
+    const tr = fgEl('tr', 'ft-dentro');
+    const td = fgEl('td');
+    td.colSpan = COLONNE.length;
+    const box = fgEl('div', 'fd-spools');
+    box.append(...g.rows.map((r) => buildDetailSpoolRow(g, r)));
+    td.append(box);
+    tr.append(td);
+    return tr;
+  }
+  function disegnaTestata() {
+    const tr = fgEl('tr');
+    for (const [id, nome] of COLONNE) {
+      const th = fgEl('th');
+      if (id) {
+        const su = state.filSortBy === id;
+        const b = A.tasto(nome, 'ordina-per' + (su ? ' active' : '') + (su && state.filSortGiu ? ' giu' : ''), () => {
+          if (state.filSortBy === id) state.filSortGiu = !state.filSortGiu; else { state.filSortBy = id; state.filSortGiu = false; }
+          renderFilamentsView();
+        });
+        th.setAttribute('aria-sort', su ? (state.filSortGiu ? 'descending' : 'ascending') : 'none');
+        th.append(b);
+      }
+      tr.append(th);
+    }
+    $('filaments-table-head').replaceChildren(tr);
   }
 
   // Menu contestuale leggero (usato da "⋯ Altro" e dalle righe bobina)
@@ -898,7 +898,7 @@
     sw.style.setProperty('--c', g.colorHex || '#6b7280');
     sw.style.setProperty('--q', String(Math.round(g.pct || 0)));
     const tt = fgEl('div', 'fd-title');
-    tt.append(fgEl('h3', '', `${g.model}${g.type ? ' ' + g.type : ''}`), fgEl('p', '', `${g.colorName} · ${g.code}`));
+    tt.append(fgEl('h3', '', `${g.model}${g.type ? ' ' + g.type : ''}`), fgEl('p', '', g.colorName));
     const close = fgEl('button', 'fd-close', '×');
     close.type = 'button';
     close.setAttribute('aria-label', 'Chiudi dettaglio');
@@ -921,12 +921,12 @@
       stat('A scaffale', formatFilamentGrams(g.remaining)),
       stat('Bobine', g.empty ? `${g.active} + ${g.empty} finite` : String(g.active)),
       stat('Costo', g.pricePerKg !== null ? `${formatMoney(g.pricePerKg)}/kg` : '—'),
-      stat('Ricambi', String(linked.length))
+      stat('Usato in', linked.length ? `${linked.length} ${linked.length === 1 ? 'progetto' : 'progetti'}` : '—')
     );
     panel.appendChild(stats);
 
     const acts = fgEl('div', 'fd-actions');
-    const add = fgEl('button', 'btn btn-sm btn-primary', '+ Bobina');
+    const add = fgEl('button', 'btn btn-sm', '+ Bobina');
     add.type = 'button';
     add.title = 'Registra una o più bobine nuove di questo filamento';
     add.addEventListener('click', () => openNewSpoolForGroup(g.key));
@@ -1008,9 +1008,8 @@
     dot.style.setProperty('--p', `${r.state === 'esaurita' ? 0 : r.m.pct}%`);
     const main = fgEl('div', 'fd-spool-main');
     const top = fgEl('div', 'fd-spool-top');
-    top.append(fgEl('strong', 'fd-spool-state', SPOOL_STATE_LABEL[r.state]), fgEl('strong', 'fd-spool-grams', `${Math.round(r.m.remaining)} g`));
+    top.append(fgEl('strong', 'fd-spool-code', f.code || '—'), fgEl('span', 'fd-spool-state', SPOOL_STATE_LABEL[r.state]), fgEl('strong', 'fd-spool-grams', `${Math.round(r.m.remaining)} g`));
     main.appendChild(top);
-    main.appendChild(fgEl('span', 'fd-spool-code', f.code || '—'));
     const meta = [];
     if (f.location) meta.push(f.location);
     if (f.purchaseDate) meta.push(`acquistata ${formatPurchaseDate(f.purchaseDate)}`);
@@ -1024,18 +1023,18 @@
     main.appendChild(track);
     const acts = fgEl('div', 'fd-spool-acts');
     if (r.state !== 'in-uso' && r.state !== 'esaurita') {
-      const use = fgEl('button', 'btn btn-xs', 'Usa');
+      const use = fgEl('button', 'btn btn-sm', 'Usa');
       use.type = 'button';
       use.title = 'Segna come bobina montata: i consumi partono da qui';
       use.addEventListener('click', () => setFilamentSpoolInUse(f.id));
       acts.appendChild(use);
     }
-    const more = fgEl('button', 'btn btn-xs fd-more-btn', '⋯');
+    if (r.state !== 'esaurita') acts.append(A.tasto('Pesa', 'btn btn-sm', () => openWeighSpoolModal({ mode: 'direct', filId: f.id }), 'Aggiorna i grammi pesando la bobina'));
+    const more = fgEl('button', 'btn btn-sm btn-ghost tasto-altro', '⋯');
     more.type = 'button';
     more.setAttribute('aria-label', `Altre azioni bobina ${f.code || ''}`);
     more.setAttribute('aria-haspopup', 'menu');
     more.addEventListener('click', () => openFilMenu(more, [
-      { label: 'Pesa sulla bilancia', hint: 'Aggiorna i grammi residui', run: () => openWeighSpoolModal({ mode: 'direct', filId: f.id }) },
       { label: 'Movimenti', hint: 'Consumi, pesate, stampe fallite', run: () => window.PVMagazzino.apriMovimenti('bobina', f.id) },
       { label: 'Stampa etichetta QR', run: () => printFilamentQrLabels([f]) },
       { label: 'Modifica bobina', hint: 'Dati, acquisto, ubicazione', run: () => openFilamentModal(f.id, false) }
@@ -1045,38 +1044,21 @@
     return row;
   }
 
-  function renderFilamentKpis(allGroups, active) {
-    const box = $('fil-kpis');
-    if (!box) return;
+  function renderFilamentKpis(allGroups) {
     const totG = allGroups.reduce((a, g) => a + g.remaining, 0);
     const totVal = allGroups.reduce((a, g) => a + g.value, 0);
-    const kgVals = allGroups.filter((g) => g.pricePerKg !== null && g.remaining > 0);
-    const avgKg = kgVals.length ? kgVals.reduce((a, g) => a + g.pricePerKg * g.remaining, 0) / kgVals.reduce((a, g) => a + g.remaining, 0) : null;
     const nReorder = allGroups.filter((g) => g.level !== 'ok').length;
     const nOrdered = allGroups.filter((g) => g.ordered).length;
-    const f = state.filAvailabilityFilter;
-    const tiles = [
-      { key: 'all', label: 'A scaffale', value: `${(totG / 1000).toLocaleString('it-IT', { maximumFractionDigits: 1 })} kg`, sub: `${allGroups.length} ${allGroups.length === 1 ? 'filamento' : 'filamenti'} · ${active.length} ${active.length === 1 ? 'bobina' : 'bobine'}` },
-      { key: null, label: 'Valore', value: totVal > 0 ? formatMoney(totVal) : '—', sub: avgKg !== null ? `media ${formatMoney(avgKg)}/kg` : 'aggiungi i prezzi' },
-      { key: 'reorder', label: 'Da riordinare', value: String(nReorder), sub: nReorder ? 'sotto scorta o finiti' : 'tutto in ordine', tone: nReorder ? 'warn' : '' },
-      { key: 'In ordine', label: 'In arrivo', value: String(nOrdered), sub: nOrdered ? 'riordini segnati' : 'nessun riordino', tone: nOrdered ? 'info' : '' }
-    ];
-    box.replaceChildren(...tiles.map((t) => {
-      const el = fgEl(t.key !== null ? 'button' : 'div', 'fil-kpi' + (t.tone ? ' is-' + t.tone : '') + (t.key !== null ? ' is-clickable' : '') + (t.key !== null && t.key !== 'all' && f === t.key ? ' is-active' : ''));
-      if (t.key !== null) {
-        el.type = 'button';
-        el.setAttribute('aria-pressed', f === t.key ? 'true' : 'false');
-        el.addEventListener('click', () => setFilAvailabilityFilter(f === t.key && t.key !== 'all' ? 'all' : t.key));
-      }
-      el.append(fgEl('small', '', t.label), fgEl('strong', '', t.value), fgEl('span', '', t.sub));
-      return el;
-    }));
+    A.disegnaNumeri($('mag-numeri'), [
+      { v: String(nReorder), t: 'da riordinare', tono: nReorder ? 'warn' : '', attivo: state.filAvailabilityFilter === 'reorder', fai: nReorder ? () => setFilAvailabilityFilter(state.filAvailabilityFilter === 'reorder' ? 'all' : 'reorder') : null },
+      nOrdered ? { v: String(nOrdered), t: 'in arrivo', attivo: state.filAvailabilityFilter === 'In ordine', fai: () => setFilAvailabilityFilter(state.filAvailabilityFilter === 'In ordine' ? 'all' : 'In ordine') } : null,
+      { v: `${(totG / 1000).toLocaleString('it-IT', { maximumFractionDigits: 1 })} kg`, t: 'a scaffale' },
+      totVal > 0 ? { v: formatMoney(totVal), t: 'di valore' } : null
+    ]);
   }
 
   function setFilAvailabilityFilter(v) {
     state.filAvailabilityFilter = v;
-    const seg = $('fil-availability-filters');
-    if (seg) seg.querySelectorAll('.seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.favail === v));
     renderFilamentsView();
   }
 
@@ -1094,35 +1076,27 @@
     }
     await saveFilamentsToStorage(true);
     renderFilamentsView();
-    showToast(next ? `Affidabilità ${g.code}: Target ${next} (${GRADE_META[next].label}).` : `Affidabilità ${g.code} rimossa.`, 'info');
+    showToast(next ? `Affidabilità di ${g.nome}: ${next}, ${GRADE_META[next].label.toLowerCase()}.` : `Affidabilità di ${g.nome} tolta.`, 'info');
   }
 
   function renderFilamentMaterialChips(allGroups) {
     const box = $('fil-material-chips');
-    if (!box) return;
     const counts = new Map();
-    for (const g of allGroups) {
-      const t = String(g.type || '').trim();
-      if (!t) continue;
-      counts.set(t, (counts.get(t) || 0) + 1);
-    }
-    box.replaceChildren();
-    if (counts.size < 2) { box.classList.add('hidden'); return; }
-    box.classList.remove('hidden');
+    for (const g of allGroups) counts.set(famiglia(g.type), (counts.get(famiglia(g.type)) || 0) + 1);
+    if (state.filFamiglia && !counts.has(state.filFamiglia)) state.filFamiglia = '';
+    box.classList.toggle('hidden', counts.size < 2);
     const mk = (label, val, n) => {
-      const b = fgEl('button', 'fil-color-chip' + ((state.filTypeFilter || '') === val ? ' active' : ''));
-      b.type = 'button';
-      b.appendChild(fgEl('span', '', label));
-      if (n !== null) b.appendChild(fgEl('span', 'chip-cnt', String(n)));
-      b.addEventListener('click', () => {
-        state.filTypeFilter = (state.filTypeFilter || '') === val ? '' : val;
-        if ($('fil-type-filter')) $('fil-type-filter').value = state.filTypeFilter;
-        renderFilamentsView();
-      });
+      const b = A.tasto(label, 'seg-btn' + (state.filFamiglia === val ? ' active' : ''), () => { state.filFamiglia = val; renderFilamentsView(); });
+      b.setAttribute('aria-pressed', state.filFamiglia === val ? 'true' : 'false');
+      if (n) b.append(fgEl('span', 'seg-n', String(n)));
       return b;
     };
-    box.appendChild(mk('Tutti i materiali', '', null));
-    Array.from(counts.entries()).sort((a, b) => a[0].localeCompare(b[0], 'it')).forEach(([t, n]) => box.appendChild(mk(t, t, n)));
+    const nuovi = [mk('Tutti', '', 0), ...Array.from(counts.entries()).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([t, n]) => mk(t, t, n))];
+    const firma = nuovi.map((b) => b.textContent + b.className).join();
+    if (box.dataset.firma === firma) return; // il cursore del selettore non deve ripartire a ogni disegno
+    box.dataset.firma = firma;
+    box.querySelectorAll('.seg-btn').forEach((b) => b.remove());
+    box.append(...nuovi);
   }
 
   function openNewSpoolForGroup(groupKey) {
@@ -1154,251 +1128,83 @@
   }
 
   function renderFilamentsView() {
+    if (state.activeView === 'magazzino' && state.magScheda !== 'bobine') { A.renderMagazzino(); return; }
     A.updateResetFiltersVisibility();
     refreshFilamentFilterDropdowns();
     renderFilamentFilterChips();
-    syncFilamentKpiActiveUI();
     const active = getActiveFilaments();
     renderBrandReliabilityPanel(active);
     const list = getFilteredFilaments();
-
-    const cntAvail = active.filter((f) => normalizeFilamentAvailability(f.availability) === 'Disponibile').length;
-    const cntLow = active.filter((f) => normalizeFilamentAvailability(f.availability) === 'In esaurimento').length;
-    const cntOut = active.filter((f) => normalizeFilamentAvailability(f.availability) === 'Esaurito').length;
-    const prices = active.map((f) => f.pricePerKg).filter((v) => v !== '' && v !== null && v !== undefined && !isNaN(Number(v))).map(Number);
-
-    $('fil-stat-total').textContent = active.length;
-    $('fil-stat-avail').textContent = cntAvail;
-    $('fil-stat-low').textContent = cntLow;
-    $('fil-stat-out').textContent = cntOut;
-    $('fil-stat-avail').classList.toggle('is-zero', cntAvail === 0);
-    $('fil-stat-low').classList.toggle('is-zero', cntLow === 0);
-    $('fil-stat-out').classList.toggle('is-zero', cntOut === 0);
     const allGroups = buildFilamentGroups(active);
-    const groupByKey = new Map(allGroups.map((g) => [g.key, g]));
-    if ($('fil-summary-text')) {
-      const totKg = allGroups.reduce((a, g) => a + g.remaining, 0) / 1000;
-      const totVal = allGroups.reduce((a, g) => a + g.value, 0);
-      const nReorder = allGroups.filter((g) => g.level !== 'ok').length;
-      const bits = [
-        `${allGroups.length} ${allGroups.length === 1 ? 'filamento' : 'filamenti'}`,
-        `${active.length} ${active.length === 1 ? 'bobina' : 'bobine'}`,
-        `${totKg.toLocaleString('it-IT', { maximumFractionDigits: 1 })} kg a scaffale`
-      ];
-      if (totVal > 0) bits.push(`valore ${formatMoney(totVal)}`);
-      if (nReorder > 0) bits.push(`<strong class="sum-warn">${nReorder} da riordinare</strong>`);
-      $('fil-summary-text').innerHTML = bits.join(' · ');
-    }
     renderFilamentMaterialChips(allGroups);
-    renderFilamentKpis(allGroups, active);
-    $('fil-stat-avgprice').textContent = prices.length > 0
-      ? formatMoney(prices.reduce((a, b) => a + b, 0) / prices.length)
-      : '—';
+    renderFilamentKpis(allGroups);
+    disegnaAvvisoEtichette();
 
-    const shownKeys = [];
-    for (const f of list) {
-      const k = filamentGroupKey(f);
-      if (!shownKeys.includes(k)) shownKeys.push(k);
-    }
-    $('fil-results-count').textContent = state.filViewMode === 'grid'
-      ? `${shownKeys.length} ${shownKeys.length === 1 ? 'filamento' : 'filamenti'}`
-      : (list.length === active.length ? `${list.length} ${list.length === 1 ? 'bobina' : 'bobine'}` : `${list.length} / ${active.length} bobine`);
+    const perKey = new Map(allGroups.map((g) => [g.key, g]));
+    const chiavi = Array.from(new Set(list.map(filamentGroupKey)));
+    let gruppi = chiavi.map((k) => perKey.get(k)).filter(Boolean);
+    if (!state.search.trim()) gruppi = ordinaFilamenti(gruppi);
 
-    const gridEl = $('filaments-grid');
-    const tblWrap = $('filaments-table-wrap');
-    const tbody = $('filaments-table-body');
-    const emptyEl = $('filaments-empty');
-
-    if (list.length === 0) {
+    const tabella = state.filViewMode === 'table';
+    $('fil-sort-select').value = ORDINI[state.filSortBy] ? state.filSortBy : 'materiale';
+    $('fil-sort-select').classList.toggle('hidden', tabella); // in tabella si ordina dalle colonne
+    $('btn-fil-view-grid').classList.toggle('active', !tabella);
+    $('btn-fil-view-table').classList.toggle('active', tabella);
+    $('filaments-grid').classList.toggle('hidden', tabella || !gruppi.length);
+    $('filaments-table-wrap').classList.toggle('hidden', !tabella || !gruppi.length);
+    $('filaments-empty').classList.toggle('hidden', gruppi.length > 0);
+    if (!gruppi.length) {
       syncFilamentDetailChrome(false);
-      gridEl.innerHTML = '';
-      tbody.innerHTML = '';
-      gridEl.classList.add('hidden');
-      tblWrap.classList.add('hidden');
-      emptyEl.classList.remove('hidden');
-      const isFilFiltered = active.length > 0;
-      $('btn-fil-empty-reset').classList.toggle('hidden', !isFilFiltered);
-      $('btn-fil-empty-new').classList.toggle('hidden', isFilFiltered);
-      $('btn-fil-load-demo').classList.toggle('hidden', isFilFiltered);
-      $('filaments-empty-msg').textContent = !isFilFiltered
-        ? 'Registra i tuoi filamenti con modello, tipo, colore, stato di disponibilità, ubicazione e link d\'acquisto.'
-        : 'Nessun filamento corrisponde ai filtri o alla ricerca corrente.';
+      const filtrate = active.length > 0;
+      $('filaments-empty').querySelector('h3').textContent = filtrate ? 'Nessun risultato' : 'Ancora nessuna bobina';
+      $('btn-fil-empty-reset').classList.toggle('hidden', !filtrate);
+      $('btn-fil-empty-new').classList.toggle('hidden', filtrate);
+      $('btn-fil-load-demo').classList.toggle('hidden', filtrate);
+      $('filaments-empty-msg').textContent = filtrate ? 'Nessuna bobina corrisponde ai filtri o alla ricerca.'
+        : 'Ogni bobina ha una sigla sua, da stampare sull\'etichetta. Marca, materiale e colore si possono leggere da una foto.';
       return;
     }
 
-    emptyEl.classList.add('hidden');
-
-    if (state.filViewMode === 'grid') {
-      gridEl.classList.remove('hidden');
-      tblWrap.classList.add('hidden');
-      gridEl.classList.add('fs-grid');
-      const fFrag = document.createDocumentFragment();
-      shownKeys.forEach((k, idx) => {
-        const g = groupByKey.get(k);
-        if (g) fFrag.appendChild(buildFilamentShelfCard(g, idx));
-      });
-      const arrange = window.PVMotion ? window.PVMotion.flip(gridEl, '.fs-card', ['groupKey']) : null;
-      gridEl.replaceChildren(fFrag);
-      const sel = state.filSelectedGroup ? groupByKey.get(state.filSelectedGroup) : null;
-      if (sel) renderFilamentDetail(sel);
-      else state.filSelectedGroup = null;
-      syncFilamentDetailChrome(!!sel);
-      if (arrange) arrange();
-    } else {
+    if (tabella) {
+      state.filSelectedGroup = null;
       syncFilamentDetailChrome(false);
-      gridEl.classList.add('hidden');
-      tblWrap.classList.remove('hidden');
-      const ftFrag = document.createDocumentFragment();
-
-      for (const f of list) {
-        const avail = normalizeFilamentAvailability(f.availability);
-        const safeBuyUrl = sanitizeExternalUrl(f.purchaseUrl);
-        const isUrgent = avail === 'Esaurito' || avail === 'In esaurimento';
-
-        const tr = document.createElement('tr');
-        tr.className = 'clickable';
-        tr.addEventListener('click', () => openFilamentModal(f.id, false));
-
-        const tdCode = document.createElement('td');
-        const spCode = document.createElement('span');
-        spCode.className = 'id-chip';
-        spCode.textContent = f.code;
-        tdCode.appendChild(spCode);
-
-        const tdSt = document.createElement('td');
-        const stBtn = document.createElement('button');
-        stBtn.type = 'button';
-        stBtn.className = filamentAvailabilityBadgeClass(avail) + ' clickable-status';
-        stBtn.textContent = avail;
-        stBtn.title = 'Clicca per cambiare stato';
-        stBtn.addEventListener('click', (e) => { e.stopPropagation(); cycleFilamentAvailability(f.id); });
-        tdSt.appendChild(stBtn);
-
-        const tdMod = document.createElement('td');
-        const mStrong = document.createElement('span');
-        mStrong.style.fontWeight = '700';
-        mStrong.textContent = f.model;
-        tdMod.appendChild(mStrong);
-        if (f.type) {
-          const tp = document.createElement('span');
-          tp.className = 'filament-type-pill';
-          tp.style.marginLeft = '6px';
-          tp.textContent = f.type;
-          tdMod.appendChild(tp);
-        }
-
-        const tdCol = document.createElement('td');
-        const cWrap = document.createElement('div');
-        cWrap.style.display = 'flex';
-        cWrap.style.alignItems = 'center';
-        cWrap.style.gap = '7px';
-        const sw = document.createElement('span');
-        sw.className = 'spool-swatch-sm';
-        sw.style.background = f.colorHex || '#6b7280';
-        const cn = document.createElement('span');
-        cn.textContent = f.colorName;
-        cWrap.append(sw, cn);
-        tdCol.appendChild(cWrap);
-
-        const spT = getFilamentSpoolMetrics(f);
-        const tdRem = document.createElement('td');
-        const remBox = document.createElement('div');
-        remBox.className = 'spool-table-cell';
-        const remTxt = document.createElement('div');
-        remTxt.style.fontFamily = 'var(--mono)';
-        remTxt.style.fontSize = '11px';
-        remTxt.style.fontWeight = '700';
-        remTxt.textContent = `${spT.remaining} g (${spT.pct}%)`;
-        const remTrk = document.createElement('div');
-        remTrk.className = 'spool-meter-track';
-        const remFl = document.createElement('div');
-        remFl.className = 'spool-meter-fill' + (spT.level !== 'ok' ? ' ' + spT.level : '');
-        remFl.style.width = `${spT.pct}%`;
-        remTrk.appendChild(remFl);
-        remBox.append(remTxt, remTrk);
-        tdRem.appendChild(remBox);
-
-        const tdLoc = document.createElement('td');
-        tdLoc.textContent = f.location || '—';
-
-        const tdPrice = document.createElement('td');
-        tdPrice.textContent = f.pricePerKg !== '' && f.pricePerKg !== null && !isNaN(Number(f.pricePerKg))
-          ? `${formatMoney(f.pricePerKg)}/kg`
-          : '—';
-
-        const tdBuy = document.createElement('td');
-        if (safeBuyUrl) {
-          const aBuy = document.createElement('a');
-          aBuy.href = safeBuyUrl;
-          aBuy.target = '_blank';
-          aBuy.rel = 'noopener noreferrer';
-          aBuy.className = 'btn-restock-link' + (isUrgent ? ' urgent' : '');
-          aBuy.textContent = isUrgent ? 'Riordina ↗' : 'Link ↗';
-          aBuy.addEventListener('click', (e) => e.stopPropagation());
-          tdBuy.appendChild(aBuy);
-        } else {
-          tdBuy.style.color = 'var(--text-muted)';
-          tdBuy.textContent = '—';
-        }
-
-        const tdAct = document.createElement('td');
-        const wAct = document.createElement('div');
-        wAct.style.display = 'flex';
-        wAct.style.gap = '4px';
-
-        const bWeigh = document.createElement('button');
-        bWeigh.type = 'button';
-        bWeigh.className = 'btn btn-xs btn-copper';
-        bWeigh.textContent = 'Pesa';
-        bWeigh.title = 'Pesa bobina sulla bilancia';
-        bWeigh.addEventListener('click', (e) => { e.stopPropagation(); openWeighSpoolModal({ mode: 'direct', filId: f.id }); });
-
-        const bQr = document.createElement('button');
-        bQr.type = 'button';
-        bQr.className = 'btn btn-xs';
-        bQr.textContent = 'QR';
-        bQr.addEventListener('click', (e) => { e.stopPropagation(); printFilamentQrLabels([f]); });
-
-        const bEd = document.createElement('button');
-        bEd.type = 'button';
-        bEd.className = 'btn btn-xs btn-primary';
-        bEd.textContent = 'Modifica';
-        bEd.addEventListener('click', (e) => { e.stopPropagation(); openFilamentModal(f.id, false); });
-
-        wAct.append(bWeigh, bQr, bEd);
-        tdAct.appendChild(wAct);
-        const tdGrade = document.createElement('td');
-        const gT = normalizeReliabilityGrade(f.reliabilityGrade);
-        const gBtnT = document.createElement('button');
-        gBtnT.type = 'button';
-        gBtnT.className = 'grade-pill ' + (gT ? `grade-${gT}` : 'grade-none');
-        gBtnT.textContent = gT || '—';
-        gBtnT.title = 'Clicca per cambiare target affidabilità (A–F)';
-        gBtnT.addEventListener('click', (e) => { e.stopPropagation(); cycleFilamentReliabilityGrade(f.id); });
-        tdGrade.appendChild(gBtnT);
-
-        tr.append(tdCode, tdSt, tdGrade, tdMod, tdCol, tdRem, tdLoc, tdPrice, tdBuy, tdAct);
-        ftFrag.appendChild(tr);
-      }
-      tbody.replaceChildren(ftFrag);
+      disegnaTestata();
+      $('filaments-table-body').replaceChildren(...gruppi.flatMap((g) => (state.filAperte.has(g.key) ? [rigaFilamento(g), rigaBobine(g)] : [rigaFilamento(g)])));
+      return;
     }
+    const grid = $('filaments-grid');
+    const arrange = window.PVMotion ? window.PVMotion.flip(grid, '.fs-card', ['groupKey']) : null;
+    grid.replaceChildren(...gruppi.map(buildFilamentShelfCard));
+    const sel = state.filSelectedGroup ? perKey.get(state.filSelectedGroup) : null;
+    if (sel) renderFilamentDetail(sel);
+    else state.filSelectedGroup = null;
+    syncFilamentDetailChrome(!!sel);
+    if (arrange) arrange();
   }
 
-  function updateFilamentAutoCode(force = false) {
-    const model = $('fil-model').value.trim();
-    const type = $('fil-type').value.trim();
-    const color = $('fil-color-name').value.trim();
-    const autoCode = generateFilamentCode(model, type, color, state.editingFilamentId);
-    const hint = $('fil-code-hint');
+  function disegnaAvvisoEtichette() {
+    const da = etichetteDaRifare();
+    const box = $('fil-etichette');
+    box.classList.toggle('hidden', !da.length);
+    if (!da.length) return;
+    const t = fgEl('span');
+    t.append(fgEl('strong', '', da.length === 1 ? 'Una bobina ha una sigla nuova.' : `${da.length} bobine hanno una sigla nuova.`),
+      ` Avevano lo stesso codice di un'altra. Ristampa ${da.length === 1 ? 'l\'etichetta' : 'le etichette'}: ${da.slice(0, 6).map((f) => `${[f.type, f.colorName].filter(Boolean).join(' ')} (${f.codicePrima} → ${f.code})`).join(', ')}${da.length > 6 ? ' e altre' : ''}.`);
+    box.replaceChildren(t, A.tasto(da.length === 1 ? 'Stampa' : 'Stampa tutte', 'btn btn-sm', () => printFilamentQrLabels(da)), A.tasto('Già fatto', 'btn btn-sm btn-ghost', () => etichetteFatte(da.map((f) => f.id))));
+  }
 
-    if (force || !state.filCodeManuallyEdited) {
-      $('fil-code').value = autoCode;
-      $('fm-code-badge').textContent = autoCode;
-      if (force) state.filCodeManuallyEdited = false;
-    }
-    if (hint) {
-      hint.textContent = `Formula: ${filamentToken(model, 3, 'MOD')} (Modello) - ${filamentToken(type, 6, 'TIP')} (Tipo) - ${filamentToken(color, 3, 'COL')} (Colore)`;
-    }
+  // La sigla si sceglie una volta all'apertura e non cambia scrivendo marca e colore
+  function updateFilamentAutoCode(force = false) {
+    if (force || !$('fil-code').value.trim()) $('fil-code').value = generateFilamentCode();
+    $('fm-code-badge').textContent = $('fil-code').value.trim().toUpperCase();
+    controllaSigla();
+  }
+  function controllaSigla() {
+    const altra = window.PVSigle.occupata($('fil-code').value, state.filaments, state.editingFilamentId);
+    const hint = $('fil-code-hint');
+    hint.textContent = altra ? `È già di ${nomeFilamento(altra)}. Ogni bobina ha la sua.` : 'È quella sull\'etichetta. Puoi scriverne una tua, purché non sia già usata.';
+    hint.classList.toggle('is-err', !!altra);
+    return altra;
   }
 
   // ---------- SPOOLMANDB LOOKUP & PESA BOBINA CALCULATOR (v4.1) ----------
@@ -1498,8 +1304,6 @@
     }
 
     syncFilamentColorPresetHighlight();
-    if (!state.editingFilamentId) state.filCodeManuallyEdited = false;
-    updateFilamentAutoCode(false);
     resetSpoolmanSearchUI();
     showToast(
       `Compilato da SpoolmanDB: ${item.manufacturer} ${item.material} — ${item.colorName}${item.spoolWeight !== null ? ' (Tara ' + item.spoolWeight + 'g)' : ''}.`,
@@ -1675,7 +1479,7 @@
       ctx = {
         mode: 'form',
         filId: state.editingFilamentId,
-        code: $('fil-code').value.trim().toUpperCase() || 'MOD-TIP-COL',
+        code: $('fil-code').value.trim().toUpperCase() || 'Nuova',
         title: `${mod}${tp ? ' · ' + tp : ''}${cn ? ' — ' + cn : ''}`,
         colorHex: $('fil-color-hex').value || '#6b7280',
         currentRem: remG,
@@ -1801,7 +1605,6 @@
     if ($('fil-price-paid-hint')) $('fil-price-paid-hint').textContent = '';
 
     if (!filId) {
-      state.filCodeManuallyEdited = false;
       $('fm-title').textContent = 'Nuova bobina';
       if ($('fil-purchase-date')) $('fil-purchase-date').value = new Date().toISOString().slice(0, 10);
       if ($('fil-supplier')) $('fil-supplier').value = '';
@@ -1828,7 +1631,6 @@
     } else {
       const f = findFilamentById(filId);
       if (!f) return;
-      state.filCodeManuallyEdited = true;
       $('fm-title').textContent = 'Modifica bobina';
       if ($('fil-purchase-date')) $('fil-purchase-date').value = f.purchaseDate || '';
       if ($('fil-supplier')) $('fil-supplier').value = f.supplier || '';
@@ -1909,7 +1711,14 @@
       showToast('Compila Modello / Marca, Tipo materiale e Colore.', 'error');
       return;
     }
-    if (!code) code = generateFilamentCode(model, type, colorName, state.editingFilamentId);
+    if (!code) code = generateFilamentCode();
+    const altra = window.PVSigle.occupata(code, state.filaments, state.editingFilamentId);
+    if (altra) {
+      controllaSigla();
+      $('fil-code').focus();
+      showToast(`La sigla ${code} è già di ${nomeFilamento(altra)}.`, 'error');
+      return;
+    }
 
     // v9.3.18: avviso se esiste già lo stesso filamento (la nuova bobina si aggiunge al suo gruppo)
     if (!state.editingFilamentId && !state.filAddingToGroup) {
@@ -1962,7 +1771,7 @@
       for (let n = 0; n < qty; n++) {
         const id = randomFileId('fil');
         if (n === 0) savedId = id;
-        const spoolCode = n === 0 ? code : generateFilamentCode(model, type, colorName, null);
+        const spoolCode = n === 0 ? code : generateFilamentCode();
         state.filaments.push({
           id, code: spoolCode, barcode, model, type, colorName, colorHex, availability, reliabilityGrade: normalizeReliabilityGrade(state.editingFilGrade), initialGrams, remainingGrams, lowThresholdGrams, tareGrams, location, pricePerKg: effPricePerKg, purchaseUrl, notes,
           purchaseDate, supplier, pricePaid, purchaseBatchId: batchId,
@@ -1982,7 +1791,7 @@
     }
     state.quickAddFilamentFromEditor = false;
 
-    if (state.activeView === 'filaments') renderFilamentsView();
+    if (A.vistaBobine()) renderFilamentsView();
     else if (state.activeView === 'catalog') await renderCatalog();
     else if (state.activeView === 'queue') renderQueueView();
     state.filAddingToGroup = null;
@@ -1998,9 +1807,9 @@
     const f = findFilamentById(state.editingFilamentId);
     if (!f) return;
     const ok = await showConfirm({
-      title: `Elimina Filamento ${f.code}`,
-      message: `Rimuovere "${f.model} ${f.type || ''} — ${f.colorName}" (${f.location}) dalla libreria? Gli articoli già salvati manterranno i propri dati.`,
-      okText: 'Elimina Filamento',
+      title: `Elimina la bobina ${f.code}`,
+      message: `${nomeFilamento(f)}${f.location ? `, ${f.location}` : ''}. La sua sigla non verrà data a nessun'altra; i progetti che la usano restano come sono.`,
+      okText: 'Elimina',
       danger: true
     });
     if (!ok) return;
@@ -2013,10 +1822,10 @@
     }
     await saveFilamentsToStorage(true);
     closeModal('filament-modal');
-    if (state.activeView === 'filaments') renderFilamentsView();
+    if (A.vistaBobine()) renderFilamentsView();
     else if (state.activeView === 'catalog') await renderCatalog();
     else if (state.activeView === 'queue') renderQueueView();
-    showToast(`Filamento ${f.code} eliminato.`, 'info');
+    showToast(`Bobina ${f.code} eliminata.`, 'info');
   }
 
   function isLikelyBarcode(raw) {
@@ -2095,7 +1904,6 @@
           $('smdb-search-input').value = [remoteInfo.brand, smart.signals && smart.signals.material, smart.signals && smart.signals.colorName].filter(Boolean).join(' ') || remoteInfo.title.slice(0, 40);
           renderSpoolmanSearchResults();
         }
-        updateFilamentAutoCode(false);
         showToast(`Prodotto trovato (${remoteInfo.source}): "${remoteInfo.title.slice(0, 55)}". Conferma il match in SpoolmanDB.`, 'info');
       }
       return true;
@@ -2157,8 +1965,6 @@
       if (data.location) $('fil-location').value = String(data.location);
       if (data.lowThresholdGrams !== undefined && data.lowThresholdGrams !== null && data.lowThresholdGrams !== '') $('fil-low-threshold-g').value = String(data.lowThresholdGrams);
       syncFilamentColorPresetHighlight();
-      state.filCodeManuallyEdited = false;
-      updateFilamentAutoCode(false);
       segnaModulo('filament-modal');
       showToast('Dati bobina precompilati dal Riconoscimento Intelligente.', 'success');
     },
@@ -2190,7 +1996,7 @@
         updatedAt: new Date().toISOString()
       };
       await saveFilamentsToStorage(true);
-      if (state.activeView === 'filaments') renderFilamentsView();
+      if (A.vistaBobine()) renderFilamentsView();
       A.pvNotify();
       return true;
     },
@@ -2205,7 +2011,7 @@
       A.contaGrammi(state.filaments[idx], fullG, { w: 'Bobina nuova' });
       state.filaments[idx].availability = 'Disponibile';
       await saveFilamentsToStorage(true);
-      if (state.activeView === 'filaments') renderFilamentsView();
+      if (A.vistaBobine()) renderFilamentsView();
       A.pvNotify();
       return state.filaments[idx];
     }
@@ -2240,6 +2046,17 @@
     openLabelPrintModal('filament', filList.map((f) => mapFilamentToLabelItem(f, company)));
   }
 
+  // Bobine che avevano un codice in comune con un'altra: finché l'etichetta è quella vecchia l'app lo dice
+  const etichetteDaRifare = () => getActiveFilaments().filter((f) => f.codicePrima);
+  async function etichetteFatte(ids) {
+    const fatte = state.filaments.filter((f) => f && f.codicePrima && ids.includes(f.id));
+    if (!fatte.length) return;
+    const now = new Date().toISOString();
+    for (const f of fatte) { delete f.codicePrima; f.updatedAt = now; }
+    await saveFilamentsToStorage(true);
+    if (A.vistaBobine()) renderFilamentsView();
+  }
+
   function exportFilamentsCsv() {
     const active = getActiveFilaments();
     if (active.length === 0) {
@@ -2253,7 +2070,7 @@
     a.download = `PartVault_Filamenti_${new Date().toISOString().slice(0, 10)}.csv`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-    showToast('Libreria filamenti esportata in CSV.', 'success');
+    showToast('Bobine esportate in CSV.', 'success');
   }
 
   async function loadDemoFilaments() {
@@ -2280,7 +2097,7 @@
       }
     ];
     for (const s of samples) {
-      const code = generateFilamentCode(s.model, s.type, s.colorName);
+      const code = generateFilamentCode();
       state.filaments.push(Object.assign({
         id: randomFileId('fil'), code, createdAt: now, updatedAt: now, updatedBy: op, deleted: false
       }, s));
@@ -2288,7 +2105,7 @@
     }
     await saveFilamentsToStorage(true);
     renderFilamentsView();
-    showToast('3 filamenti di esempio aggiunti con codifica Modello-Tipo-Colore.', 'success');
+    showToast('3 bobine di esempio aggiunte.', 'success');
   }
 
   function eventiCercaEPesa() {
@@ -2365,25 +2182,8 @@
     $('btn-export-filaments-csv').addEventListener('click', exportFilamentsCsv);
     $('btn-print-filaments-qr').addEventListener('click', () => printFilamentQrLabels(getFilteredFilaments()));
 
-    $('fil-kpi-row').addEventListener('click', (e) => {
-      const card = e.target.closest('button[data-fil-kpi]');
-      if (!card) return;
-      state.filAvailabilityFilter = card.dataset.filKpi;
-      $('fil-availability-filters').querySelectorAll('.seg-btn').forEach((b) => {
-        b.classList.toggle('active', b.dataset.favail === state.filAvailabilityFilter);
-      });
-      renderFilamentsView();
-    });
-    $('fil-availability-filters').addEventListener('click', (e) => {
-      const btn = e.target.closest('button[data-favail]');
-      if (!btn) return;
-      state.filAvailabilityFilter = btn.dataset.favail;
-      $('fil-availability-filters').querySelectorAll('.seg-btn').forEach((b) => b.classList.remove('active'));
-      btn.classList.add('active');
-      renderFilamentsView();
-    });
     $('fil-type-filter').addEventListener('change', (e) => { state.filTypeFilter = e.target.value; renderFilamentsView(); });
-    ['btn-fil-more-actions', 'btn-fil-more-actions-m'].filter((id) => $(id)).forEach((id) => {
+    ['btn-fil-more-actions'].forEach((id) => {
       $(id).addEventListener('click', (e) => {
         const relOpen = $('view-filaments').classList.contains('fil-show-reliability');
         openFilMenu(e.currentTarget, [
@@ -2398,11 +2198,11 @@
     window.addEventListener('keydown', (e) => {
       if (e.key !== 'Escape') return;
       if (document.getElementById('pv-fil-menu')) { closeFilMenu(); e.stopImmediatePropagation(); return; }
-      if (state.filSelectedGroup && state.activeView === 'filaments' && !document.querySelector('.modal-backdrop:not(.hidden)')) closeFilamentDetail();
+      if (state.filSelectedGroup && A.vistaBobine() && !document.querySelector('.modal-backdrop:not(.hidden)')) closeFilamentDetail();
     });
     window.addEventListener('resize', () => {
       closeFilMenu();
-      if (state.filSelectedGroup && state.activeView === 'filaments') syncFilamentDetailChrome(true);
+      if (state.filSelectedGroup && A.vistaBobine()) syncFilamentDetailChrome(true);
     });
     window.addEventListener('scroll', () => {
       const m = document.getElementById('pv-fil-menu');
@@ -2428,31 +2228,21 @@
 
   function eventiModuloBobina() {
     $('fil-location-filter').addEventListener('change', (e) => { state.filLocationFilter = e.target.value; renderFilamentsView(); });
-    $('fil-sort-select').addEventListener('change', (e) => { state.filSortBy = e.target.value; renderFilamentsView(); });
-    $('btn-fil-view-grid').addEventListener('click', () => {
-      state.filViewMode = 'grid';
-      $('btn-fil-view-grid').classList.add('active');
-      $('btn-fil-view-table').classList.remove('active');
+    $('fil-sort-select').addEventListener('change', (e) => { state.filSortBy = e.target.value; state.filSortGiu = false; renderFilamentsView(); });
+    const vista = (v) => () => {
+      state.filViewMode = v;
+      try { localStorage.setItem('pv_bobine_vista', v); } catch { /* preferenza non salvata */ }
       renderFilamentsView();
-    });
-    $('btn-fil-view-table').addEventListener('click', () => {
-      state.filViewMode = 'table';
-      $('btn-fil-view-table').classList.add('active');
-      $('btn-fil-view-grid').classList.remove('active');
-      renderFilamentsView();
-    });
+    };
+    $('btn-fil-view-grid').addEventListener('click', vista('grid'));
+    $('btn-fil-view-table').addEventListener('click', vista('table'));
 
-    // Live Modello - Tipo - Colore Auto-Code Generation
-    ['fil-model', 'fil-type', 'fil-color-name'].forEach((fid) => {
-      $(fid).addEventListener('input', () => updateFilamentAutoCode(false));
-    });
     $('fil-code').addEventListener('input', () => {
-      state.filCodeManuallyEdited = true;
-      $('fm-code-badge').textContent = $('fil-code').value.trim().toUpperCase() || 'MOD-TIP-COL';
+      $('fm-code-badge').textContent = $('fil-code').value.trim().toUpperCase() || '—';
+      controllaSigla();
     });
     $('btn-fil-regen-code').addEventListener('click', () => {
       updateFilamentAutoCode(true);
-      showToast(`Codice rigenerato: ${$('fil-code').value}`, 'info');
     });
     $('fil-color-presets').addEventListener('click', (e) => {
       const dot = e.target.closest('button[data-hex]');
@@ -2460,7 +2250,6 @@
       $('fil-color-hex').value = dot.dataset.hex;
       $('fil-color-name').value = dot.dataset.name;
       syncFilamentColorPresetHighlight();
-      updateFilamentAutoCode(false);
       setSpoolmanColorFilter(dot.dataset.hex, dot.dataset.name, true);
     });
     const debouncedHexSmdbFilter = debounce(() => {
@@ -2488,7 +2277,7 @@
   // Per gli altri file
   Object.assign(A, {
     buildFilamentGroups, closeFilMenu, eventiCercaEPesa, eventiModuloBobina, eventiScaffale, fillFilamentGroupOptions, findFilamentByBarcode,
-    getFilamentGroupMetrics, getFilamentGroupOf, getFilamentGroups, getFilteredFilaments, getUniqueFilamentColors, isLikelyBarcode, loadFilaments,
+    etichetteDaRifare, etichetteFatte, getFilamentGroupMetrics, getFilamentGroupOf, getFilamentGroups, getFilteredFilaments, getUniqueFilamentColors, isLikelyBarcode, loadFilaments,
     normalizeColorKey, openFilamentDetail, openFilamentModal, openFilMenu, openWeighSpoolModal, refreshFilamentPickerOptions,
     renderFilamentColorFilterBar, renderFilamentsView, resolveBarcodeSmart, resolveConsumptionOrder, salvaBobina, saveFilamentsToStorage,
     syncFilamentDetailChrome

@@ -9,18 +9,18 @@
     $, state, Accesso, addGenericFilesToEditor, addPhotosToEditor, applyThemeAndBrand, apriFallita, ATT, broadcastDataChanged,
     buildStandardFilename, cambiaMisure, chiudiModulo, close3DViewer, closeCatalogDetailPanel, closeCommandPalette, closeFilMenu, closeModal,
     completeJobOrder, computeJobsTotalValueEuro, createPanattaOnlyTaxonomy, datiFallita, debounce, displayProjectStatus, eventiArchivio,
-    eventiBackup, eventiCatalogo, eventiCercaEPesa, eventiComandi, eventiDettaglioRicambio, eventiDocumenti, eventiDrive, eventiKit,
-    eventiModuloBobina, eventiOrdini, eventiPreferenze, eventiScaffale, eventiSchedaCampi, eventiSchedaCodiceCosti, eventiSchedaFile,
+    eventiBackup, eventiCatalogo, eventiCercaEPesa, eventiComandi, eventiDettaglioRicambio, eventiDocumenti, eventiDrive, eventiMagazzino, eventiModuloOrdine,
+    eventiModuloBobina, eventiOrdini, eventiPreferenze, eventiRiga, eventiScaffale, eventiSchedaCampi, eventiSchedaCodiceCosti, eventiSchedaFile,
     eventiSchedaStampa, eventiSchedeImpostazioni, eventiStampanti, eventiStudio3D, eventiVetrina, findFilamentById, findPrinterById, formatMoney,
     getActivePrinters, getActiveQueueJobs, getCoverPhotoRef, getDeviceLabel, getFilamentGroups, getFilamentSpoolMetrics, getFirst3DFileRef,
     getPartMaterial, getPhotoUrl, getPrinterMaintenanceInfo, hasStockTracking, importBackupFile, initComboboxes, isExtensionSessionUnlocked,
     isPartLowStock, loadFilaments, loadPrinters, loadPrintQueue, loadSettings, manifestoBackup, markPendingSync, markSelfStorageWrite, MODULI,
     mostraStorico, open3DViewerForBlob, open3DViewerForFileId, openClientModal, openCommandPalette, openEditor, openFilamentModal, openFilMenu,
-    openModal, openPartSummaryModal, openQueueModal, openWeighSpoolModal, pianoOrdine, piattoFinito, playWorkshopBeep, populateSettingsForm,
+    openModal, openPartSummaryModal, openWeighSpoolModal, pianoOrdine, piattoFinito, playWorkshopBeep, populateSettingsForm,
     printClientPdf, printWarehouseQrLabels, pvBroadcast, randomFileId, refreshFilamentPickerOptions, refreshPrinterPickerOptions, registraFallita,
     renderAssetsView, renderCatalog, renderCatalogDetailPanel, renderFilamentsView, renderMaintenanceBanner, renderOnboardingBanner,
     renderPrintersSettingsList, renderQueueView, renderStats, requestCloseEditor, resolveConfirm, riordina, riportaOrdini, salvaBobina,
-    salvaOrdine, saveEditorForm, saveFilamentsToStorage, saveKitTemplatesToStorage, savePrintQueueToStorage, saveSettings, schedaDaMisure,
+    salvaOrdine, salvaRiga, saveEditorForm, saveFilamentsToStorage, saveKitTemplatesToStorage, savePrintQueueToStorage, saveSettings, schedaDaMisure,
     setExtensionSessionUnlocked, showConfirm, showToast, switchSettingsTab, syncFilamentDetailChrome, SyncMerge, togliDaStorico, updateJobStatus,
     updateQuoteDockUI, updateSettingsStatusStrip, updateSyncStatusUI
   } = A;
@@ -287,15 +287,19 @@
   }
 
   // ---------- View Navigation ----------
-  const viewDirty = { dashboard: true, catalog: true, queue: true, filaments: true, assets: true, settings: true };
+  const viewDirty = { dashboard: true, catalog: true, queue: true, magazzino: true, assets: true, settings: true };
   const viewLastSearch = { catalog: null, queue: null, filaments: null, assets: null };
   function markViewsDirty(list) {
-    const keys = Array.isArray(list) ? list : ['dashboard', 'catalog', 'queue', 'filaments', 'assets', 'settings'];
+    const keys = (Array.isArray(list) ? list : ['dashboard', 'catalog', 'queue', 'magazzino', 'assets', 'settings']).map((v) => (v === 'filaments' ? 'magazzino' : v));
     for (let i = 0; i < keys.length; i++) viewDirty[keys[i]] = true;
   }
 
   function switchView(viewName) {
-    if (viewName !== 'filaments' && state.filSelectedGroup) {
+    if (viewName === 'filaments') { // le bobine stanno in Magazzino
+      if (state.magScheda !== 'bobine') { state.magScheda = 'bobine'; viewDirty.magazzino = true; }
+      viewName = 'magazzino';
+    }
+    if (viewName !== 'magazzino' && state.filSelectedGroup) {
       state.filSelectedGroup = null;
       closeFilMenu();
       syncFilamentDetailChrome(false);
@@ -304,7 +308,7 @@
     const prevView = state.activeView;
     state.activeView = viewName;
 
-    const labels = { dashboard: 'Dashboard', catalog: 'Ricambi', queue: 'Ordini', filaments: 'Filamenti', assets: 'Archivio', settings: 'Impostazioni' };
+    const labels = { dashboard: 'Dashboard', catalog: 'Progetti', queue: 'Ordini', magazzino: 'Magazzino', assets: 'Archivio', settings: 'Impostazioni' };
     const curSearch = String(state.search || '');
     const needsRender = viewDirty[viewName] !== false
       || (Object.prototype.hasOwnProperty.call(viewLastSearch, viewName) && viewLastSearch[viewName] !== curSearch);
@@ -315,7 +319,7 @@
       });
       requestAnimationFrame(() => syncSlidingTabInk($('main-nav-tabs'), '.nav-item.active'));
 
-      ['dashboard', 'catalog', 'queue', 'filaments', 'assets', 'settings'].forEach((v) => {
+      ['dashboard', 'catalog', 'queue', 'magazzino', 'assets', 'settings'].forEach((v) => {
         const sec = $('view-' + v);
         if (sec) sec.classList.toggle('hidden', v !== viewName);
       });
@@ -323,6 +327,7 @@
       $('topbar-view-label').textContent = labels[viewName] || 'Studio';
       updateSearchPlaceholder();
       updateResetFiltersVisibility();
+      aggiornaNuovo();
 
       if (needsRender) {
         viewDirty[viewName] = false;
@@ -330,7 +335,7 @@
         if (viewName === 'dashboard') { if (window.PVDashboard) window.PVDashboard.render(); }
         else if (viewName === 'catalog') renderCatalog();
         else if (viewName === 'queue') renderQueueView();
-        else if (viewName === 'filaments') renderFilamentsView();
+        else if (viewName === 'magazzino') A.renderMagazzino();
         else if (viewName === 'assets') renderAssetsView();
         else if (viewName === 'settings') {
           populateSettingsForm();
@@ -343,18 +348,37 @@
     else applyViewAndContent();
   }
 
+  // Il "+" del menu crea quello che serve nella sezione in cui si è
+  function cosaNuovo() {
+    if (state.activeView === 'queue' || state.activeView === 'dashboard') return ['Nuovo ordine', () => A.apriOrdine()];
+    if (A.vistaBobine()) return ['Nuova bobina', () => openFilamentModal(null, false)];
+    if (state.activeView === 'magazzino') return ['Stampa per il magazzino', () => A.apriOrdine({ magazzino: true })];
+    return ['Nuovo progetto', () => openEditor(null)];
+  }
+  const nuovoQui = () => cosaNuovo()[1]();
+  function aggiornaNuovo() {
+    const b = $('btn-new-part');
+    const nome = cosaNuovo()[0];
+    b.dataset.tip = `${nome} (N)`;
+    b.title = `${nome} (N)`;
+    b.setAttribute('aria-label', nome);
+    b.querySelector('.cta-left > span').textContent = nome;
+  }
+
   function updateSearchPlaceholder() {
     const inp = $('search-input');
     if (state.clientMode) {
       inp.placeholder = 'Cerca per codice, denominazione, marca, modello o materiale...';
     } else if (state.activeView === 'queue') {
-      inp.placeholder = 'Cerca ordine per cliente, codice articolo, filamento o stampante...';
-    } else if (state.activeView === 'filaments') {
-      inp.placeholder = 'Cerca filamento per codice, modello, tipo, colore, stato o ubicazione...';
+      inp.placeholder = 'Cerca per cliente, riferimento, pezzo o stampante';
+    } else if (A.vistaBobine()) {
+      inp.placeholder = 'Cerca una bobina: sigla, marca, tipo, colore, posizione';
+    } else if (state.activeView === 'magazzino') {
+      inp.placeholder = 'Cerca un pezzo: nome, codice, macchina, posizione';
     } else if (state.activeView === 'assets') {
-      inp.placeholder = 'Cerca articolo, codice (PAN-...), allegato o marca...';
+      inp.placeholder = 'Cerca un progetto, un codice o un file';
     } else {
-      inp.placeholder = 'Cerca per codice, denominazione, marca, modello, materiale, ubicazione o QR...';
+      inp.placeholder = 'Cerca per nome, codice, marca, macchina, misure';
     }
     $('btn-search-clear').classList.toggle('hidden', !state.search.trim());
   }
@@ -363,8 +387,8 @@
     const hasFilter =
       !!state.search.trim() ||
       (state.activeView === 'catalog' && (state.statusFilter !== 'all' || !!state.brandFilter || !!state.modelFilter)) ||
-      (state.activeView === 'queue' && (!['active', 'storico'].includes(state.queueStatusFilter) || !!state.queuePrinterFilter || !!state.queuePriorityFilter)) ||
-      (state.activeView === 'filaments' && (state.filAvailabilityFilter !== 'all' || !!state.filTypeFilter || !!state.filModelFilter || !!state.filColorFilter || !!state.filGradeFilter || !!state.filLocationFilter)) ||
+      (state.activeView === 'queue' && state.ordScheda === 'stampa' && !!state.queuePrinterFilter) ||
+      (A.vistaBobine() && (state.filAvailabilityFilter !== 'all' || !!state.filFamiglia || !!state.filTypeFilter || !!state.filModelFilter || !!state.filColorFilter || !!state.filGradeFilter || !!state.filLocationFilter)) ||
       (state.activeView === 'assets' && (state.assetTypeFilter !== 'all' || !!state.assetBrandFilter || state.assetSyncFilter !== 'all'));
     $('btn-reset-filters').classList.toggle('hidden', !hasFilter);
   }
@@ -377,7 +401,7 @@
     if (state.statusFilter !== 'all') {
       chips.push({
         label: state.statusFilter === 'low-stock'
-          ? 'Filtro: Sotto scorta'
+          ? 'Sotto scorta'
           : state.statusFilter === 'has-3d'
             ? 'Filtro: Con file 3D'
           : state.statusFilter === 'alerts'
@@ -453,16 +477,11 @@
       });
       renderCatalog();
     } else if (state.activeView === 'queue') {
-      state.queueStatusFilter = 'active';
       state.queuePrinterFilter = '';
-      state.queuePriorityFilter = '';
+      state.ordFiltro = '';
       $('queue-printer-filter').value = '';
-      if ($('queue-priority-filter')) $('queue-priority-filter').value = '';
-      $('queue-status-filters').querySelectorAll('.seg-btn').forEach((b) => {
-        b.classList.toggle('active', b.dataset.qstatus === 'active');
-      });
       renderQueueView();
-    } else if (state.activeView === 'filaments') {
+    } else if (A.vistaBobine()) {
       state.filAvailabilityFilter = 'all';
       state.filTypeFilter = '';
       state.filModelFilter = '';
@@ -474,9 +493,7 @@
       if ($('fil-color-filter')) $('fil-color-filter').value = '';
       if ($('fil-grade-filter')) $('fil-grade-filter').value = '';
       $('fil-location-filter').value = '';
-      $('fil-availability-filters').querySelectorAll('.seg-btn').forEach((b) => {
-        b.classList.toggle('active', b.dataset.favail === 'all');
-      });
+      state.filFamiglia = '';
       renderFilamentsView();
     } else if (state.activeView === 'assets') {
       state.assetTypeFilter = 'all';
@@ -493,31 +510,21 @@
   function updateNavCounts() {
     const pBadge = $('nav-count-parts');
     const qBadge = $('nav-count-queue');
-    const fBadge = $('nav-count-filaments');
+    const fBadge = $('nav-count-magazzino');
     const aBadge = $('nav-count-assets');
 
-    // Badge solo per elementi che richiedono azione (zero rumore su totali/zeri)
-    const alertParts = state.parts.filter((p) => p && !p.deleted && (p.status === 'Da sistemare' || isPartLowStock(p))).length;
-    if (pBadge) {
-      pBadge.textContent = String(alertParts);
-      pBadge.classList.toggle('hidden', alertParts === 0);
-      pBadge.classList.toggle('badge-alert', alertParts > 0);
-    }
-
-    const readyJobs = getActiveQueueJobs().filter((j) => j.status === 'Pronto').length;
-    if (qBadge) {
-      qBadge.textContent = String(readyJobs);
-      qBadge.classList.toggle('hidden', readyJobs === 0);
-      qBadge.classList.toggle('badge-ready', readyJobs > 0);
-    }
-
-    // v9.3.22: si conta il filamento (somma delle sue bobine), come nella Dashboard
-    const lowSpools = getFilamentGroups().filter((g) => g.level !== 'ok').length;
-    if (fBadge) {
-      fBadge.textContent = String(lowSpools);
-      fBadge.classList.toggle('hidden', lowSpools === 0);
-      fBadge.classList.toggle('badge-alert', lowSpools > 0);
-    }
+    // Solo quello che aspetta qualcuno: niente totali, niente zeri
+    const segna = (el, n, tipo) => {
+      if (!el) return;
+      el.textContent = String(n);
+      el.classList.toggle('hidden', n === 0);
+      el.classList.toggle(tipo, n > 0);
+    };
+    const parti = state.parts.filter((p) => p && !p.deleted);
+    segna(pBadge, parti.filter((p) => p.status === 'Da sistemare').length, 'badge-alert');
+    segna(qBadge, window.PVOrdini.raggruppa(state.printQueue).filter((o) => o.stato === 'pronto').length, 'badge-ready');
+    // v9.3.22: del filamento si conta la somma delle sue bobine, come nella Dashboard
+    segna(fBadge, parti.filter((p) => isPartLowStock(p)).length + getFilamentGroups().filter((g) => g.level !== 'ok').length, 'badge-alert');
 
     if (aBadge) {
       aBadge.textContent = '';
@@ -547,7 +554,7 @@
         updateResetFiltersVisibility();
         if (state.activeView === 'catalog') renderCatalog();
         else if (state.activeView === 'queue') renderQueueView();
-        else if (state.activeView === 'filaments') renderFilamentsView();
+        else if (state.activeView === 'magazzino') A.renderMagazzino();
         else if (state.activeView === 'assets') renderAssetsView();
       }
     }
@@ -672,7 +679,7 @@
     updateSettingsStatusStrip();
     if (state.activeView === 'catalog') await renderCatalog();
     else if (state.activeView === 'queue') renderQueueView();
-    else if (state.activeView === 'filaments') renderFilamentsView();
+    else if (state.activeView === 'magazzino') A.renderMagazzino();
     else if (state.activeView === 'assets') await renderAssetsView();
     pvNotify();
   }
@@ -733,7 +740,7 @@
       prima = r.prima;
       PVMovimenti.disponibilita(fil, prima);
       await saveFilamentsToStorage(true);
-      if (state.activeView === 'filaments') renderFilamentsView();
+      if (state.activeView === 'magazzino') A.renderMagazzino();
     }
     if (!senzaAnnulla) {
       playWorkshopBeep('ok');
@@ -823,7 +830,7 @@
         ? `Bridge v${info.version}: sicuro (cartella Drive vincolata) e lettura cartelle attiva.`
         : `Bridge v${info.version}: lettura cartelle attiva (esegui un Sync per vincolare la cartella Drive).`;
       const [mag, min] = String(info.version || '').split('.').map(Number);
-      if (mag < 9 || (mag === 9 && min < 6)) el.textContent += ' Con lo script v9.6.0 la vetrina pubblica mostra anche gli altri attrezzi di ogni ricambio.';
+      if (mag < 9 || (mag === 9 && min < 6)) el.textContent += ' Con lo script v9.6.0 la vetrina pubblica mostra anche gli altri attrezzi di ogni pezzo.';
     } else if (info.hasSecurityHardening) {
       el.textContent = `Script Google v${info.version}: la sincronizzazione funziona. Con la v${info.requiredVersion} il team entra con una password e ogni dispositivo ha una chiave sua.`;
     } else if (info.canListFiles) {
@@ -860,7 +867,7 @@
     if (state.clientMode) return;
     const ok = await showConfirm({
       title: 'Ricostruisci revisioni da Drive',
-      message: 'Per ogni ricambio cerco nella cartella del progetto i file 3D, le foto e i documenti che il catalogo non elenca più e li ricollego alla loro revisione (tramite revisionId). I file eliminati di proposito restano esclusi. Non viene eliminato nulla.',
+      message: 'Per ogni progetto cerco nella cartella del progetto i file 3D, le foto e i documenti che il catalogo non elenca più e li ricollego alla loro revisione (tramite revisionId). I file eliminati di proposito restano esclusi. Non viene eliminato nulla.',
       okText: 'Avvia ricostruzione',
       danger: false
     });
@@ -1485,7 +1492,7 @@
       updateResetFiltersVisibility();
       if (state.activeView === 'catalog') renderCatalog();
       else if (state.activeView === 'queue') renderQueueView();
-      else if (state.activeView === 'filaments') renderFilamentsView();
+      else if (state.activeView === 'magazzino') A.renderMagazzino();
       else if (state.activeView === 'assets') renderAssetsView();
       unlockGlobalSearchForUser();
       unlockGlobalSearchForUser(); $('search-input').focus();
@@ -1500,7 +1507,7 @@
       if (btn) switchView(btn.dataset.view);
     });
 
-    $('btn-new-part').addEventListener('click', () => openEditor(null));
+    $('btn-new-part').addEventListener('click', nuovoQui);
     $('btn-empty-new').addEventListener('click', () => openEditor(null));
     $('btn-load-demo').addEventListener('click', loadPanattaDemo);
     $('btn-sync-now').addEventListener('click', () => runDriveSyncFlow({ silent: false, checkMetaFirst: false }));
@@ -1509,7 +1516,7 @@
     const dispatchSearchRender = debounce(() => {
       if (state.activeView === 'catalog') renderCatalog();
       else if (state.activeView === 'queue') renderQueueView();
-      else if (state.activeView === 'filaments') renderFilamentsView();
+      else if (state.activeView === 'magazzino') A.renderMagazzino();
       else if (state.activeView === 'assets') renderAssetsView();
     }, 100);
 
@@ -1535,7 +1542,9 @@
     eventiCatalogo();
     eventiDocumenti();
     eventiOrdini();
-    eventiKit();
+    eventiModuloOrdine();
+    eventiRiga();
+    eventiMagazzino();
     eventiStampanti();
     eventiStudio3D();
     eventiComandi();
@@ -1640,22 +1649,23 @@
         } else if (!$('filament-modal').classList.contains('hidden')) {
           e.preventDefault();
           salvaBobina(null);
-        } else if (!$('queue-modal').classList.contains('hidden')) {
+        } else if (!$('ordine-modal').classList.contains('hidden')) {
           e.preventDefault();
           salvaOrdine(null);
+        } else if (!$('queue-modal').classList.contains('hidden')) {
+          e.preventDefault();
+          salvaRiga(null);
         }
       } else if (!typing && !e.ctrlKey && !e.metaKey && e.altKey && !state.clientMode) {
-        const viewMap = { '0': 'dashboard', '1': 'catalog', '2': 'queue', '3': 'filaments', '4': 'assets', '5': 'settings' };
+        const viewMap = { '0': 'dashboard', '1': 'catalog', '2': 'queue', '3': 'magazzino', '4': 'assets', '5': 'settings' };
         if (viewMap[e.key]) {
           e.preventDefault();
           switchView(viewMap[e.key]);
         }
       } else if (!typing && !e.ctrlKey && !e.metaKey && !e.altKey && !state.clientMode && e.key !== 'Escape') {
-        if (e.key.toLowerCase() === 'n' && !editorOpen && $('filament-modal').classList.contains('hidden') && $('queue-modal').classList.contains('hidden')) {
+        if (e.key.toLowerCase() === 'n' && !document.querySelector('.modal-backdrop:not(.hidden)')) {
           e.preventDefault();
-          if (state.activeView === 'queue') openQueueModal(null, null);
-          else if (state.activeView === 'filaments') openFilamentModal(null, false);
-          else openEditor(null);
+          nuovoQui();
         } else if (e.key === '[' && !editorOpen) {
           e.preventDefault();
           state.settings.sidebarCollapsed = !state.settings.sidebarCollapsed;
@@ -1678,7 +1688,7 @@
         else if (!$('fallita-modal').classList.contains('hidden')) closeModal('fallita-modal');
         else if (!$('mov-modal').classList.contains('hidden')) closeModal('mov-modal');
         else if (!$('queue-modal').classList.contains('hidden')) chiudiModulo('queue-modal');
-        else if (!$('kit-bundle-modal').classList.contains('hidden')) chiudiModulo('kit-bundle-modal');
+        else if (!$('ordine-modal').classList.contains('hidden')) chiudiModulo('ordine-modal');
         else if (!$('filament-modal').classList.contains('hidden')) chiudiModulo('filament-modal');
         else if (!$('printer-modal').classList.contains('hidden')) closeModal('printer-modal');
         else if (!$('quote-modal').classList.contains('hidden')) closeModal('quote-modal');
@@ -1694,7 +1704,7 @@
             updateResetFiltersVisibility();
             if (state.activeView === 'catalog') renderCatalog();
             else if (state.activeView === 'queue') renderQueueView();
-            else if (state.activeView === 'filaments') renderFilamentsView();
+            else if (state.activeView === 'magazzino') A.renderMagazzino();
             else if (state.activeView === 'assets') renderAssetsView();
           } else {
             $('search-input').blur();
@@ -1733,7 +1743,8 @@
     state.statusFilter = 'all';
     state.brandFilter = '';
     state.modelFilter = '';
-    state.queueStatusFilter = 'active';
+    state.ordScheda = 'ordini';
+    state.ordFiltro = '';
     state.queuePrinterFilter = '';
     state.filAvailabilityFilter = 'all';
     state.filTypeFilter = '';
@@ -1766,12 +1777,6 @@
     }
     if ($('status-filters')) {
       $('status-filters').querySelectorAll('.seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.status === 'all'));
-    }
-    if ($('queue-status-filters')) {
-      $('queue-status-filters').querySelectorAll('.seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.qstatus === 'active'));
-    }
-    if ($('fil-availability-filters')) {
-      $('fil-availability-filters').querySelectorAll('.seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.favail === 'all'));
     }
     updateResetFiltersVisibility();
   }
@@ -2010,7 +2015,7 @@
 
   async function importIncomingFilesToNewPart(files, meta = {}) {
     if (state.clientMode) {
-      showToast('Esci dalla Modalità Cliente per creare un nuovo ricambio.', 'error');
+      showToast('Esci dalla Modalità Cliente per creare un nuovo progetto.', 'error');
       return false;
     }
     if (state.activeView !== 'catalog') switchView('catalog');
@@ -2031,19 +2036,19 @@
     }
     const count = await attachIncomingFilesToCurrentEditor(list);
     if (count > 0) {
-      showToast(count === 1 ? '1 file allegato al nuovo ricambio.' : `${count} file allegati al nuovo ricambio.`, 'success');
+      showToast(count === 1 ? '1 file allegato al nuovo progetto.' : `${count} file allegati al nuovo progetto.`, 'success');
     }
     return true;
   }
 
   async function importIncomingFilesToPart(partId, files) {
     if (state.clientMode) {
-      showToast('Esci dalla Modalità Cliente per modificare un ricambio.', 'error');
+      showToast('Esci dalla Modalità Cliente per modificare un progetto.', 'error');
       return false;
     }
     const target = state.parts.find((p) => p && p.id === partId && !p.deleted);
     if (!target) {
-      showToast('Ricambio non trovato.', 'error');
+      showToast('Progetto non trovato.', 'error');
       return false;
     }
     if (state.activeView !== 'catalog') switchView('catalog');
@@ -2110,7 +2115,8 @@
     cambiaMisure,
     getPendingRelabelCount: () => getPendingRelabelNotices().length,
     getAttentionMetrics,
-    newJobForPart: (id) => openQueueModal(null, id),
+    newJobForPart: (id, magazzino) => A.apriOrdine({ pezzi: [{ partId: id, qty: 1 }], magazzino: !!magazzino }),
+    nuovoProgetto: () => openEditor(null),
     setJobStatus: (jobId, status, opts) => updateJobStatus(jobId, status, opts),
     pianoOrdine,
     piattoFinito,
@@ -2119,7 +2125,14 @@
     apriFallita: (jobId, pct) => apriFallita(jobId, pct),
     closeJob: (jobId, toStock) => completeJobOrder(jobId, !!toStock),
     closeQuickPanel: () => closeCatalogDetailPanel(),
-    openJob: (jobId) => { switchView('queue'); openQueueModal(jobId); },
+    openJob: (jobId) => A.vediOrdine(jobId),
+    dettagliRiga: (jobId) => A.apriRiga(jobId),
+    vaiOrdini: (scheda, filtro) => A.vaiOrdini(scheda, filtro),
+    vaiMagazzino: (scheda, filtro) => A.vaiMagazzino(scheda, filtro),
+    codiceInventario: (c) => A.codiceInventario(c),
+    etichetteDaRifare: () => A.etichetteDaRifare(),
+    consegnaRighe: (ids) => A.consegnaRighe(ids),
+    impegnati: (id) => A.impegnati(id),
     openFilament: (id) => { switchView('filaments'); openFilamentModal(id); },
     adjustStock: (id, delta) => adjustPartStock(id, delta),
     registraMovimento,
@@ -2211,12 +2224,12 @@
 
   // Per gli altri file
   Object.assign(A, {
-    adjustPartStock, contaGrammi, ensureBrandModelMaterialInTaxonomy, ensureFilesMetaLoaded, findBrandObj, findModelObj, firmaMovimento,
+    adjustPartStock, aggiornaNuovo, contaGrammi, ensureBrandModelMaterialInTaxonomy, ensureFilesMetaLoaded, findBrandObj, findModelObj, firmaMovimento,
     generateReadablePartId, getBrandComboItems, getMaterialComboItems, getModelComboItems, muoviGrammi, muoviStock, nomeOrdine, openLightbox,
     previewBrandCode, previewModelCode, pvNotify, readSyncFieldsIntoSettings, rebuildRevisionsFromDrive, refreshCatalogModelFilter, reloadData,
     renderActiveFilterChips, renderBridgeVersionStatus, resetActiveFilters, riallineaCodiciSpostati, runDriveSyncFlow, saveTaxonomy,
     scheduleAutoSyncPush, scrubGlobalSearchAutofill, setClientMode, setSyncProgress, setupAutoSyncScheduler, showRelabelNotices, switchView,
-    syncSlidingTabInk, updateNavCounts, updateResetFiltersVisibility
+    syncSlidingTabInk, updateNavCounts, updateResetFiltersVisibility, updateSearchPlaceholder
   });
 
   document.addEventListener('DOMContentLoaded', startApp);

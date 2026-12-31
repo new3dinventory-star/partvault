@@ -2371,7 +2371,7 @@ html body.is-pwa .price-sub{font-size:12px}
 html body.is-pwa #catalog-grid .card-title[tabindex]{cursor:pointer;border-radius:3px}
 html body.is-pwa #catalog-grid .card-title[tabindex]:focus-visible{outline-offset:3px}
 @media (max-width: 1180px){
-  html body.is-pwa #pwa-btn-scan,html body.is-pwa:not([data-view="filaments"]) #pwa-btn-colormatch{display:none !important}
+  html body.is-pwa #pwa-btn-scan,html body.is-pwa:not([data-view="magazzino"]) #pwa-btn-colormatch{display:none !important}
 }
 @media (max-width: 760px){
   html body.is-pwa .btn,html body.is-pwa .btn-sm,html body.is-pwa .btn-xs,html body.is-pwa .seg-btn,html body.is-pwa .select-pill,html body.is-pwa .pv-etab,html body.is-pwa .settings-tab-btn{min-height:44px}
@@ -2558,7 +2558,7 @@ html[data-theme="dark"] .pv-tl-legend i{background:var(--surface-3)}
   html body.is-pwa .sidebar-nav .nav-item[data-view="catalog"]{order:2}
   html body.is-pwa .sidebar-nav .pv-nav-scan-btn{order:3}
   html body.is-pwa .sidebar-nav .nav-item[data-view="queue"]{order:4}
-  html body.is-pwa .sidebar-nav .nav-item[data-view="filaments"]{order:5}
+  html body.is-pwa .sidebar-nav .nav-item[data-view="magazzino"]{order:5}
   html body.is-pwa .sidebar-nav .nav-item[data-view="settings"]{display:none !important}
   html body.is-pwa[data-view="dashboard"]:not(.client-mode) #pv-scan-hero{display:grid;grid-template-columns:minmax(0, 1fr) 68px 68px;gap:8px;margin:6px 16px 10px}
 }

@@ -1,4 +1,4 @@
-// PartVault Studio v9.8.0 — Desktop App (Tauri v2), Orders Redesign & Instant PWA
+// PartVault Studio v10.0.0 — Desktop App (Tauri v2), Orders Redesign & Instant PWA
 // Non modifica app.js: mantiene 100% compatibilità con l'estensione Chrome.
 // Novità v4.3.7-app:
 //  - Condivisione nativa Foto + Scheda su WhatsApp (navigator.share con File)
@@ -122,6 +122,7 @@
   }
 
   function goView(view) {
+    if (view === 'filaments') { window.PVApp.switchView(view); return; } // una scheda di Magazzino, non una voce del menu
     const btn = document.querySelector(`#main-nav-tabs [data-view="${view}"]`);
     if (btn) btn.click();
   }
@@ -372,9 +373,8 @@
     if (!act) return;
     try { sessionStorage.removeItem(PENDING_ACTION); } catch { /* ignore */ }
     if (act.action === 'new-part') {
-      const btn = $('btn-new-part');
-      if (btn) btn.click();
-    } else if (act.view && ['dashboard', 'catalog', 'queue', 'filaments', 'assets', 'settings'].includes(act.view)) {
+      window.PVApp.nuovoProgetto();
+    } else if (act.view && ['dashboard', 'catalog', 'queue', 'magazzino', 'filaments', 'assets', 'settings'].includes(act.view)) {
       goView(act.view);
     }
   }
@@ -396,13 +396,12 @@
       if (exists) {
         window.PVApp.openPart(target);
       } else {
-        toast(`Ricambio "${target}" non trovato in archivio.`, 'info');
+        toast(`Progetto "${target}" non trovato in archivio.`, 'info');
       }
-    } else if (kind === 'view' && ['dashboard', 'catalog', 'queue', 'filaments', 'assets', 'settings'].includes(target.toLowerCase())) {
+    } else if (kind === 'view' && ['dashboard', 'catalog', 'queue', 'magazzino', 'filaments', 'assets', 'settings'].includes(target.toLowerCase())) {
       goView(target.toLowerCase());
     } else if (kind === 'new') {
-      const btn = $('btn-new-part');
-      if (btn) btn.click();
+      window.PVApp.nuovoProgetto();
     }
   }
 
@@ -828,12 +827,13 @@
     const code = String(raw || '').trim();
     if (!code) return;
     if (window.PVWorkshopFeedback) window.PVWorkshopFeedback.beep('ok');
+    if (window.PVApp.codiceInventario(code)) return;
     let isFilament = false;
     let isKnownBarcode = false;
     try {
       const fils = (await Platform.getStorage('filaments_v1', [])) || [];
       const low = code.toLowerCase();
-      isFilament = fils.some((f) => f && !f.deleted && String(f.code || '').toLowerCase() === low);
+      isFilament = fils.some((f) => f && !f.deleted && [f.code, f.codicePrima].some((c) => String(c || '').toLowerCase() === low));
       isKnownBarcode = fils.some((f) => f && !f.deleted && String(f.barcode || '').trim().toLowerCase() === low);
     } catch { /* ignore */ }
 
@@ -887,15 +887,14 @@
 
   const VIEWS = {
     dashboard: { title: 'Dashboard' },
-    catalog: { title: 'Ricambi', fab: ['btn-new-part', 'Nuovo ricambio'] },
-    queue: { title: 'Ordini', fab: ['btn-new-job', 'Nuovo ordine'] },
-    filaments: { title: 'Filamenti', fab: ['btn-new-filament', 'Nuova bobina'] },
+    catalog: { title: 'Progetti', fab: true },
+    queue: { title: 'Ordini', fab: true },
+    magazzino: { title: 'Magazzino', fab: true },
     assets: { title: 'Archivio' },
     settings: { title: 'Impostazioni' }
   };
   const mqShell = window.matchMedia('(max-width: 1180px)');
   const mqPhone = window.matchMedia('(max-width: 760px)');
-  let fabTarget = null;
   let lastClientMode = false;
   const scrollByView = {};
 
@@ -972,8 +971,7 @@
     const el = $('catalog-detail-panel');
     return !!el && !el.classList.contains('hidden') && getComputedStyle(el).position === 'fixed';
   };
-  const menuPiu = () => !!document.querySelector('.pv-fab-voci.aperto');
-  const quantiAperti = () => document.querySelectorAll(APERTI).length + (pannelloRapido() ? 1 : 0) + (menuPiu() ? 1 : 0);
+  const quantiAperti = () => document.querySelectorAll(APERTI).length + (pannelloRapido() ? 1 : 0);
   const aggiornaIndietro = () => window.PVIndietro.aggiorna();
 
   function closeTopmostOverlay() {
@@ -989,7 +987,6 @@
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
       return true;
     }
-    if (menuPiu()) { toggleFabMenu(false); return true; }
     if (pannelloRapido()) {
       if (window.PVApp && window.PVApp.closeQuickPanel) window.PVApp.closeQuickPanel();
       return true;
@@ -1007,7 +1004,7 @@
       : 'icons/icon-192.png';
     bar.innerHTML = `
       <img class="pv-logo" src="${initLogoSrc}" alt="">
-      <div class="pv-bar-title" id="pv-bar-title" role="heading" aria-level="1">Ricambi</div>
+      <div class="pv-bar-title" id="pv-bar-title" role="heading" aria-level="1">Progetti</div>
       <button type="button" class="pv-icon-btn" id="pv-act-sync" aria-label="Sincronizza con Google Drive">${ICON.sync}<span class="pv-dot"></span></button>
       <button type="button" class="pv-icon-btn" id="pv-act-more" aria-label="Altre azioni" aria-haspopup="dialog">${ICON.more}</button>
       <button type="button" class="pv-icon-btn" id="pv-act-exit">Esci</button>`;
@@ -1015,7 +1012,7 @@
 
     const hero = document.createElement('div');
     hero.id = 'pv-hero';
-    hero.innerHTML = '<h1 id="pv-hero-title">Ricambi</h1><div class="pv-hero-sub" id="pv-hero-sub"><i></i><span id="pv-hero-status"></span></div>';
+    hero.innerHTML = '<h1 id="pv-hero-title">Progetti</h1><div class="pv-hero-sub" id="pv-hero-sub"><i></i><span id="pv-hero-status"></span></div>';
     const stage = document.querySelector('.main-stage');
     const cmd = document.querySelector('.command-bar');
     if (stage) stage.insertBefore(hero, cmd || stage.firstChild);
@@ -1026,7 +1023,6 @@
     fab.className = 'hidden';
     fab.innerHTML = `${ICON.plus}<span class="pv-fab-label"></span>`;
     document.body.appendChild(fab);
-    buildFabMenu();
 
     const ptr = document.createElement('div');
     ptr.id = 'pv-ptr';
@@ -1063,10 +1059,10 @@
     cardSheet.id = 'pv-card-sheet';
     cardSheet.setAttribute('role', 'dialog');
     cardSheet.setAttribute('aria-modal', 'true');
-    cardSheet.setAttribute('aria-label', 'Azioni ricambio');
+    cardSheet.setAttribute('aria-label', 'Azioni progetto');
     cardSheet.innerHTML = `
       <div class="pv-sheet">
-        <div class="pv-sheet-head pv-card-sheet-head"><div><strong id="pv-cs-title">Ricambio</strong><small id="pv-cs-code"></small></div></div>
+        <div class="pv-sheet-head pv-card-sheet-head"><div><strong id="pv-cs-title">Progetto</strong><small id="pv-cs-code"></small></div></div>
         <button type="button" class="pv-sheet-item" data-cs="share">${ICON.share}<span>Condividi foto e scheda</span></button>
         <button type="button" class="pv-sheet-item" data-cs="edit">${ICON.edit}<span>Modifica</span></button>
         <button type="button" class="pv-sheet-item" data-cs="client">${ICON.eye}<span>Scheda cliente e PDF</span></button>
@@ -1130,8 +1126,7 @@
     fab.addEventListener('click', () => {
       buzz(10);
       // Negli Ordini il "+" apre due scelte (ordine o kit); altrove crea subito.
-      if (mqPhone.matches && currentView() === 'queue') { toggleFabMenu(); return; }
-      const b = fabTarget && $(fabTarget);
+      const b = $('btn-new-part'); // crea quello che serve nella sezione aperta (app.js, cosaNuovo)
       if (b) b.click();
     });
     back.addEventListener('click', (e) => { if (e.target === back) closeMenu(); });
@@ -1211,10 +1206,10 @@
       scanNavBtn.type = 'button';
       scanNavBtn.id = 'pv-nav-scan-center';
       scanNavBtn.className = 'nav-item pv-nav-scan-btn';
-      scanNavBtn.title = 'Scansiona QR / Bobina / Colore (tieni premuto per + Nuovo ricambio)';
+      scanNavBtn.title = 'Scansiona QR, bobina o colore (tieni premuto per un nuovo progetto)';
       scanNavBtn.setAttribute('aria-label', 'Scansiona QR, Bobina o Colore');
       scanNavBtn.innerHTML = `<span class="nav-item-left">${ICON.scan}<span>Scansiona</span></span>`;
-      const filNav = nav.querySelector('[data-view="filaments"]');
+      const filNav = nav.querySelector('[data-view="magazzino"]');
       if (filNav) nav.insertBefore(scanNavBtn, filNav);
       else nav.appendChild(scanNavBtn);
 
@@ -1225,8 +1220,7 @@
         lpTimer = setTimeout(() => {
           lpFired = true;
           buzz([12, 30, 12]);
-          const bNew = $('btn-new-part');
-          if (bNew) bNew.click();
+          window.PVApp.nuovoProgetto();
         }, 520);
       });
       const clearLp = () => { if (lpTimer) { clearTimeout(lpTimer); lpTimer = null; } };
@@ -1240,6 +1234,7 @@
         openScanner();
       });
     }
+    new MutationObserver(updateView).observe($('btn-new-part'), { attributes: true, attributeFilter: ['aria-label'] });
     if ($('queue-empty')) {
       new MutationObserver(updateView).observe($('queue-empty'), { attributes: true, attributeFilter: ['class'] });
     }
@@ -1279,38 +1274,6 @@
     refreshMenu();
   }
 
-  // Scelte del pulsante "+" negli Ordini (telefono): nuovo ordine o nuovo kit.
-  function buildFabMenu() {
-    const velo = document.createElement('div');
-    velo.className = 'pv-fab-velo';
-    const box = document.createElement('div');
-    box.className = 'pv-fab-voci';
-    box.id = 'pv-fab-voci';
-    box.innerHTML = `
-      <button type="button" data-fab="btn-new-bundle">${ICON.kit}<span>Nuovo kit</span></button>
-      <button type="button" data-fab="btn-new-job">${ICON.queue}<span>Nuovo ordine</span></button>`;
-    document.body.append(velo, box);
-    velo.addEventListener('click', () => toggleFabMenu(false));
-    box.addEventListener('click', (e) => {
-      const b = e.target.closest('[data-fab]');
-      if (!b) return;
-      toggleFabMenu(false);
-      const target = $(b.dataset.fab);
-      if (target) target.click();
-    });
-  }
-  function toggleFabMenu(force) {
-    const box = $('pv-fab-voci');
-    const velo = document.querySelector('.pv-fab-velo');
-    const fab = $('pv-fab');
-    if (!box || !velo || !fab) return;
-    const open = force === undefined ? !box.classList.contains('aperto') : force;
-    box.classList.toggle('aperto', open);
-    velo.classList.toggle('aperto', open);
-    fab.setAttribute('aria-expanded', open ? 'true' : 'false');
-    aggiornaIndietro();
-  }
-
   function currentView() {
     const a = document.querySelector('#main-nav-tabs .nav-item.active');
     return (a && a.dataset.view) || 'dashboard';
@@ -1327,19 +1290,19 @@
       window.PVIndietro.vista(view);
       const savedY = scrollByView[view] || 0;
       requestAnimationFrame(() => window.scrollTo(0, savedY));
-      toggleFabMenu(false);
     }
     const title = client ? (textOf('client-brand-display') || 'Catalogo') : meta.title;
     if ($('pv-bar-title')) $('pv-bar-title').textContent = title;
     if ($('pv-hero-title')) $('pv-hero-title').textContent = meta.title;
     const fab = $('pv-fab');
     if (fab) {
-      fabTarget = meta.fab ? meta.fab[0] : null;
+      // Mentre si conta o si guardano i movimenti non c'è niente da creare
+      const conPiu = meta.fab && !(view === 'magazzino' && ['movimenti', 'inventario'].includes(window.PVApp.state.magScheda));
+      const nome = conPiu ? $('btn-new-part').getAttribute('aria-label') || 'Nuovo' : '';
       const isQueueEmpty = view === 'queue' && $('queue-empty') && !$('queue-empty').classList.contains('hidden');
-      fab.classList.toggle('hidden', !meta.fab || isQueueEmpty);
-      fab.querySelector('.pv-fab-label').textContent = meta.fab ? meta.fab[1] : '';
-      fab.setAttribute('aria-label', meta.fab ? meta.fab[1] : '');
-      if (fab.classList.contains('hidden')) toggleFabMenu(false);
+      fab.classList.toggle('hidden', !conPiu || isQueueEmpty);
+      fab.querySelector('.pv-fab-label').textContent = nome;
+      fab.setAttribute('aria-label', nome);
     }
     updateAllFilterBadges();
   }
@@ -1598,7 +1561,7 @@
 
   function updateAllFilterBadges() {
     let curViewActiveFilters = 0;
-    const activeV = currentView();
+    const activeV = currentView() === 'magazzino' && window.PVApp && window.PVApp.state.magScheda === 'bobine' ? 'filaments' : currentView();
     for (const slot of filterSlots) {
       const n = countActiveSelects(slot.selects);
       slot.badge.textContent = String(n);
@@ -1693,8 +1656,7 @@
   function setupMobileFilterSheets() {
     const configs = [
       { viewId: 'view-catalog', title: 'Filtri Progetti', selectIds: ['brand-filter', 'model-filter', 'sort-select'] },
-      { viewId: 'view-filaments', title: 'Filtri Filamenti', selectIds: ['fil-type-filter', 'fil-model-filter', 'fil-color-filter', 'fil-grade-filter', 'fil-location-filter', 'fil-sort-select'] },
-      { viewId: 'view-queue', title: 'Filtri Coda', selectIds: ['queue-priority-filter', 'queue-printer-filter', 'queue-sort-select'] }
+      { viewId: 'view-filaments', title: 'Filtri bobine', selectIds: ['fil-type-filter', 'fil-model-filter', 'fil-color-filter', 'fil-grade-filter', 'fil-location-filter', 'fil-sort-select'] }
     ];
 
     const right = document.querySelector('.command-bar-right');
@@ -2344,10 +2306,10 @@
           <div id="pv-inc-file-list" class="pv-inc-file-list"></div>
           <div class="pv-inc-actions">
             <button type="button" id="pv-inc-open-3d" class="btn btn-copper hidden">Apri nel Viewer 3D</button>
-            <button type="button" id="pv-inc-new-part" class="btn btn-primary">Crea nuovo Ricambio</button>
+            <button type="button" id="pv-inc-new-part" class="btn btn-primary">Crea nuovo Progetto</button>
           </div>
           <div class="pv-inc-existing-wrap">
-            <label for="pv-inc-search" style="font-size:12px; font-weight:600; display:block; margin-bottom:6px;">Oppure allega a un Ricambio esistente</label>
+            <label for="pv-inc-search" style="font-size:12px; font-weight:600; display:block; margin-bottom:6px;">Oppure allega a un Progetto esistente</label>
             <input type="search" id="pv-inc-search" class="form-control" placeholder="Cerca per codice, nome o marca...">
             <div id="pv-inc-parts-list" class="pv-inc-parts-list"></div>
           </div>
@@ -2396,7 +2358,7 @@
 
     box.innerHTML = '';
     if (!filtered.length) {
-      box.innerHTML = '<div class="pv-inc-empty">Nessun ricambio trovato.</div>';
+      box.innerHTML = '<div class="pv-inc-empty">Nessun progetto trovato.</div>';
       return;
     }
     for (const p of filtered) {
@@ -2430,8 +2392,8 @@
       ? (list.length === 1 ? 'File 3D aperto in PartVault' : `${list.length} file 3D aperti in PartVault`)
       : (list.length === 1 ? '1 file ricevuto in PartVault' : `${list.length} file ricevuti in PartVault`);
     $('pv-inc-subtitle').textContent = isFileHandler
-      ? 'Puoi ispezionarlo subito nel Viewer 3D oppure salvarlo in un ricambio.'
-      : 'Allega subito foto, modelli 3D o documenti a un nuovo ricambio o a uno già in archivio.';
+      ? 'Puoi ispezionarlo subito nel Viewer 3D oppure salvarlo in un progetto.'
+      : 'Allega subito foto, modelli 3D o documenti a un nuovo progetto o a uno già in archivio.';
 
     const fileListEl = $('pv-inc-file-list');
     fileListEl.innerHTML = '';
@@ -2676,9 +2638,9 @@
       const topP = m.lowStockParts.slice(0, 2).map((p) => `${p.id} (${p.stock} pz)`).join(', ');
       maybeNotify(
         'stock_low_' + m.lowStockParts.length,
-        'PartVault · Ricambi sotto scorta minima',
-        `${m.lowStockParts.length} ${m.lowStockParts.length === 1 ? 'ricambio sotto scorta' : 'ricambi sotto scorta'}: ${topP}.`,
-        'catalog'
+        'PartVault · Pezzi da rifare',
+        `${m.lowStockParts.length} ${m.lowStockParts.length === 1 ? 'pezzo sotto scorta' : 'pezzi sotto scorta'}: ${topP}.`,
+        'magazzino'
       );
     }
 
@@ -2774,7 +2736,7 @@
           '<span id="pv-wco-title">PartVault Studio</span>' +
         '</div>' +
         '<button type="button" id="pv-wco-search" class="pv-wco-search" title="Ricerca rapida e comandi (Ctrl+K)">' +
-          '<span>Cerca ricambi, quote o comandi…</span><kbd>Ctrl+K</kbd>' +
+          '<span>Cerca progetti, quote o comandi…</span><kbd>Ctrl+K</kbd>' +
         '</button>' +
         '<button type="button" id="pv-wco-sync" class="pv-wco-sync" title="Sincronizza con Google Drive">' +
           '<i></i><span>Locale</span>' +

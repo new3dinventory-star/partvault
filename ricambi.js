@@ -6,9 +6,9 @@
   'use strict';
   const A = window.PVInterno;
   const {
-    $, state, ATT, CATALOG_PAGE_SIZE, closeModal, displayProjectStatus, escapeHtml, findFilamentById, findPrinterById, formatMoney,
+    $, state, ATT, CATALOG_PAGE_SIZE, closeModal, disegnaNumeri, displayProjectStatus, el, escapeHtml, findFilamentById, findPrinterById, formatMoney,
     getActiveFilaments, getCoverPhotoRef, getFirst3DFileRef, getPartF3DRef, getPartMaterial, getPartTotalProductionCost, getPhotoUrl,
-    hasStockTracking, isPartLowStock, observeLazyPhoto, open3DViewerForFileId, openF3DPreviewForFileId, openModal, prefetchPhotoUrlsBatch,
+    hasStockTracking, isPartLowStock, miniatura, observeLazyPhoto, open3DViewerForFileId, openF3DPreviewForFileId, openModal, prefetchPhotoUrlsBatch,
     printWarehouseQrLabels, resetCatalogObservers, sanitizeExternalUrl, scriviAttrezzo, showToast, statusBadgeClass, tempoPezzo, toggleQuoteSelect,
     updateQuoteDockUI
   } = A;
@@ -16,37 +16,21 @@
   // ---------- VIEW 1: Catalogo Pezzi ----------
   function renderStats() {
     const total = state.parts.length;
-    const def = state.parts.filter((p) => p.status === 'Definitivo').length;
-    const ada = state.parts.filter((p) => p.status === 'Adattabile').length;
-    const alerts = state.parts.filter((p) => p.status === 'Da sistemare' || isPartLowStock(p)).length;
-
-    $('stat-total').textContent = total;
-    $('stat-definitivo').textContent = def;
-    $('stat-adattabile').textContent = ada;
-    $('stat-alerts').textContent = alerts;
-    $('stat-definitivo').classList.toggle('is-zero', def === 0);
-    $('stat-adattabile').classList.toggle('is-zero', ada === 0);
-    $('stat-alerts').classList.toggle('is-zero', alerts === 0);
-    if ($('catalog-summary-text')) {
-      const bits = [`${total} ${total === 1 ? 'ricambio' : 'ricambi'}`];
-      if (alerts > 0) bits.push(`<strong class="sum-danger">${alerts} da controllare</strong>`);
-      else if (def > 0) bits.push(`${def} definitivi`);
-      $('catalog-summary-text').innerHTML = bits.join(' · ');
-    }
-
-    const margins = state.parts
-      .map((p) => {
-        const totCost = getPartTotalProductionCost(p);
-        if (p.price === '' || p.price === null || isNaN(Number(p.price)) || totCost === null) return null;
-        return Number(p.price) - totCost;
-      })
-      .filter((v) => v !== null);
-
-    if (margins.length > 0) {
-      $('stat-margin').textContent = formatMoney(margins.reduce((a, b) => a + b, 0) / margins.length);
-    } else {
-      $('stat-margin').textContent = '—';
-    }
+    const daRivedere = state.parts.filter((p) => p.status === 'Da sistemare').length;
+    const margini = state.parts.map((p) => {
+      const costo = getPartTotalProductionCost(p);
+      return p.price === '' || p.price === null || isNaN(Number(p.price)) || costo === null ? null : Number(p.price) - costo;
+    }).filter((v) => v !== null);
+    disegnaNumeri($('cat-numeri'), [
+      { v: String(total), t: total === 1 ? 'progetto' : 'progetti' },
+      daRivedere ? { v: String(daRivedere), t: 'in revisione', tono: 'warn', attivo: state.statusFilter === 'Da sistemare', fai: () => scegliStato(state.statusFilter === 'Da sistemare' ? 'all' : 'Da sistemare') } : null,
+      margini.length ? { v: formatMoney(margini.reduce((a, b) => a + b, 0) / margini.length), t: 'margine medio' } : null
+    ]);
+  }
+  function scegliStato(f) {
+    state.statusFilter = f;
+    $('status-filters').querySelectorAll('.seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.status === f));
+    renderCatalog();
   }
 
   function getFilteredParts() {
@@ -119,30 +103,18 @@
     return list;
   }
 
-  function syncCatalogKpiActiveUI() {
-    const kpiRow = $('catalog-kpi-row');
-    if (!kpiRow) return;
-    kpiRow.querySelectorAll('[data-kpi-filter]').forEach((btn) => {
-      const f = btn.dataset.kpiFilter;
-      const isAct = (f === state.statusFilter) || (f === 'alerts' && (state.statusFilter === 'alerts' || state.statusFilter === 'Da sistemare' || state.statusFilter === 'low-stock'));
-      btn.classList.toggle('kpi-active', isAct);
-      btn.setAttribute('aria-pressed', isAct ? 'true' : 'false');
-    });
-  }
-
   async function renderCatalog() {
     A.updateResetFiltersVisibility();
     A.renderActiveFilterChips();
-    syncCatalogKpiActiveUI();
+    renderStats();
     const list = getFilteredParts();
     const totalVisiblePool = state.clientMode && state.settings.hideWipInClientMode !== false
       ? state.parts.filter((p) => p.status !== 'Da sistemare').length
       : state.parts.length;
-    $('catalog-results-count').textContent = list.length === totalVisiblePool
-      ? `${list.length} ${list.length === 1 ? 'pezzo' : 'pezzi'}`
-      : `${list.length} / ${totalVisiblePool} pezzi`;
+    $('catalog-results-count').textContent = `${list.length} di ${totalVisiblePool}`;
+    $('catalog-results-count').classList.toggle('hidden', list.length === totalVisiblePool && !state.clientMode);
     const allSel = list.length > 0 && list.every((p) => state.selectedQuoteIds.has(p.id));
-    $('btn-select-all-visible').textContent = allSel ? 'Deseleziona visibili' : 'Seleziona tutti';
+    $('btn-select-all-visible').textContent = allSel ? 'Togli la selezione' : 'Seleziona tutti';
     $('btn-select-all-visible').classList.toggle('hidden', list.length === 0);
     const gridEl = $('catalog-grid');
     const tableWrap = $('catalog-table-wrap');
@@ -164,7 +136,7 @@
       $('btn-empty-reset-filters').classList.toggle('hidden', !isFilteredEmpty);
       $('btn-empty-new').classList.toggle('hidden', isFilteredEmpty);
       $('btn-load-demo').classList.toggle('hidden', isFilteredEmpty);
-      emptyEl.querySelector('h3').textContent = isFilteredEmpty ? 'Nessun ricambio trovato' : 'Ancora nessun ricambio';
+      emptyEl.querySelector('h3').textContent = isFilteredEmpty ? 'Nessun progetto trovato' : 'Ancora nessun progetto';
       $('empty-state-msg').textContent =
         !isFilteredEmpty
           ? 'Trascina qui un file .3mf: peso, tempo di stampa, materiale e anteprima si compilano da soli.'
@@ -357,9 +329,9 @@
         if (!state.clientMode) {
           const btnQueue = document.createElement('button');
           btnQueue.type = 'button';
-          btnQueue.className = 'btn btn-xs btn-copper';
-          btnQueue.textContent = '+ Coda';
-          btnQueue.title = 'Metti questo ricambio in coda di stampa';
+          btnQueue.className = 'btn btn-sm';
+          btnQueue.textContent = 'Ordina';
+          btnQueue.title = 'Un ordine con questo pezzo';
           btnQueue.dataset.action = 'add-queue';
           btnQueue.dataset.partId = part.id;
           actions.appendChild(btnQueue);
@@ -394,114 +366,27 @@
         tr.className = 'clickable';
         tr.dataset.partId = part.id;
 
-        const tdThumb = document.createElement('td');
-        const coverRef = getCoverPhotoRef(part);
-        if (coverRef) {
-          const img = document.createElement('img');
-          img.className = 'table-thumb';
-          img.alt = '';
-          tdThumb.appendChild(img);
-          observeLazyPhoto(img, coverRef.id);
-        } else {
-          tdThumb.textContent = '—';
-        }
-
-        const tdId = document.createElement('td');
-        const chip = document.createElement('span');
-        chip.className = 'id-chip';
-        chip.textContent = part.id;
-        tdId.appendChild(chip);
-        if (!state.clientMode && part.revision) {
-          const rv = document.createElement('span');
-          rv.className = 'rev-pill staff-only';
-          rv.style.marginLeft = '4px';
-          rv.textContent = part.revision;
-          tdId.appendChild(rv);
-        }
-
-        const tdName = document.createElement('td');
-        tdName.style.fontWeight = '700';
-        tdName.textContent = part.name;
-
-        const tdBrand = document.createElement('td');
-        scriviAttrezzo(tdBrand, part);
-
-        const tdStatus = document.createElement('td');
-        const badge = document.createElement('span');
-        badge.className = statusBadgeClass(part.status);
-        badge.textContent = displayProjectStatus(part.status);
-        tdStatus.appendChild(badge);
-
-        const ptStr = !state.clientMode ? tempoPezzo(part) : '';
-        const tdSpecs = document.createElement('td');
-        tdSpecs.textContent = [
-          getPartMaterial(part),
-          ptStr ? ptStr : '',
-          part.weight !== '' && part.weight !== null ? part.weight + ' g' : ''
-        ].filter(Boolean).join(' · ') || '—';
-
-        const tdStock = document.createElement('td');
-        tdStock.className = 'staff-only';
-        if (hasStockTracking(part)) {
-          const sp = document.createElement('span');
-          sp.className = isPartLowStock(part) ? 'micro-tag low-stock' : 'micro-tag att';
-          sp.textContent = `${part.stock ?? 0} pz` + (part.stockLocation ? ` · ${part.stockLocation}` : '');
-          tdStock.appendChild(sp);
-        } else {
-          tdStock.textContent = '—';
-        }
-
-        const totCost = getPartTotalProductionCost(part);
-        const tdCost = document.createElement('td');
-        tdCost.className = 'staff-only';
-        tdCost.textContent = totCost !== null ? formatMoney(totCost) : '—';
-
-        const tdPrice = document.createElement('td');
-        tdPrice.style.fontWeight = '800';
-        tdPrice.textContent = formatMoney(part.price);
-
-        const tdAct = document.createElement('td');
-        const wrapAct = document.createElement('div');
-        wrapAct.style.display = 'flex';
-        wrapAct.style.gap = '4px';
-        const btnC = document.createElement('button');
-        btnC.type = 'button';
-        btnC.className = 'btn btn-xs';
-        btnC.textContent = state.clientMode ? 'Scheda' : 'Cliente';
-        btnC.dataset.action = 'client-view';
-        btnC.dataset.partId = part.id;
-        wrapAct.appendChild(btnC);
-
-        const ref3D = getFirst3DFileRef(part);
-        if (ref3D) {
-          const btn3 = document.createElement('button');
-          btn3.type = 'button';
-          btn3.className = 'btn btn-xs btn-copper';
-          btn3.textContent = '3D';
-          btn3.dataset.action = 'view-3d';
-          btn3.dataset.partId = part.id;
-          wrapAct.appendChild(btn3);
-        }
-        if (!state.clientMode) {
-          const btnQ = document.createElement('button');
-          btnQ.type = 'button';
-          btnQ.className = 'btn btn-xs';
-          btnQ.textContent = 'QR';
-          btnQ.dataset.action = 'print-qr';
-          btnQ.dataset.partId = part.id;
-          wrapAct.appendChild(btnQ);
-
-          const btnDup = document.createElement('button');
-          btnDup.type = 'button';
-          btnDup.className = 'btn btn-xs';
-          btnDup.textContent = 'Duplica';
-          btnDup.dataset.action = 'duplicate';
-          btnDup.dataset.partId = part.id;
-          wrapAct.appendChild(btnDup);
-        }
-        tdAct.appendChild(wrapAct);
-
-        tr.append(tdThumb, tdId, tdName, tdBrand, tdStatus, tdSpecs, tdStock, tdCost, tdPrice, tdAct);
+        const td = (cls, ...x) => { const c = el('td', cls); c.append(...x.filter((y) => y !== null && y !== undefined && y !== '')); return c; };
+        const nome = el('span', 'cella-pezzo');
+        const testo = el('span');
+        const su = el('strong', '', part.name);
+        if (part.status !== 'Definitivo') su.append(' ', el('span', 'segno' + (part.status === 'Da sistemare' ? ' is-warn' : ''), displayProjectStatus(part.status)));
+        testo.append(su, el('small', '', [part.id, !state.clientMode ? part.revision : ''].filter(Boolean).join(', ')));
+        nome.append(miniatura(part), testo);
+        const macchina = el('span');
+        scriviAttrezzo(macchina, part);
+        const stampa = [getPartMaterial(part), !state.clientMode ? tempoPezzo(part) : '', part.weight !== '' && part.weight !== null ? `${part.weight} g` : ''].filter(Boolean).join(', ') || '—';
+        const contato = hasStockTracking(part);
+        const poco = isPartLowStock(part);
+        const costo = getPartTotalProductionCost(part);
+        const altro = el('button', 'btn btn-sm btn-ghost tasto-altro', '⋯');
+        altro.type = 'button';
+        altro.dataset.action = 'altro';
+        altro.dataset.partId = part.id;
+        altro.setAttribute('aria-label', `Altre azioni per ${part.name}`);
+        tr.append(td('', nome), td('cella-dove', macchina), td('cat-stampa', stampa),
+          td('num staff-only' + (poco ? ' is-err' : ''), contato ? String(part.stock || 0) : '—'),
+          td('num staff-only', costo !== null ? formatMoney(costo) : '—'), td('num cat-prezzo', part.price !== '' && part.price !== null ? formatMoney(part.price) : 'Su richiesta'), td('fine', altro));
         fragT.appendChild(tr);
       }
       if (append) tbody.appendChild(fragT); else tbody.replaceChildren(fragT);
@@ -701,7 +586,7 @@
         else if (act === 'stock-dec') await A.adjustPartStock(part.id, -1);
         else if (act === 'movimenti') window.PVMagazzino.apriMovimenti('ricambio', part.id);
         else if (act === 'edit') A.openEditor(part.id);
-        else if (act === 'add-queue') A.openQueueModal(null, part.id);
+        else if (act === 'add-queue') A.apriOrdine({ pezzi: [{ partId: part.id }] });
         else if (act === 'print-qr') printWarehouseQrLabels([part]);
         else if (act === 'client-view') openClientModal(part.id);
         else if (act === 'summary') openPartSummaryModal(part.id);
@@ -1062,8 +947,9 @@
         showToast(`Bobina riconosciuta: ${byBarcode.code} (${byBarcode.model} ${byBarcode.type}).`, 'success');
         return;
       }
-      if (state.activeView === 'filaments') {
-        const exactFil = getActiveFilaments().find((f) => (f.code || '').toLowerCase() === q.toLowerCase());
+      if (A.vistaBobine()) {
+        const stesse = getActiveFilaments().filter((f) => [f.code, f.codicePrima].some((c) => String(c || '').toLowerCase() === q.toLowerCase()));
+        const exactFil = stesse.length === 1 ? stesse[0] : null; // un'etichetta vecchia può valere per due bobine: si sceglie dall'elenco
         if (exactFil) { e.preventDefault(); A.openFilamentModal(exactFil.id, false); return; }
         const listF = A.getFilteredFilaments();
         if (listF.length === 1) { e.preventDefault(); A.openFilamentModal(listF[0].id, false); return; }
@@ -1090,17 +976,14 @@
       }
     });
 
-    // Interactive Clickable KPI Cards
-    $('catalog-kpi-row').addEventListener('click', (e) => {
-      const card = e.target.closest('button[data-kpi-filter]');
-      if (!card) return;
-      const f = card.dataset.kpiFilter;
-      state.statusFilter = f;
-      $('status-filters').querySelectorAll('.seg-btn').forEach((b) => {
-        b.classList.toggle('active', b.dataset.status === f);
-      });
-      renderCatalog();
-    });
+    $('btn-cat-nuovo').addEventListener('click', () => A.openEditor(null));
+    $('btn-cat-altro').addEventListener('click', (e) => A.openFilMenu(e.currentTarget, [
+      { label: 'Listino PDF', hint: 'Per i clienti, filtrato per marca o stato', run: () => $('btn-open-catalog-pdf').click() },
+      { label: 'Pezzo su misura', hint: 'Boccole, pulegge, tappi dalle misure', run: () => window.PVPezzi.apri() },
+      { label: 'Etichette QR', hint: 'Dei progetti mostrati', run: () => printWarehouseQrLabels(getFilteredParts()) },
+      getFilteredParts().length && { label: $('btn-select-all-visible').textContent, hint: 'Per un preventivo o per le etichette', run: () => $('btn-select-all-visible').click() },
+      { label: 'Vista Cliente', hint: 'Il catalogo senza dati interni', run: () => $('btn-showroom-enter').click() }
+    ]));
 
     // Select All Visible Toggle (for quick batch Quote or QR Labels)
     $('btn-select-all-visible').addEventListener('click', () => {
@@ -1162,10 +1045,21 @@
         e.stopPropagation();
         const pid = actionEl.dataset.partId;
         const act = actionEl.dataset.action;
-        if (act === 'client-view') openClientModal(pid);
+        if (act === 'altro') {
+          const p = state.parts.find((x) => x.id === pid);
+          const ref = p && getFirst3DFileRef(p);
+          A.openFilMenu(actionEl, state.clientMode ? [{ label: 'Scheda', run: () => openClientModal(pid) }] : [
+            { label: 'Ordina', hint: 'Un ordine con questo pezzo', run: () => A.apriOrdine({ pezzi: [{ partId: pid }] }) },
+            { label: 'Modifica', run: () => A.openEditor(pid) },
+            ref ? { label: 'Guarda in 3D', run: () => open3DViewerForFileId(ref.id, ref.name, pid) } : null,
+            { label: 'Scheda per il cliente', hint: 'PDF, WhatsApp, senza costi interni', run: () => openClientModal(pid) },
+            { label: 'Etichetta QR', run: () => printWarehouseQrLabels([p]) },
+            { label: 'Duplica', run: () => A.openEditor(null, pid) }
+          ]);
+        } else if (act === 'client-view') openClientModal(pid);
         else if (act === 'edit') A.openEditor(pid);
         else if (act === 'open-filament') A.openFilamentModal(actionEl.dataset.filId, false);
-        else if (act === 'add-queue') A.openQueueModal(null, pid);
+        else if (act === 'add-queue') A.apriOrdine({ pezzi: [{ partId: pid }] });
         else if (act === 'duplicate') A.openEditor(null, pid);
         else if (act === 'toggle-quote') toggleQuoteSelect(pid);
         else if (act === 'stock-inc') await A.adjustPartStock(pid, 1);
@@ -1218,7 +1112,7 @@
     $('btn-psm-queue').addEventListener('click', () => {
       const pid = state.currentSummaryPartId;
       closeModal('part-summary-modal');
-      if (pid) A.openQueueModal(null, pid);
+      if (pid) A.apriOrdine({ pezzi: [{ partId: pid }] });
     });
     $('btn-psm-client').addEventListener('click', () => {
       const pid = state.currentSummaryPartId;

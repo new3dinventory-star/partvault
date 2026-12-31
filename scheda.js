@@ -554,7 +554,7 @@
 
     if (!sourceId) {
       const defaultBrand = state.taxonomy.brands.length === 1 ? state.taxonomy.brands[0].name : '';
-      $('editor-title').textContent = 'Nuovo ricambio';
+      $('editor-title').textContent = 'Nuovo progetto';
       $('f-name').value = '';
       A.brandCombo.setValue(defaultBrand);
       syncModelComboboxForBrand(defaultBrand);
@@ -619,7 +619,7 @@
         $('btn-editor-print-qr').classList.add('hidden');
         $('btn-regen-id').classList.add('hidden');
       } else {
-        $('editor-title').textContent = 'Modifica ricambio';
+        $('editor-title').textContent = 'Modifica progetto';
         $('f-id').value = part.id;
         $('f-name').value = part.name || '';
         state.editorRevision = part.revision || 'Rev. A';
@@ -1798,8 +1798,8 @@
 
     const aperti = getActiveQueueJobs().filter((j) => j.partId === targetId && j.status !== 'Completato');
     const avvisoOrdini = aperti.length === 0 ? ''
-      : aperti.length === 1 ? `\n\nC'è un ordine ancora aperto con questo ricambio${aperti[0].client ? ` (${aperti[0].client})` : ''}: resterà negli Ordini, ma senza scheda.`
-      : `\n\nCi sono ${aperti.length} ordini ancora aperti con questo ricambio: resteranno negli Ordini, ma senza scheda.`;
+      : aperti.length === 1 ? `\n\nC'è un ordine ancora aperto con questo progetto${aperti[0].client ? ` (${aperti[0].client})` : ''}: resterà negli Ordini, ma senza scheda.`
+      : `\n\nCi sono ${aperti.length} ordini ancora aperti con questo progetto: resteranno negli Ordini, ma senza scheda.`;
     const ok = await showConfirm({
       title: 'Elimina Scheda e File su Drive',
       message: (mediaTotal > 0
@@ -1952,16 +1952,6 @@
     });
 
     // Notes, Revisions & Stock tabs
-    document.querySelectorAll('[data-toggle-kpi]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const target = $(btn.dataset.toggleKpi);
-        if (!target) return;
-        const nowExpanded = target.classList.toggle('kpi-collapsed') === false;
-        btn.setAttribute('aria-expanded', String(nowExpanded));
-        const caret = btn.querySelector('.pv-kpi-strip-caret');
-        if (caret) caret.textContent = nowExpanded ? 'Chiudi ▴' : 'Dettagli ▾';
-      });
-    });
     ['f-notes', 'f-client-notes', 'f-stock', 'f-stock-min', 'f-stock-loc'].forEach((id) => {
       $(id).addEventListener('input', updateNotesTabDots);
     });

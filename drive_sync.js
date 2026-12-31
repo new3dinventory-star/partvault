@@ -557,7 +557,9 @@ const DriveSync = (() => {
     const perId = (l) => new Map((Array.isArray(l) ? l : []).filter((f) => f && f.id).map((f) => [f.id, f]));
     const L = perId(localList);
     const R = perId(remoteList);
-    return lista.map((f) => (!f.deleted && L.has(f.id) && R.has(f.id) ? MOV.unisciIn(f, L.get(f.id), R.get(f.id), 'bobina') : f));
+    const unite = lista.map((f) => (!f.deleted && L.has(f.id) && R.has(f.id) ? MOV.unisciIn(f, L.get(f.id), R.get(f.id), 'bobina') : f));
+    // Due dispositivi possono avere dato lo stesso codice a due bobine diverse (fino alla 9.8)
+    return window.PVSigle ? window.PVSigle.separaDoppioni(unite).bobine : unite;
   }
 
   function buildCatalogCsvString(parts) {

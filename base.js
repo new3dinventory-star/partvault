@@ -139,7 +139,6 @@
     printers: [],
     printQueue: [],
     kitTemplates: [],
-    bundleDraftItems: [],
     expandedBundles: {},
     editingPrinterId: null,
     selectedCatalogPartId: null,
@@ -172,17 +171,20 @@
     queueFilColorFilter: '',
     smdbColorFilter: null,
     filAvailabilityFilter: 'all',
-    filSortBy: 'code-asc',
-    filViewMode: 'grid',
+    filFamiglia: '',
+    filSortBy: 'materiale',
+    filSortGiu: false,
+    filViewMode: (function () { try { return localStorage.getItem('pv_bobine_vista') === 'table' ? 'table' : 'grid'; } catch { return 'grid'; } })(),
+    filAperte: new Set(),       // righe della tabella aperte sulle bobine
     editingFilamentId: null,
-    filCodeManuallyEdited: false,
     quickAddFilamentFromEditor: false,
     // Print Job Queue filters & editor state
-    queueStatusFilter: 'active',
+    ordScheda: 'ordini',        // ordini | stampa | storico
+    ordFiltro: '',              // una delle sezioni dell'elenco
+    ordOrdina: (function () { try { const v = localStorage.getItem('pv_ordini_ordine'); return ['consegna', 'recenti', 'cliente', 'valore'].includes(v) ? v : 'consegna'; } catch { return 'consegna'; } })(),
+    ordAperto: null,            // una riga dell'ordine aperto di fianco
     queuePrinterFilter: '',
-    queuePriorityFilter: '',
-    queueSortBy: 'priority',
-    queueViewMode: (function () { try { const v = localStorage.getItem('pv_queue_view'); return ['board', 'clients', 'table'].includes(v) ? v : 'board'; } catch { return 'board'; } })(),
+    magScheda: 'pezzi',         // pezzi | bobine | movimenti | inventario
     editingJobId: null,
     // Revision attachment filter
     showArchivedFiles: true,
@@ -449,11 +451,6 @@
     return FILAMENT_AVAILABILITY_STATES.includes(val) ? val : 'Disponibile';
   }
 
-  function nextFilamentAvailability(cur) {
-    const idx = FILAMENT_AVAILABILITY_STATES.indexOf(normalizeFilamentAvailability(cur));
-    return FILAMENT_AVAILABILITY_STATES[(idx + 1) % FILAMENT_AVAILABILITY_STATES.length];
-  }
-
   function filamentAvailabilityBadgeClass(avail) {
     const st = normalizeFilamentAvailability(avail);
     if (st === 'In esaurimento') return 'fstatus-badge fstatus-esaurimento';
@@ -467,36 +464,9 @@
     return status || 'Definitivo';
   }
 
-  function filamentToken(raw, maxLen = 3, fallback = 'GEN') {
-    const norm = String(raw || '')
-      .normalize('NFD')
-      .replace(/[\u0300-\u036f]/g, '')
-      .toUpperCase()
-      .replace(/\+/g, 'P')
-      .replace(/[^A-Z0-9\s]/g, ' ')
-      .trim();
-    if (!norm) return fallback;
-    const compact = norm.replace(/\s+/g, '');
-    return compact.slice(0, maxLen) || fallback;
-  }
-
-  function generateFilamentCode(model, type, colorName, excludeId = null) {
-    const mTok = filamentToken(model, 3, 'MOD');
-    const tTok = filamentToken(type, 6, 'TIP');
-    const cTok = filamentToken(colorName, 3, 'COL');
-    const base = `${mTok}-${tTok}-${cTok}`;
-    const used = new Set(
-      getActiveFilaments()
-        .filter((f) => f.id !== excludeId)
-        .map((f) => String(f.code || '').toUpperCase())
-    );
-    if (!used.has(base)) return base;
-    for (let n = 2; n <= 99; n++) {
-      const cand = `${base}-${String(n).padStart(2, '0')}`;
-      if (!used.has(cand)) return cand;
-    }
-    return `${base}-${Math.floor(10 + Math.random() * 89)}`;
-  }
+  // Sigla a caso, mai data prima a nessuna bobina (sigle.js)
+  const generateFilamentCode = () => window.PVSigle.bobina(state.filaments);
+  const nomeFilamento = (f) => [f.model, f.type, f.colorName].filter(Boolean).join(' ') || f.code || 'Filamento';
 
   function renderFilamentAvailabilityAlert(el, filId) {
     if (!el) return;
@@ -514,10 +484,10 @@
     const msg = document.createElement('span');
     const nSp = g.active > 1 ? ` su ${g.active} bobine` : '';
     msg.textContent = g.level === 'err'
-      ? `Attenzione: filamento ${g.code} FINITO (nessuna bobina con filamento residuo).`
+      ? `${g.nome} è finito: nessuna bobina con filamento residuo.`
       : g.level === 'warn'
-        ? `Scorta ridotta: filamento ${g.code}, restano ${Math.round(g.remaining)} g${nSp}.`
-        : `Filamento ${g.code}: bobine in ordine (in arrivo).`;
+        ? `Scorta ridotta di ${g.nome}: restano ${Math.round(g.remaining)} g${nSp}.`
+        : `${g.nome}: bobine in arrivo.`;
     el.appendChild(msg);
 
     const safeUrl = g.purchaseUrl || sanitizeExternalUrl(f.purchaseUrl);
@@ -579,11 +549,22 @@
     if (triggerSync) await markPendingSync();
   }
 
+  // Pezzi già promessi a un ordine ma ancora a scaffale. Si ricontano una volta per disegno, non per scheda.
+  let presi = null;
+  function impegnati(partId) {
+    if (!presi) {
+      presi = window.PVOrdini.impegnati(state.printQueue);
+      queueMicrotask(() => { presi = null; });
+    }
+    return presi.get(partId) || 0;
+  }
+
+  // Quello che conta per riordinare sono i pezzi liberi: gli altri hanno già un cliente
   function isPartLowStock(part) {
     const hasStock = part.stock !== '' && part.stock !== null && part.stock !== undefined && !isNaN(Number(part.stock));
     const hasMin = part.stockMin !== '' && part.stockMin !== null && part.stockMin !== undefined && !isNaN(Number(part.stockMin));
     if (!hasStock || !hasMin) return false;
-    return Number(part.stock) <= Number(part.stockMin);
+    return Number(part.stock) - impegnati(part.id) <= Number(part.stockMin);
   }
 
   function hasStockTracking(part) {
@@ -864,6 +845,57 @@
   // Liste lunghe: si disegnano un blocco alla volta mentre si scorre. Con 2000 schede l'Archivio
   // costruiva 60.000 elementi tutti insieme.
   const listeAperte = new WeakMap();
+  function el(tag, cls, testo) {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (testo !== undefined && testo !== null) e.textContent = testo;
+    return e;
+  }
+  function tasto(testo, cls, fai, titolo) {
+    const b = el('button', cls, testo);
+    b.type = 'button';
+    if (titolo) { b.title = titolo; b.setAttribute('aria-label', titolo); }
+    b.addEventListener('click', (e) => { e.stopPropagation(); fai(b, e); });
+    return b;
+  }
+  // La foto di un pezzo, o la sua sagoma
+  function miniatura(part, cls = 'mini') {
+    const s = el('span', cls);
+    s.setAttribute('aria-hidden', 'true');
+    const ref = part && getCoverPhotoRef(part);
+    if (!ref) { s.classList.add('senza'); s.innerHTML = '<svg viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/></svg>'; return s; }
+    const img = document.createElement('img');
+    img.alt = '';
+    img.decoding = 'async';
+    s.append(img);
+    const pronta = state.photoUrlCache.get(ref.id);
+    if (pronta) img.src = pronta;
+    else getPhotoUrl(ref.id).then((u) => { if (u) img.src = u; }).catch(() => { /* foto non ancora scaricata */ });
+    return s;
+  }
+
+  // I numeri in cima a una sezione. Quelli con `fai` sono anche filtri: un tocco li accende, un altro li spegne.
+  function disegnaNumeri(box, lista) {
+    box.replaceChildren(...lista.filter(Boolean).map((n) => {
+      const cls = `numero${n.tono ? ` is-${n.tono}` : ''}${n.attivo ? ' active' : ''}`;
+      const b = n.fai === undefined ? el('span', cls + ' is-fermo') : tasto('', cls, () => n.fai());
+      if (n.fai !== undefined) { b.disabled = !n.fai; b.setAttribute('aria-pressed', n.attivo ? 'true' : 'false'); }
+      b.append(el('b', '', n.v), el('span', '', n.t));
+      return b;
+    }));
+  }
+
+  // Il dettaglio sta di fianco all'elenco su computer; più in piccolo sale dal basso con un velo dietro
+  const schermoLargo = () => window.matchMedia('(min-width: 1181px)').matches;
+  function mostraLato(banco, aperto) {
+    const box = $(banco);
+    const lato = box.querySelector('.lato');
+    box.classList.toggle('con-lato', aperto);
+    lato.classList.toggle('hidden', !aperto);
+    $(banco + '-velo').classList.toggle('hidden', !(aperto && !schermoLargo()));
+    return lato;
+  }
+
   function aBlocchi(box, lista, crea, passo = 48) {
     const prima = listeAperte.get(box);
     if (prima) prima.ferma();
@@ -940,15 +972,15 @@
 
   // Finestre con un modulo: chiuderle a metà chiede conferma, come già fa la scheda ricambio.
   const MODULI = {
-    'queue-modal': 'Ordine non salvato',
+    'queue-modal': 'Modifica non salvata',
     'filament-modal': 'Bobina non salvata',
-    'kit-bundle-modal': 'Kit non salvato'
+    'ordine-modal': 'Ordine non salvato'
   };
   function firmaModulo(id) {
     const campi = Array.from($(id).querySelectorAll('input[id], select[id], textarea[id]'))
       .filter((el) => el.type !== 'file' && !/search|tpl-select|add-part/.test(el.id))
       .map((el) => el.id + '=' + (el.type === 'checkbox' ? el.checked : el.value));
-    if (id === 'kit-bundle-modal') campi.push(JSON.stringify(state.bundleDraftItems.map((x) => [x.partId, x.qtyPerKit])));
+    if (id === 'ordine-modal') campi.push(A.firmaOrdine());
     return campi.join('\n');
   }
   function segnaModulo(id) { state.moduli[id] = firmaModulo(id); }
@@ -991,14 +1023,18 @@
       .replace(/'/g, '&#39;');
   }
 
+  // In Magazzino si vede una scheda alla volta: qui interessa se sono le bobine
+  const vistaBobine = () => state.activeView === 'magazzino' && state.magScheda === 'bobine';
+
   // Per gli altri file
   Object.assign(A, {
+    disegnaNumeri, el, impegnati, miniatura, mostraLato, schermoLargo, tasto, vistaBobine,
     $, state, aBlocchi, Accesso, ATT, broadcastDataChanged, buildStandardFilename, CATALOG_PAGE_SIZE, chiudiModulo, closeModal, createPanattaOnlyTaxonomy,
-    debounce, DEFAULT_SETTINGS, displayProjectStatus, editorFilenameFor, escapeHtml, filamentAvailabilityBadgeClass, filamentToken,
+    debounce, DEFAULT_SETTINGS, displayProjectStatus, editorFilenameFor, escapeHtml, filamentAvailabilityBadgeClass, nomeFilamento,
     findFilamentById, formatBytes, formatMoney, formatPrintTime, generateFilamentCode, getActiveFilaments, getActiveQueueJobs, getCoverPhotoRef,
     getDeviceLabel, getFilamentSpoolMetrics, getFirst3DFileRef, getPartF3DRef, getPartMaterial, getPartTotalProductionCost, getPhotoUrl,
     hasStockTracking, is3DPreviewable, isExtensionSessionUnlocked, isF3DFile, isPartLowStock, leggiCampi, loadPrintQueue, markPendingSync,
-    markSelfStorageWrite, MODULI, newRevisionId, nextFilamentAvailability, nextRevisionLabel, normalizeFilamentAvailability,
+    markSelfStorageWrite, MODULI, newRevisionId, nextRevisionLabel, normalizeFilamentAvailability,
     normalizePrintTimeInputs, observeLazyPhoto, openF3DPreviewForBlob, openF3DPreviewForFileId, openModal, parseEditorPrintMinutes,
     playWorkshopBeep, prefetchPhotoUrlsBatch, pvBroadcast, PZ, randomFileId, renderFilamentAvailabilityAlert, resetCatalogObservers,
     resolveConfirm, sanitizeExternalUrl, saveKitTemplatesToStorage, savePrintQueueToStorage, scriviAttrezzo, segnaModulo, setEditorDirty,

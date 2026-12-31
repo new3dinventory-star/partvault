@@ -1,6 +1,6 @@
 {
   "name": "partvault-studio-desktop",
-  "version": "9.8.0",
+  "version": "10.0.0",
   "private": true,
   "description": "PartVault Studio Desktop (Tauri v2) con bridge live Bambu Lab LAN MQTT/TLS",
   "scripts": {
@@ -11,7 +11,7 @@
     "bump": "node scripts/bump-version.mjs",
     "lint": "eslint .",
     "embed-bridge": "node scripts/embed-bridge.mjs",
-    "test": "npm run lint && node scripts/embed-bridge.mjs --check && node tests/moduli.test.js && node tests/bridge.test.js && node tests/spool_engine.test.js && node tests/movimenti.test.js && node tests/piatti.test.js && node tests/ricette.test.js && node tests/sync_merge.test.js && node tests/e2e_two_devices.js && node tests/e2e_flows.js && node tests/e2e_bobine.js && node tests/e2e_dati.js && node tests/e2e_magazzino.js && node tests/e2e_officina.js && node tests/e2e_misura.js && node tests/e2e_accesso.js"
+    "test": "npm run lint && node scripts/embed-bridge.mjs --check && node tests/moduli.test.js && node tests/bridge.test.js && node tests/spool_engine.test.js && node tests/movimenti.test.js && node tests/sigle.test.js && node tests/ordini.test.js && node tests/piatti.test.js && node tests/ricette.test.js && node tests/sync_merge.test.js && node tests/e2e_two_devices.js && node tests/e2e_flows.js && node tests/e2e_bobine.js && node tests/e2e_dati.js && node tests/e2e_magazzino.js && node tests/e2e_ordini.js && node tests/e2e_officina.js && node tests/e2e_misura.js && node tests/e2e_accesso.js"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.2.0",

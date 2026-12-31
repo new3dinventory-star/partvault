@@ -135,7 +135,7 @@
   // ---------------------------------------------------------------------------
   // Cambio di vista: il contenuto arriva dal lato della voce scelta
   // ---------------------------------------------------------------------------
-  const ORDINE = ['dashboard', 'catalog', 'queue', 'filaments', 'assets', 'settings'];
+  const ORDINE = ['dashboard', 'catalog', 'queue', 'magazzino', 'assets', 'settings'];
   function cambioVista(da, a, applica) {
     applica();
     if (!acceso()) return;
@@ -148,7 +148,7 @@
       anima($(id), [{ opacity: 0, translate: `0 ${10 * verso}px` }, { opacity: 1, translate: '0 0' }], { duration: 300, easing: ESCE });
     }
     if (a === 'dashboard') presentaDashboard();
-    if (a === 'filaments') requestAnimationFrame(avvolgiBobine);
+    if (a === 'magazzino') requestAnimationFrame(avvolgiBobine);
   }
 
   // Schede dentro una finestra o una vista: scorre solo il contenuto.

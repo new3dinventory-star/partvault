@@ -4,6 +4,46 @@ Le versioni, dalla più recente. Come si installa e si aggiorna è nel [README](
 
 ---
 
+# PartVault Studio v10.0.0: Ordini, Magazzino, Progetti
+
+## Novità v10.0.0 (script Google invariato: resta la `v9.8.0`, **non va ripubblicato**)
+
+**Ordini**
+- **Un ordine può avere più pezzi**, con un solo cliente, una data e un totale. L'elenco è diviso in *In ritardo, Da consegnare, In lavorazione, Da iniziare*; toccando un ordine il dettaglio si apre di fianco, senza lasciare l'elenco.
+- **Prima lo scaffale, poi la stampa.** Per ogni pezzo l'app propone quelli liberi in magazzino e manda in stampa solo i mancanti. Il numero si cambia a mano.
+- **Il riferimento si crea da solo**, una sigla casuale come `ORD-K7M3`. Si può cambiare, ma non può essere uguale a quello di un altro ordine. Il numero d'ordine del cliente ha il suo campo a parte.
+- *Da stampare*: la coda per stampante. Lo stesso pezzo per più clienti è un lavoro solo, con quanti piatti si risparmiano e *Avvia insieme*.
+- Si può **consegnare in più volte**. Un ordine consegnato passa da solo nello *Storico*: non c'è più niente da archiviare.
+- I Kit si fanno e si aggiungono nella finestra dell'ordine.
+- "Cliente / Commessa" adesso è **Cliente**.
+
+**Magazzino, una sezione sua**
+- *Pezzi*: a scaffale, **impegnati** (hanno già un ordine) e **liberi**, posizione e scorta minima. *Rifai le scorte* prepara l'ordine con tutto quello che manca.
+- *Bobine*: i filamenti sono qui. Schede più compatte, divise per materiale, e tabella rifatta: una riga per filamento, che si apre sulle singole bobine e si ordina da ogni colonna.
+- *Movimenti*: entrate e uscite di pezzi e bobine nello stesso registro, con filtri ed esportazione CSV.
+- *Inventario*: si conta un posto alla volta, anche in più riprese. Quello che esce o entra mentre conti viene tenuto in conto.
+
+**Ogni bobina ha una sigla davvero unica**
+- Prima il codice veniva da marca, tipo e colore, e due bobine potevano averlo uguale. Ora è una sigla casuale corta, senza lettere che si confondono, e una già usata viene rifiutata.
+- **I codici che hai già restano validi.** Se due bobine hanno lo stesso, lo tiene la più vecchia e l'altra riceve una sigla nuova: *Magazzino → Bobine* dice quali etichette ristampare. La vecchia etichetta viene ancora riconosciuta finché non segni la ristampa.
+
+**Tutte le sezioni**
+- "Ricambi" torna a chiamarsi **Progetti**.
+- Stesso linguaggio ovunque: numeri in alto che fanno anche da filtro, tabelle uguali, un solo pulsante d'oro per pagina. Rivisti anche tablet e telefono.
+- Il "+" fa la cosa giusta per la sezione in cui sei. È sparito il menu "Nuovo Kit / Nuovo ricambio" che restava visibile in fondo alla pagina.
+
+**Correzioni**
+- Le etichette salvate come immagine uscivano con un QR sbagliato ("undefined").
+- Dashboard: su telefono e tablet l'ora di fine stampa non viene più tagliata dai pulsanti.
+- GitHub: aggiornate le azioni dei workflow; un nuovo caricamento ferma le prove di quello precedente, invece di mettersi in fila.
+
+**Per chi modifica il codice**
+- Nuovi `sigle.js`, `conti_ordini.js` (funzioni pure), `ordini_vista.js`, `ordine_modulo.js`, `magazzino_vista.js`, `sezioni.css`. Prove: `tests/sigle.test.js`, `tests/ordini.test.js`, `tests/e2e_ordini.js`.
+
+> **Si può aggiornare un dispositivo alla volta.** Chi resta alla 9.8 vede un ordine con più pezzi come più righe, e può continuare a lavorarci.
+
+---
+
 # PartVault Studio v9.8.0: password, tasto Indietro, base più solida
 
 ## Novità v9.8.0 (script Google `v9.8.0`: **da ripubblicare**)

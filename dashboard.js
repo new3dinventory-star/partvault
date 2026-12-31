@@ -164,25 +164,22 @@
     return new Intl.DateTimeFormat('it-IT', { weekday: 'short', day: 'numeric', month: 'short' }).format(new Date(m[0], m[1] - 1, m[2]));
   }
 
-  // Ordini scaduti, in scadenza entro domani o con priorita' alta/urgente. Un Kit conta una volta sola.
-  function urgentList(active) {
-    const rank = (j) => {
-      const days = dueDays(j.dueDate);
-      const p = String(j.priority || '').toLowerCase();
-      if (days !== null && days < 0) return -1000 + days;
-      if (p === 'urgente') return -100 + Math.min(days === null ? 50 : days, 50);
-      return days === null ? 60 : days;
+  // Ordini in ritardo, in scadenza entro domani o con priorità alta. Quelli già pronti stanno in "Da consegnare".
+  function urgentList(ordini) {
+    const giorni = (o) => dueDays(o.consegna);
+    const peso = (o) => {
+      const g = giorni(o);
+      if (g !== null && g < 0) return -1000 + g;
+      if (o.priorita === 'urgente') return -100 + Math.min(g === null ? 50 : g, 50);
+      return g === null ? 60 : g;
     };
-    const seenKits = new Set();
-    return active.filter((j) => {
-      const p = String(j.priority || '').toLowerCase();
-      const days = dueDays(j.dueDate);
-      if (!(p === 'urgente' || p === 'alta' || (days !== null && days <= 1))) return false;
-      if (!j.bundleId) return true;
-      if (seenKits.has(j.bundleId)) return false;
-      seenKits.add(j.bundleId);
-      return true;
-    }).sort((a, b) => rank(a) - rank(b));
+    return ordini.filter((o) => o.priorita !== 'normale' || (giorni(o) !== null && giorni(o) <= 1)).sort((a, b) => peso(a) - peso(b));
+  }
+  const chiOrdine = (o) => (o.magazzino ? 'Per il magazzino' : o.cliente || 'Cliente da indicare');
+  function cosaOrdine(o) {
+    const v = window.PVOrdini.voci(o);
+    const nomi = v.slice(0, 2).map((x) => `${x.qty}× ${x.nome}`).join(', ');
+    return v.length > 2 ? `${nomi} e ${v.length === 3 ? 'un altro' : `altri ${v.length - 2}`}` : nomi;
   }
 
   // ---------- Pezzi di interfaccia ----------
@@ -361,41 +358,35 @@
     return [...m.entries()].map(([label, value]) => ({ label, value })).sort((a, b) => b.value - a.value).slice(0, 6);
   }
 
-  function isStockJob(j) {
-    const c = String(j.client || '').trim().toLowerCase();
-    return !c || c === 'magazzino' || c === 'scorta';
-  }
-
-  function rowsReady(d) {
-    if (!d.ready.length) return '';
+  function rowsReady(pronti) {
+    if (!pronti.length) return '';
     return `<section class="pv-dash-card">
-      <h3>Da consegnare <span class="pv-dash-count">${d.ready.length}</span></h3>
-      <ul class="pv-righe">${d.ready.map((j) => `
+      <h3>Da consegnare <span class="pv-dash-count">${pronti.length}</span></h3>
+      <ul class="pv-righe">${pronti.slice(0, 8).map((o) => `
         <li>
-          <button type="button" class="pv-riga" data-job="${esc(j.id)}">
-            ${thumb(j.partId)}
-            <span class="pv-riga-testo"><strong>${esc(j.partName || j.partId)}</strong>
-            <small>${esc(j.qty)} pz, ${esc(j.client || 'Magazzino')}</small></span>
+          <button type="button" class="pv-riga" data-job="${esc(o.righe[0].id)}">
+            ${thumb(o.righe[0].partId)}
+            <span class="pv-riga-testo"><strong>${esc(chiOrdine(o))}</strong>
+            <small>${esc(cosaOrdine(o))}</small></span>
           </button>
-          ${isStockJob(j)
-            ? `<button type="button" class="btn btn-sm" data-done="${esc(j.id)}" data-stock="1">+${esc(j.qty)} a scaffale</button>`
-            : `<button type="button" class="btn btn-sm" data-done="${esc(j.id)}">Consegnato</button>`}
+          <button type="button" class="btn btn-sm btn-ok" data-consegna="${esc(o.aperte.map((j) => j.id).join(' '))}">${o.magazzino ? 'A scaffale' : 'Consegna'}</button>
         </li>`).join('')}</ul>
+      ${pronti.length > 8 ? `<button type="button" class="pv-dash-more" data-go="queue-ready">Vedi tutti i ${pronti.length}</button>` : ''}
     </section>`;
   }
 
   function rowsLow(d) {
     if (!d.low.length) return '';
     return `<section class="pv-dash-card">
-      <h3>Sotto scorta <span class="pv-dash-count">${d.low.length}</span></h3>
+      <h3>Pezzi da rifare <span class="pv-dash-count">${d.low.length}</span></h3>
       <ul class="pv-righe">${d.low.slice(0, 6).map((p) => `
         <li>
           <button type="button" class="pv-riga" data-part="${esc(p.id)}">
             ${thumb(p.id)}
             <span class="pv-riga-testo"><strong>${esc(p.name)}</strong>
-            <small><em class="${(Number(p.stock) || 0) <= 0 ? 'zero' : ''}">${esc(Number(p.stock) || 0)} di ${esc(p.stockMin || 0)}</em>${p.stockLocation ? ', ' + esc(p.stockLocation) : ''}</small></span>
+            <small><em class="${(Number(p.stock) || 0) <= 0 ? 'zero' : ''}">${esc(Number(p.stock) || 0)}${d.A.impegnati(p.id) ? `, ${esc(d.A.impegnati(p.id))} ${d.A.impegnati(p.id) === 1 ? 'impegnato' : 'impegnati'}` : ''}</em>, minimo ${esc(p.stockMin || 0)}${p.stockLocation ? ', ' + esc(p.stockLocation) : ''}</small></span>
           </button>
-          <button type="button" class="btn btn-sm" data-reorder="${esc(p.id)}" aria-label="Metti in coda ${esc(p.name)}">Metti in coda</button>
+          <button type="button" class="btn btn-sm" data-reorder="${esc(p.id)}" aria-label="Stampa ${esc(p.name)} per il magazzino">Stampa</button>
         </li>`).join('')}</ul>
       ${d.low.length > 6 ? `<button type="button" class="pv-dash-more" data-go="catalog-low">Vedi tutti i ${d.low.length}</button>` : ''}
     </section>`;
@@ -404,7 +395,7 @@
   function rowsSpools(d) {
     if (!d.spools.length) return '';
     return `<section class="pv-dash-card">
-      <h3>Filamenti da riordinare <span class="pv-dash-count">${d.spools.length}</span></h3>
+      <h3>Bobine da riordinare <span class="pv-dash-count">${d.spools.length}</span></h3>
       <ul class="pv-righe">${d.spools.slice(0, 6).map(({ f, m, n }) => {
         const url = /^https?:\/\//i.test(f.purchaseUrl || '') ? f.purchaseUrl : '';
         const pct = Math.max(0, Math.min(100, (m.remaining / Math.max(1, (Number(f.initialGrams) || 1000) * Math.max(1, n || 1))) * 100));
@@ -425,7 +416,7 @@
     if (!missing.length) return '';
     return `<section class="pv-dash-card pv-dash-covers">
       <h3>Copertine dai file 3D</h3>
-      <p>${missing.length === 1 ? '1 ricambio ha' : missing.length + ' ricambi hanno'} un file 3D ma nessuna foto. Posso creare una vista del pezzo da usare come copertina.</p>
+      <p>${missing.length === 1 ? '1 progetto ha' : missing.length + ' progetti hanno'} un file 3D ma nessuna foto. Posso creare una vista del pezzo da usare come copertina.</p>
       <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
         <button type="button" class="btn btn-primary" data-covers>Crea ${missing.length === 1 ? 'la copertina' : 'le ' + missing.length + ' copertine'}</button>
         <button type="button" class="btn hidden" data-covers-cancel>Annulla</button>
@@ -445,28 +436,27 @@
     const now = new Date();
     const printMin = d.printing.reduce((s, j) => s + jobMinutes(j), 0);
     const queueMin = d.queued.reduce((s, j) => s + jobMinutes(j), 0);
-    const allClear = !d.ready.length && !d.low.length && !d.spools.length;
 
-    const urgentAll = urgentList(d.active);
+    const ordini = window.PVOrdini.raggruppa(d.jobs);
+    const pronti = window.PVOrdini.ordina(ordini.filter((o) => o.stato === 'pronto'), 'consegna');
+    const urgentAll = urgentList(ordini.filter((o) => o.aperte.length && o.stato !== 'pronto'));
     const urgentJobs = urgentAll.slice(0, 6);
+    const allClear = !pronti.length && !d.low.length && !d.spools.length;
 
     const urgentCard = urgentJobs.length ? `
       <section class="pv-dash-card">
         <h3>Scadenze e urgenze <span class="pv-dash-count">${urgentAll.length}</span></h3>
         <ul class="pv-righe">
-          ${urgentJobs.map((j) => {
-            const isKit = !!j.bundleId;
-            const name = isKit ? `Kit ${j.bundleName || ''}`.trim() : (j.partName || j.partId || 'Ordine');
-            const days = dueDays(j.dueDate);
-            const prio = String(j.priority || '').toLowerCase();
-            const urgent = prio === 'urgente';
-            const due = dueLabel(days, j.dueDate);
+          ${urgentJobs.map((o) => {
+            const days = dueDays(o.consegna);
+            const urgent = o.priorita === 'urgente';
+            const due = dueLabel(days, o.consegna);
             const danger = urgent || (days !== null && days < 0);
-            const flag = urgent ? 'Urgente' : prio === 'alta' ? 'Priorità alta' : '';
+            const flag = urgent ? 'Urgente' : o.priorita === 'alta' ? 'Priorità alta' : '';
             return `<li>
-              <button type="button" class="pv-riga" ${isKit ? 'data-go="queue-all"' : `data-job="${esc(j.id)}"`}>
-                ${thumb(j.partId)}
-                <span class="pv-riga-testo"><strong>${esc(name)}</strong><small>${esc([j.client, j.status].filter(Boolean).join(', '))}</small></span>
+              <button type="button" class="pv-riga" data-job="${esc(o.righe[0].id)}">
+                ${thumb(o.righe[0].partId)}
+                <span class="pv-riga-testo"><strong>${esc(chiOrdine(o))}</strong><small>${esc(cosaOrdine(o))}</small></span>
                 <span class="pv-scade ${danger ? 'is-danger' : 'is-warn'}"><b>${esc(due || flag)}</b>${due && flag ? `<small>${esc(flag)}</small>` : ''}</span>
               </button>
             </li>`;
@@ -487,9 +477,9 @@
 
       <div class="pv-numeri">
         ${numero({ go: 'queue-printing', value: d.printing.length, label: 'In stampa', sub: d.printing.length ? fmtDuration(printMin) + ' di lavoro' : 'Stampanti libere' })}
-        ${numero({ go: 'queue-ready', value: d.ready.length, label: 'Da consegnare', sub: d.ready.length ? 'Pronti sul banco' : 'Niente in attesa', tone: d.ready.length ? 'ok' : '' })}
-        ${numero({ go: 'catalog-low', value: d.low.length, label: 'Sotto scorta', sub: d.low.length ? 'Ricambi da ristampare' : 'Scorte a posto', tone: d.low.length ? 'warn' : '' })}
-        ${numero({ go: 'filaments', value: d.spools.length, label: 'Filamenti bassi', sub: d.spools.length ? 'Da riordinare' : 'Filamento a posto', tone: d.spools.length ? 'warn' : '' })}
+        ${numero({ go: 'queue-ready', value: pronti.length, label: 'Da consegnare', sub: pronti.length ? 'Ordini pronti sul banco' : 'Niente in attesa', tone: pronti.length ? 'ok' : '' })}
+        ${numero({ go: 'catalog-low', value: d.low.length, label: 'Pezzi da rifare', sub: d.low.length ? 'Pezzi da rifare' : 'Scorte a posto', tone: d.low.length ? 'warn' : '' })}
+        ${numero({ go: 'filaments', value: d.spools.length, label: 'Bobine da riordinare', sub: d.spools.length ? 'Da riordinare' : 'Filamento a posto', tone: d.spools.length ? 'warn' : '' })}
       </div>
 
       ${bambuLive ? bambu : ''}
@@ -497,7 +487,7 @@
       <div class="pv-dash-grid">
         <div class="pv-dash-col">
           ${urgentCard}
-          ${rowsReady(d)}
+          ${rowsReady(pronti)}
           <section class="pv-dash-card pv-dash-wide">
             <h3>Coda per stampante <small>${d.queued.length} in coda, ${esc(fmtDuration(queueMin))}</small></h3>
             ${timeline(d)}
@@ -515,7 +505,7 @@
       <div class="pv-dash-grid">
         <div class="pv-dash-col">
           <section class="pv-dash-card">
-            <h3>Ricambi più richiesti <small>pezzi ordinati</small></h3>
+            <h3>Progetti più richiesti <small>pezzi ordinati</small></h3>
             ${bars(topParts(d), (v) => v + ' pz')}
           </section>
         </div>
@@ -589,7 +579,7 @@
   // ---------- Azioni ----------
   function go(target) {
     const A = window.PVApp;
-    if (target === 'filaments') { A.switchView('filaments'); return; }
+    if (target === 'filaments') { A.vaiMagazzino('bobine', 'reorder'); return; }
     if (target === 'ore') {
       A.switchView('settings');
       const tab = document.querySelector('[data-settings-tab="general"]');
@@ -597,29 +587,15 @@
       setTimeout(() => { const c = document.getElementById('s-work-from'); if (c) { c.scrollIntoView({ block: 'center' }); c.focus(); } }, 350);
       return;
     }
-    if (target === 'queue-urgent') {
-      A.switchView('queue');
-      const k = document.querySelector('#queue-kpi-row [data-q-kpi="urgent"]');
-      if (k) k.click();
-      return;
-    }
-    if (target === 'catalog-low') {
-      A.switchView('catalog');
-      const b = document.querySelector('#status-filters [data-status="low-stock"]');
-      if (b) b.click();
-      return;
-    }
-    if (target.startsWith('queue')) {
-      A.switchView('queue');
-      const st = target === 'queue-ready' ? 'Pronto' : target === 'queue-printing' ? 'In stampa' : '';
-      const b = st && document.querySelector(`#queue-status-filters [data-qstatus="${st}"], [data-queue-status="${st}"]`);
-      if (b) b.click();
-    }
+    if (target === 'catalog-low') { A.vaiMagazzino('pezzi', 'riordinare'); return; }
+    if (target === 'queue-urgent') { A.vaiOrdini('ordini'); return; }
+    if (target === 'queue-ready') { A.vaiOrdini('ordini', 'consegnare'); return; }
+    if (target.startsWith('queue')) A.vaiOrdini('stampa');
   }
 
   async function onClick(e) {
     const A = window.PVApp;
-    const t = e.target.closest('[data-go],[data-avvia],[data-pronta],[data-fallita],[data-nuovo],[data-job],[data-part],[data-reorder],[data-fil],[data-done],[data-covers],[data-covers-cancel]');
+    const t = e.target.closest('[data-go],[data-avvia],[data-pronta],[data-fallita],[data-nuovo],[data-job],[data-part],[data-reorder],[data-fil],[data-consegna],[data-covers],[data-covers-cancel]');
     if (!t || !root().contains(t)) return;
     if (t.tagName === 'A') return;
     if (t.dataset.go) go(t.dataset.go);
@@ -629,9 +605,9 @@
       document.dispatchEvent(new CustomEvent('pv:finita', { detail: { el: t.closest('.pv-piatto') } }));
       await A.piattoFinito(t.dataset.pronta);
     }
-    else if (t.hasAttribute('data-nuovo')) { const b = document.getElementById('btn-new-job'); A.switchView('queue'); if (b) b.click(); }
-    else if (t.dataset.done) { await A.closeJob(t.dataset.done, t.dataset.stock === '1'); }
-    else if (t.dataset.reorder) A.newJobForPart(t.dataset.reorder);
+    else if (t.hasAttribute('data-nuovo')) document.getElementById('btn-new-job').click();
+    else if (t.dataset.consegna) await A.consegnaRighe(t.dataset.consegna.split(' '));
+    else if (t.dataset.reorder) A.newJobForPart(t.dataset.reorder, true);
     else if (t.dataset.job) A.openJob(t.dataset.job);
     else if (t.dataset.part) A.openPart(t.dataset.part);
     else if (t.dataset.fil) A.openFilament(t.dataset.fil);
@@ -682,22 +658,35 @@
       for (const l of buildLanes(collect()).lanes) for (const s of l.segs) if (s.end > s.start) fini.set(s.job.id, Math.max(fini.get(s.job.id) || 0, s.end));
       return fini;
     },
-    // Lo stesso per un ordine che si sta scrivendo. Senza stampante, vale quella che lo finisce prima.
-    finePrevista(j) {
-      if (!plan(j).restanti) return null;
+    // Lo stesso per un ordine che si sta scrivendo: quando finisce l'ultima delle sue righe.
+    // Senza stampante scelta, vale quella che la finisce prima.
+    finePrevista(bozze) {
       const d = collect();
-      d.printing = d.printing.filter((x) => x.id !== j.id);
-      d.queued = d.queued.filter((x) => x.id !== j.id);
+      const lista = (Array.isArray(bozze) ? bozze : [bozze]).filter((j) => plan(j).restanti);
+      if (!lista.length) return null;
+      const via = new Set(lista.map((j) => j.id));
+      d.printing = d.printing.filter((x) => !via.has(x.id));
+      d.queued = d.queued.filter((x) => !via.has(x.id));
       const stampanti = (d.st.printers || []).filter((p) => p && !p.deleted).map((p) => p.id);
-      const prova = (printerId) => {
-        const jj = Object.assign({}, j, { printerId });
-        const con = Object.assign({}, d, j.status === 'In stampa' ? { printing: d.printing.concat(jj) } : { queued: d.queued.concat(jj) });
-        let fine = 0;
-        for (const l of buildLanes(con).lanes) for (const s of l.segs) if (s.job === jj) fine = Math.max(fine, s.end);
-        return fine;
-      };
-      return stampanti.includes(j.printerId) || !stampanti.length ? prova(j.printerId) : Math.min(...stampanti.map(prova));
+      const finisce = (j) => { let f = 0; for (const l of buildLanes(d).lanes) for (const s of l.segs) if (s.job === j) f = Math.max(f, s.end); return f; };
+      const messe = [];
+      for (const j of lista) {
+        const jj = Object.assign({}, j);
+        const dove = j.status === 'In stampa' ? 'printing' : 'queued';
+        d[dove] = d[dove].concat(jj);
+        messe.push(jj);
+        if (stampanti.includes(j.printerId) || !stampanti.length) continue;
+        let meglio = Infinity;
+        let id = stampanti[0];
+        for (const s of stampanti) { jj.printerId = s; const f = finisce(jj); if (f < meglio) { meglio = f; id = s; } }
+        jj.printerId = id;
+      }
+      let fine = 0;
+      for (const l of buildLanes(d).lanes) for (const s of l.segs) if (messe.includes(s.job)) fine = Math.max(fine, s.end);
+      return fine || null;
     },
+    // Le righe in coda nell'ordine in cui conviene stamparle
+    prossime: () => nextJobs(collect()).map((j) => j.id),
     // Avanzamento di un ordine in stampa, per la scheda in Ordini.
     progressOf(j) {
       const d = collect();

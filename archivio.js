@@ -201,7 +201,7 @@
         const syncTag = document.createElement('span');
         if (b.totalFilesCount === 0) { syncTag.className = 'micro-tag att'; syncTag.textContent = 'Solo Scheda'; }
         else if (b.allSynced) { syncTag.className = 'micro-tag sync-ok'; syncTag.textContent = 'Drive OK'; }
-        else { syncTag.className = 'micro-tag sync-local'; syncTag.textContent = `${b.totalFilesCount - b.syncedCount} locali`; }
+        else { syncTag.className = 'micro-tag sync-local'; syncTag.textContent = `${b.totalFilesCount - b.syncedCount} da inviare`; }
         topOverlay.appendChild(syncTag);
         media.appendChild(topOverlay);
 
@@ -245,7 +245,7 @@
         const btnInspect = document.createElement('button');
         btnInspect.type = 'button';
         btnInspect.className = 'btn btn-xs btn-primary';
-        btnInspect.textContent = 'Ispeziona';
+        btnInspect.textContent = 'File';
         btnInspect.addEventListener('click', (e) => { e.stopPropagation(); openBundleModal(b.part.id); });
 
         btns.append(btnEdit, btnInspect);
@@ -312,7 +312,7 @@
         const bExp = document.createElement('button');
         bExp.type = 'button';
         bExp.className = 'btn btn-xs btn-primary';
-        bExp.textContent = 'Ispeziona';
+        bExp.textContent = 'File';
         bExp.addEventListener('click', (e) => { e.stopPropagation(); openBundleModal(b.part.id); });
 
         rowBtns.append(bEd, bExp);
@@ -697,7 +697,7 @@
     };
     return {
       app: 'PartVault',
-      version: '9.8.0',
+      version: '10.0.0',
       format,
       exportedAt: new Date().toISOString(),
       studioPrefs,
@@ -878,7 +878,7 @@
     const ordini = (data.printQueue || []).filter((j) => { const a = j && ord.get(j.id); return j && j.id && !j.deleted && (!a || (a.deleted && (a.eliminato || a.status !== 'Completato'))); });
     const modelli = (data.kitTemplates || []).filter((t) => t && t.id && !kit.has(t.id));
     const quante = (n, uno, tanti) => (n ? [`${n} ${n === 1 ? uno : tanti}`] : []);
-    const cosa = [...quante(schede.length, 'ricambio', 'ricambi'), ...quante(bobine.length, 'bobina', 'bobine'), ...quante(ordini.length, 'ordine', 'ordini'), ...quante(modelli.length, 'modello di Kit', 'modelli di Kit')];
+    const cosa = [...quante(schede.length, 'progetto', 'progetti'), ...quante(bobine.length, 'bobina', 'bobine'), ...quante(ordini.length, 'ordine', 'ordini'), ...quante(modelli.length, 'modello di Kit', 'modelli di Kit')];
     if (!cosa.length) { showToast('Nella copia non c\'è niente che adesso manchi.', 'info'); return; }
     const nomi = [...schede.map((p) => `${p.id} ${p.name || ''}`.trim()), ...bobine.map((f) => `Bobina ${f.code || f.model || ''}`), ...ordini.map((j) => `Ordine ${j.client || j.partId}`), ...modelli.map((t) => `Kit ${t.name}`)];
     const ok = await showConfirm({

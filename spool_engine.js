@@ -810,7 +810,7 @@ window.PVSpoolEngine = (() => {
       const s = String(v || '').trim().toLowerCase();
       return !!s && (s === c || (cifre.length >= 8 && s.replace(/\D/g, '') === cifre));
     };
-    return uguale(f.barcode) || uguale(f.code) || (Array.isArray(f.aliases) && f.aliases.some(uguale));
+    return uguale(f.barcode) || uguale(f.code) || uguale(f.codicePrima) || (Array.isArray(f.aliases) && f.aliases.some(uguale));
   }
 
   // Una prova: quanto sposta la probabilità (logaritmo) e la frase da mostrare
