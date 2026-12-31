@@ -284,21 +284,21 @@ const imp = (p, k) => p.evaluate((x) => PVApp.state.settings[x], k);
     const indietro = async () => { await p.goBack({ waitUntil: 'commit' }).catch(() => {}); await p.waitForTimeout(450); };
     await p.view('catalog'); await p.view('queue');
     await indietro();
-    check(dentro() && await vista() === 'catalog', `${nome}: da Ordini torna a Ricambi`);
+    check(dentro() && await vista() === 'catalog', `${nome}: da Ordini torna a Progetti`);
     await p.evaluate(() => document.querySelector('#catalog-grid .part-card .card-brand-row').click());
     await p.waitForTimeout(500);
     await p.evaluate(() => PVApp.newJobForPart('PAN-MON-001'));
     await p.waitForTimeout(500);
-    await p.fill('#jq-client', 'a metà');
+    await p.fill('#ord-client', 'a metà');
     await indietro();
-    check(dentro() && await p.isOpen('confirm-modal') && await p.isOpen('queue-modal'), `${nome}: ordine a metà, chiede prima di chiudere`);
+    check(dentro() && await p.isOpen('confirm-modal') && await p.isOpen('ordine-modal'), `${nome}: ordine a metà, chiede prima di chiudere`);
     await indietro();
-    check(!await p.isOpen('confirm-modal') && await p.isOpen('queue-modal'), `${nome}: Indietro sulla domanda vuol dire no`);
-    await p.evaluate(() => document.getElementById('queue-modal').classList.add('hidden'));
+    check(!await p.isOpen('confirm-modal') && await p.isOpen('ordine-modal'), `${nome}: Indietro sulla domanda vuol dire no`);
+    await p.evaluate(() => document.getElementById('ordine-modal').classList.add('hidden'));
     await p.waitForTimeout(400);
     if (nome === 'telefono') {
       await indietro();
-      check(dentro() && await vista() === 'catalog' && await p.evaluate(() => document.getElementById('catalog-detail-panel').classList.contains('hidden')), `${nome}: poi chiude il pannello del ricambio`);
+      check(dentro() && await vista() === 'catalog' && await p.evaluate(() => document.getElementById('catalog-detail-panel').classList.contains('hidden')), `${nome}: poi chiude il pannello del progetto`);
     }
     await indietro();
     check(dentro() && await vista() === 'dashboard', `${nome}: poi la Dashboard`);

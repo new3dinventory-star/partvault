@@ -199,17 +199,18 @@ function zip(files) {
 
   await section('4. Un ordine in più piatti', async (apri) => {
     const p = await apri({ edit: conPiatti, viewport: PHONE });
-    await p.view('queue');
-    const testo = (sel) => p.evaluate((s) => { const c = document.querySelector('[data-job-id="normale"]'); const e = c && c.querySelector(s); return e ? e.textContent : ''; }, sel);
-    check(/^3 piatti · 5h 20m/.test(await testo('.q2-metrics')), `10 pezzi, 4 per piatto: 3 piatti, 5 h 20 (${await testo('.q2-metrics')})`);
+    const daStampare = async () => { await p.view('queue'); await p.click('#view-queue [data-scheda="stampa"]'); await pausa(p, 300); };
+    await daStampare();
+    const testo = (sel) => p.evaluate((s) => { const c = document.querySelector('#view-queue [data-job-id="normale"]'); const e = c && c.querySelector(s); return e ? [...e.childNodes].map((x) => x.textContent).join(' ') : ''; }, sel);
+    check(/5h 20m 3 piatti/.test(await testo('.lavoro-testo small')), `10 pezzi, 4 per piatto: 3 piatti, 5 h 20 (${await testo('.lavoro-testo small')})`);
     const prima = await p.evaluate(() => PVApp.state.printers.find((x) => x.id === 'prn_bambu_x1c').totalPrintMinutes || 0);
     await p.evaluate(() => PVApp.setJobStatus('normale', 'In stampa'));
     await pausa(p, 500);
-    const premi = async (t) => { await p.evaluate((x) => [...document.querySelectorAll('[data-job-id="normale"] .q2-actions button')].find((b) => b.textContent === x).click(), t); await pausa(p, 500); };
+    const premi = async (t) => { await p.evaluate((x) => [...document.querySelectorAll('#view-queue [data-job-id="normale"] .queue-actions button')].find((b) => b.textContent === x).click(), t); await pausa(p, 500); };
     await premi('Piatto 1 finito');
     let j = await p.job('normale');
-    check(j.status === 'In stampa' && j.platesDone === 1 && /Piatto 2 di 3/.test(await testo('.q2-meta')), 'finito il primo, l\'ordine resta in stampa sul secondo');
-    check(await p.evaluate(() => { const c = document.querySelector('[data-job-id="normale"]').getBoundingClientRect(); return [...document.querySelectorAll('[data-job-id="normale"] .q2-foot button')].every((b) => b.getBoundingClientRect().right <= c.right); }), 'sul telefono i tre pulsanti stanno dentro la scheda');
+    check(j.status === 'In stampa' && j.platesDone === 1 && /piatto 2 di 3/.test(await testo('.stampa-nome')), 'finito il primo, l\'ordine resta in stampa sul secondo');
+    check(await p.evaluate(() => { const c = document.querySelector('#view-queue [data-job-id="normale"]').getBoundingClientRect(); return [...document.querySelectorAll('#view-queue [data-job-id="normale"] button')].every((b) => b.getBoundingClientRect().right <= c.right); }), 'sul telefono i pulsanti stanno dentro la scheda');
     await annulla(p);
     check(!(await p.job('normale')).platesDone, '"Annulla" torna al primo');
     await premi('Piatto 1 finito');
@@ -217,8 +218,8 @@ function zip(files) {
     check(await p.textContent('[data-pronta="normale"]') === 'Piatto finito', 'in Dashboard il pulsante è lo stesso');
     await p.click('[data-pronta="normale"]');
     await pausa(p, 700);
-    await p.view('queue');
-    await premi('Pronto');
+    await daStampare();
+    await premi('Finita');
     j = await p.job('normale');
     check(j.status === 'Pronto' && j.platesDone === 3, 'dopo il terzo passa a Pronto');
     await p.evaluate(() => PVApp.closeJob('normale', false));
@@ -235,12 +236,20 @@ function zip(files) {
     await p.view('queue');
     await p.evaluate(() => PVApp.openJob('normale'));
     await pausa(p, 400);
-    check(await p.textContent('#jq-est-time-et') === '15 piatti' && !/—/.test(await p.textContent('#jq-est-fine')), `dice quanti piatti e quando (${await p.textContent('#jq-est-fine')})`);
-    check(!await p.isOpen('jq-tardi'), 'senza data di consegna nessun avviso');
-    await p.evaluate(() => document.querySelector('[data-due-offset="1"]').click());
+    await p.evaluate(() => [...document.querySelectorAll('#ord-banco .lato button')].find((b) => b.textContent === 'Modifica').click());
+    await pausa(p, 500);
+    const somma = () => p.evaluate(() => Object.fromEntries([...document.querySelectorAll('#ord-somma > div')].map((x) => [x.querySelector('dt').textContent, x.querySelector('dd').textContent])));
+    const s0 = await somma();
+    check(/15 piatti/.test(s0['Da stampare']) && !/—/.test(s0.Pronto), `dice quanti piatti e quando (${s0['Da stampare']}; ${s0.Pronto})`);
+    check(!await p.isOpen('ord-tardi'), 'senza data di consegna nessun avviso');
+    await p.fill('#ord-data', await p.evaluate(() => { const d = new Date(Date.now() + 864e5); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }));
     await pausa(p, 200);
-    check(await p.isOpen('jq-tardi') && /dopo la consegna richiesta/.test(await p.textContent('#jq-tardi')), '30 ore di stampa per domani: avvisa');
-    check(/Con priorità Urgente: .*comunque tardi/.test(await p.textContent('#jq-tardi')), `e dice se farlo passare avanti basterebbe (${await p.textContent('#jq-tardi')})`);
+    check(await p.isOpen('ord-tardi') && /dopo la consegna richiesta/.test(await p.textContent('#ord-tardi')), '30 ore di stampa per domani: avvisa');
+    check(/Con priorità Urgente: .*comunque tardi/.test(await p.textContent('#ord-tardi')), `e dice se farlo passare avanti basterebbe (${await p.textContent('#ord-tardi')})`);
+    await p.evaluate(() => document.getElementById('ordine-modal').classList.add('hidden'));
+    await p.evaluate(() => PVApp.dettagliRiga('normale'));
+    await pausa(p, 400);
+    check(await p.textContent('#jq-est-time-et') === '15 piatti' && !/—/.test(await p.textContent('#jq-est-fine')), 'lo stesso conto nei dettagli di stampa');
     // piatti solo in orario: con 24 ore finisce prima
     const fine = (da, a) => p.evaluate(([x, y]) => { Object.assign(PVApp.state.settings, { workFrom: x, workTo: y }); return PVDashboard.finePrevista(Object.assign({}, PVApp.state.printQueue.find((j) => j.id === 'normale'))); }, [da, a]);
     const giorno = await fine(8, 20);
@@ -268,7 +277,9 @@ function zip(files) {
     await p.evaluate(() => PVApp.setJobStatus('normale', 'In stampa'));
     await p.evaluate(() => PVApp.piattoFinito('normale'));
     await p.view('queue');
-    await p.evaluate(() => [...document.querySelectorAll('[data-job-id="normale"] .q2-actions button')].find((b) => b.textContent === 'Fallita').click());
+    await p.click('#view-queue [data-scheda="stampa"]');
+    await pausa(p, 300);
+    await p.evaluate(() => [...document.querySelectorAll('#view-queue [data-job-id="normale"] .queue-actions button')].find((b) => b.textContent === 'Fallita').click());
     await pausa(p, 400);
     check(await p.isOpen('fallita-modal') && /piatto 2 di 3, 4 pezzi/.test(await p.textContent('#fal-nome')), 'dice quale piatto');
     await p.evaluate(() => { const r = document.getElementById('fal-pct'); r.value = '50'; r.dispatchEvent(new Event('input')); });
@@ -315,7 +326,8 @@ function zip(files) {
     await pausa(p, 500);
     await p.evaluate(() => PVApp.mostraStorico());
     await pausa(p, 500);
-    check(/^2\s*fallite/.test((await p.textContent('.st-fallite')).trim()), `nello storico si vede quante e quanto sono costate (${(await p.textContent('.st-fallite')).trim().replace(/\s+/g, ' ')})`);
+    const fallite = await p.evaluate(() => { const x = [...document.querySelectorAll('#ord-numeri .numero')].find((n) => /fallite/.test(n.textContent)); return x ? x.innerText.replace(/\s+/g, ' ').trim() : ''; });
+    check(/^2 fallite, \d/.test(fallite), `nello storico si vede quante e quanto sono costate (${fallite})`);
     const copia = await p.evaluate(async () => { await PVApp.riordina(['normale']); const x = PVApp.state.printQueue[PVApp.state.printQueue.length - 1]; return [x.scarti, x.platesDone].join(); });
     check(copia === ',', 'il riordino parte pulito');
   });

@@ -158,19 +158,19 @@ const righe = (p) => p.evaluate(() => [...document.querySelectorAll('#mov-lista 
       Object.assign({}, base, { id: 'k2', bundleId: 'B', bundleName: 'Kit revisione', bundlePrice: 50, partId: 'PAN-MON-002', client: 'Olimpia', completedAt: giorniFa(9), updatedAt: giorniFa(9), deleted: true })
     );
   };
-  const elenco = (p) => p.evaluate(() => [...document.querySelectorAll('.st-riga')].map((x) => x.querySelector('strong').textContent + ' ' + x.querySelector('.st-conto b').textContent.replace(/\s/g, ' ')));
-  const numeri = (p) => p.evaluate(() => [...document.querySelectorAll('.st-numeri strong')].map((x) => x.textContent.replace(/\s/g, ' ')).join(' | '));
+  const elenco = (p) => p.evaluate(() => [...document.querySelectorAll('.riga-storico')].map((x) => x.querySelector('strong').textContent + ' ' + x.querySelector('.ord-ref ~ span, .ord-chi small > span').textContent + ' ' + x.querySelector('.st-conto').textContent.replace(/\s/g, ' ')));
+  const numeri = (p) => p.evaluate(() => document.getElementById('ord-numeri').innerText.replace(/\s+/g, ' '));
 
   await section('4. Storico ordini', async (apri) => {
     const p = await apri({ edit: vendite });
     await p.view('queue');
-    await p.click('[data-qstatus="storico"]');
+    await p.click('#view-queue [data-scheda="storico"]');
     await pausa(p, 400);
     const l = await elenco(p);
-    check(l.join(' ; ') === 'Boccola 24,00 € ; Kit revisione 50,00 €', `si vedono anche gli ordini archiviati in passato, il Kit è una riga (${l.join(' ; ')})`);
-    check(await numeri(p) === '74,00 € | 2 | 4', `totale del periodo (${await numeri(p)})`);
-    await p.selectOption('[data-st="periodo"]', 'tutto');
-    await p.selectOption('[data-st="tipo"]', 'tutti');
+    check(l.join(' ; ') === 'Palestra Olimpia 2× Boccola 24,00 € ; Olimpia Kit revisione 50,00 €', `si vedono anche gli ordini archiviati in passato, il Kit è una riga (${l.join(' ; ')})`);
+    check(await numeri(p) === '74,00 € venduto 2 ordini 4 pezzi', `totale del periodo (${await numeri(p)})`);
+    await p.selectOption('#st-periodo', 'tutto');
+    await p.selectOption('#st-tipo', 'tutti');
     await pausa(p, 300);
     const t = await elenco(p);
     check(t.length === 4 && !t.join().includes('99') && t.join().includes('+4 a scaffale'), `da sempre: 4 righe, senza quelli eliminati (${t.join(' ; ')})`);
@@ -181,27 +181,25 @@ const righe = (p) => p.evaluate(() => [...document.querySelectorAll('#mov-lista 
     check((await elenco(p)).length === 2, 'la ricerca in alto filtra anche lo storico');
     await p.fill('#search-input', '');
     await pausa(p, 400);
-    const [dl] = await Promise.all([p.waitForEvent('download', { timeout: 5000 }), p.click('[data-st="csv"]')]);
+    const [dl] = await Promise.all([p.waitForEvent('download', { timeout: 5000 }), p.click('#btn-st-csv')]);
     const csv = require('fs').readFileSync(await dl.path(), 'utf8');
     check(csv.split('\r\n').length === 6 && /"Palestra Olimpia".*"12,00";"24,00";"Consegnato"/.test(csv), 'esporta il CSV');
-    await p.evaluate(() => document.querySelector('.st-riga .st-rio').click());
+    await p.evaluate(() => document.querySelector('.riga-storico .st-rio').click());
     await pausa(p, 500);
-    const j = await p.evaluate(() => { const x = PVApp.state.printQueue[PVApp.state.printQueue.length - 1]; return [x.client, x.partId, x.qty, x.unitPrice, x.status, !!x.deleted, x.completedAt || ''].join(); });
-    check(j === 'Palestra Olimpia,PAN-MON-001,2,12,In coda,false,', `"Riordina" ripete cliente, quantità e prezzo di allora (${j})`);
-    // archivia
+    const j = await p.evaluate(() => { const x = PVApp.state.printQueue[PVApp.state.printQueue.length - 1]; return [x.client, x.partId, x.qty, x.unitPrice, x.status, !!x.fromStock, !!x.deleted, x.completedAt || ''].join(); });
+    check(j === 'Palestra Olimpia,PAN-MON-001,2,12,Pronto,true,false,', `"Riordina" ripete cliente, quantità e prezzo di allora, e prende quello che c'è a scaffale (${j})`);
+    // un ordine consegnato passa da solo nello storico
     await p.evaluate(() => PVApp.closeJob('normale', false));
     await pausa(p, 500);
-    await p.click('[data-qstatus="Completato"]');
+    await p.evaluate(() => PVApp.vaiOrdini('ordini'));
     await pausa(p, 300);
-    await p.click('#btn-clear-done-jobs');
-    await pausa(p, 300);
-    await conferma(p);
+    check(await p.evaluate(() => document.querySelectorAll('#queue-list [data-ordine]').length > 0 && !document.querySelector('#queue-list [data-job-id="normale"]') && !/Distanziale/.test(document.getElementById('queue-list').textContent)), 'un ordine consegnato esce dagli Ordini senza doverlo archiviare');
     await p.evaluate(() => PVApp.mostraStorico());
     await pausa(p, 300);
-    check((await elenco(p))[0].startsWith('Distanziale'), 'un ordine archiviato adesso compare nello storico');
-    await p.click('.st-riga .st-che');
+    check((await elenco(p))[0].includes('Distanziale'), 'e compare nello storico');
+    await p.click('.riga-storico .tasto-altro');
     await pausa(p, 200);
-    await p.click('text=Togli dallo storico');
+    await p.click('#pv-fil-menu >> text=Togli dallo storico');
     await pausa(p, 300);
     await conferma(p);
     check(!(await elenco(p)).join().includes('Distanziale'), '"Togli dallo storico" lo toglie');
@@ -269,7 +267,7 @@ const righe = (p) => p.evaluate(() => [...document.querySelectorAll('#mov-lista 
       const f = q.photos[0] && await PartDB.getFile(q.photos[0].id);
       return { viva: !q.deleted, foto: !!(f && f.blob && f.blob.size), drive: q.photos[0] && q.photos[0].driveFileId, altro: Number((await PartDB.getPart('PAN-MON-001')).stock) };
     });
-    check(/1 ricambio/.test(msg) && /PAN-MON-002/.test(msg), 'dice prima che cosa rimette');
+    check(/1 progetto/.test(msg) && /PAN-MON-002/.test(msg), 'dice prima che cosa rimette');
     check(dopo.viva && dopo.foto, 'la scheda torna con la sua foto, ripresa dal cestino di Drive');
     check(dopo.drive && dopo.drive !== suDrive && !bridge.drive.files.get(dopo.drive).trashed, 'e la foto viene ricaricata su Drive');
     check(dopo.altro === 8, `il lavoro fatto dopo non si tocca (giacenza ${dopo.altro})`);

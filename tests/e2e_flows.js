@@ -27,14 +27,13 @@ async function section(name, fn) {
   try { await fn(); } catch (err) { check(false, 'si è interrotta: ' + String((err && err.message) || err).split('\n')[0]); }
 }
 
-async function saveOrder(page, { client, partId, status }) {
-  await page.evaluate(({ client: c, partId: p, status: s }) => {
+async function saveOrder(page, { partId, status }) {
+  await page.evaluate(({ partId: p, status: s }) => {
     const sel = document.getElementById('jq-part-id');
     if (p) { sel.value = p; sel.dispatchEvent(new Event('change', { bubbles: true })); }
-    if (c) document.getElementById('jq-client').value = c;
     if (s) document.getElementById('jq-status').value = s;
     document.getElementById('queue-form').requestSubmit();
-  }, { client, partId, status });
+  }, { partId, status });
   await page.waitForTimeout(350);
 }
 
@@ -48,21 +47,23 @@ async function saveOrder(page, { client, partId, status }) {
   await section('1. Kit / Bundle', async () => {
     const { ctx, page } = await openApp(browser, baseUrl);
     await page.view('queue');
-    await page.click('#btn-new-bundle');
-    await page.waitForTimeout(400);
-    const opened = await page.isOpen('kit-bundle-modal');
-    check(opened, '"+ Nuovo Kit / Bundle" apre la finestra');
+    await page.ordine({ cliente: 'Palestra Olimpia', pezzi: ['PAN-MON-001', 'PAN-MON-003'], salva: false });
+    const opened = await page.isOpen('ordine-modal');
+    check(opened, '"Nuovo ordine" apre la finestra');
     if (opened) {
-      await page.fill('#qbm-name', 'Kit prova');
-      await page.fill('#qbm-client', 'Palestra Olimpia');
-      for (const id of ['PAN-MON-001', 'PAN-MON-003']) {
-        await page.selectOption('#qbm-add-part', id);
-        await page.click('#btn-qbm-add-part');
-      }
-      await page.evaluate(() => document.getElementById('bundle-form').requestSubmit());
+      check(/1 da stampare/.test(await page.textContent('.linea[data-pezzo="PAN-MON-003"] .linea-da')) && /niente da stampare/.test(await page.textContent('.linea[data-pezzo="PAN-MON-001"] .linea-da')), 'dice cosa c\'è a scaffale e cosa va stampato');
+      await page.click('#btn-ord-kit');
+      await page.waitForTimeout(150);
+      await page.click('#btn-ord-salva');
+      await page.waitForTimeout(250);
+      check(await page.isOpen('ordine-modal'), 'un Kit senza nome non si salva');
+      await page.fill('.linea-kit input[type="text"]', 'Kit prova');
+      await page.click('#btn-ord-salva');
       await page.waitForTimeout(500);
-      const kit = await page.evaluate(() => PVApp.state.printQueue.filter((j) => j.bundleName === 'Kit prova').map((j) => ({ id: j.id, partId: j.partId, fromStock: !!j.fromStock, status: j.status })));
-      check(kit.length === 2 && kit[0].fromStock && kit[0].status === 'Pronto' && !kit[1].fromStock && kit[1].status === 'In coda', 'il Kit va in coda: 1 pezzo da stock, 1 da stampare');
+      const kit = await page.evaluate(() => PVApp.state.printQueue.filter((j) => j.bundleName === 'Kit prova').map((j) => ({ id: j.id, partId: j.partId, fromStock: !!j.fromStock, status: j.status, o: j.orderId, ref: j.orderRef })).sort((a, b) => a.partId.localeCompare(b.partId)));
+      check(kit.length === 2 && kit[0].fromStock && kit[0].status === 'Pronto' && !kit[1].fromStock && kit[1].status === 'In coda', 'il Kit: 1 pezzo dallo scaffale, 1 da stampare');
+      check(kit[0].o && kit[0].o === kit[1].o && /^ORD-[A-Z0-9]{4}$/.test(kit[0].ref), `un ordine solo, con la sua sigla (${kit[0].ref})`);
+      check(await page.evaluate(() => PVApp.state.kitTemplates.some((t) => t.name === 'Kit prova' && t.items.length === 2)), 'il Kit resta salvato per i prossimi ordini');
       const g0 = await page.grams('verde');
       await page.evaluate((id) => PVApp.closeJob(id, false), kit[0].id);
       await page.waitForTimeout(400);
@@ -98,7 +99,7 @@ async function saveOrder(page, { client, partId, status }) {
     check(jobs.length === 2 && Math.abs(queueTotal - quoteTotal) < 0.011, `totale in coda uguale al preventivo (${quoteTotal} € → ${queueTotal} €)`);
 
     const first = jobs.find((j) => j.p === 'PAN-MON-001') || jobs[0];
-    await page.evaluate((id) => PVApp.openJob(id), first.id);
+    await page.evaluate((id) => PVApp.dettagliRiga(id), first.id);
     await page.waitForTimeout(400);
     const shown = euro(await page.textContent('#jq-est-value'));
     check(Math.abs(shown - first.q * first.u) < 0.011, 'la finestra ordine mostra il valore concordato');
@@ -107,14 +108,14 @@ async function saveOrder(page, { client, partId, status }) {
     const after = await page.job(first.id);
     check(after.unitPrice === first.u && after.notes === 'solo una nota', 'aggiungere una nota non cambia il prezzo');
 
-    await page.evaluate(() => PVApp.openJob('normale'));
+    await page.evaluate(() => PVApp.dettagliRiga('normale'));
     await page.waitForTimeout(400);
     await page.evaluate(() => { document.getElementById('jq-notes').value = 'consegna lunedì'; });
     await saveOrder(page, {});
     check((await page.job('normale')).unitPrice === 33, 'prezzo concordato 33 € (listino 40 €) conservato dopo una modifica');
 
     const g0 = await page.grams('verde');
-    await page.evaluate(() => PVApp.openJob('normale'));
+    await page.evaluate(() => PVApp.dettagliRiga('normale'));
     await page.waitForTimeout(400);
     await saveOrder(page, { status: 'Completato' });
     await page.waitForTimeout(400);
@@ -137,14 +138,10 @@ async function saveOrder(page, { client, partId, status }) {
 
     const writes = () => drive.log.filter((a) => a === 'writeCatalog').length;
     const w0 = writes();
-    await page.evaluate(() => PVApp.newJobForPart('PAN-MON-001'));
-    await page.waitForTimeout(300);
-    await saveOrder(page, { client: 'ORDINE A' });
+    await page.ordine({ cliente: 'ORDINE A', pezzi: ['PAN-MON-001'] });
     await H.waitFor(() => writes() > w0, { what: 'scrittura su Drive in corso' });
     // da qui PartVault sta aspettando la risposta di writeCatalog
-    await page.evaluate(() => PVApp.newJobForPart('PAN-MON-002'));
-    await page.waitForTimeout(200);
-    await saveOrder(page, { client: 'ORDINE B' });
+    await page.ordine({ cliente: 'ORDINE B', pezzi: ['PAN-MON-002'] });
     await page.evaluate(async () => {
       await PVApp.adjustStock('PAN-MON-004', 2);
     });
@@ -228,18 +225,17 @@ async function saveOrder(page, { client, partId, status }) {
       await page.waitForTimeout(400);
       check(await page.evaluate(() => { const e = document.querySelector('.cat-dp-media'); return !!e && e.getBoundingClientRect().height > 100; }), `${label}: la foto si vede anche nel pannello rapido`);
       await page.view('queue');
-      const gap = await page.evaluate(() => { const c = document.querySelector('.queue-card.q-card-v2'); const b = c.querySelector('.q2-actions'); return c.getBoundingClientRect().right - b.getBoundingClientRect().right; });
-      check(gap >= 0 && gap < 24, `${label}: pulsanti della card ordine allineati a destra`);
+      const gap = await page.evaluate(() => { const c = document.querySelector('.ord-riga'); const b = c.querySelector('.ord-azioni'); return c.getBoundingClientRect().right - b.getBoundingClientRect().right; });
+      check(gap >= 0 && gap < 24, `${label}: pulsanti dell'ordine allineati a destra`);
       await page.view('dashboard');
       const row = await page.evaluate(() => { const e = document.querySelector('.pv-riga:has(.pv-scade)'); const cs = getComputedStyle(e); return { bw: cs.borderTopWidth, bg: cs.backgroundColor, tag: e.querySelector('.pv-scade').textContent.trim(), w: e.getBoundingClientRect().width / e.closest('section').getBoundingClientRect().width }; });
       check(row.bw === '0px' && row.bg === 'rgba(0, 0, 0, 0)' && row.w > 0.8 && /^Scaduto/.test(row.tag), `${label}: urgenze con stile e scadenza leggibile ("${row.tag}")`);
       if (label === 'computer') {
-        const [badge, tile] = await page.evaluate(() => [document.getElementById('nav-count-filaments').textContent.trim(), [...document.querySelectorAll('.pv-numero')].find((t) => /Filamenti bassi/.test(t.textContent)).querySelector('b').textContent.trim()]);
-        check(badge === '1' && tile === '1', `filamenti bassi: stesso numero nel menu e in Dashboard (${badge} e ${tile})`);
+        const [badge, tile] = await page.evaluate(() => [document.getElementById('nav-count-magazzino').textContent.trim(), [...document.querySelectorAll('.pv-numero')].filter((t) => /Bobine da riordinare|Pezzi da rifare/.test(t.textContent)).map((t) => t.querySelector('b').textContent.trim()).join('+')]);
+        check(badge === '2' && tile === '1+1', `Magazzino: nel menu la somma di quello che dice la Dashboard (${badge} e ${tile})`);
         await page.click('.pv-riga:has(.pv-scade)');
         await page.waitForTimeout(600);
-        check(await page.isOpen('queue-modal') && await page.inputValue('#jq-part-id') === 'PAN-MON-001', 'clic su un\'urgenza: apre quell\'ordine');
-        await page.evaluate(() => document.querySelector('[data-close-modal="queue-modal"]').click());
+        check(await page.evaluate(() => PVApp.state.activeView === 'queue' && !document.querySelector('#ord-banco .lato').classList.contains('hidden') && document.querySelector('#ord-banco .lato [data-job-id]').dataset.jobId) === 'scaduto', 'clic su un\'urgenza: apre quell\'ordine');
         await page.view('dashboard');
         await page.waitForTimeout(3500);
         await page.click('.pv-righe [data-part]');
@@ -252,7 +248,7 @@ async function saveOrder(page, { client, partId, status }) {
         await page.waitForTimeout(300);
         await page.evaluate(() => document.querySelector('[data-dp-act="open-filament"]').click());
         await page.waitForTimeout(600);
-        check(await page.evaluate(() => PVApp.state.activeView === 'filaments' && !document.getElementById('fil-detail').classList.contains('hidden')), 'dal pannello rapido si apre il filamento collegato');
+        check(await page.evaluate(() => PVApp.state.activeView === 'magazzino' && PVApp.state.magScheda === 'bobine' && !document.getElementById('fil-detail').classList.contains('hidden')), 'dal pannello rapido si apre il filamento collegato');
       }
       check(page.errors.length === 0, `${label}: nessun errore JavaScript` + (page.errors.length ? ': ' + page.errors.join(' | ') : ''));
       await ctx.close();

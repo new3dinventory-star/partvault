@@ -85,28 +85,23 @@ async function indietro(p) {
   await section('1. Telefono: il "+" degli Ordini', async (apri) => {
     const p = await apri({ viewport: PHONE });
     await p.view('queue');
-    const n0 = await p.evaluate(() => PVApp.state.printQueue.length);
     let aperture = 0;
     for (let i = 0; i < 3; i++) {
       await p.click('#pv-fab', { timeout: 3000 });
-      await pausa(p, 500);
-      if (!await p.evaluate(() => document.getElementById('pv-fab-voci').classList.contains('aperto'))) break;
-      await p.click('[data-fab="btn-new-job"]', { timeout: 3000 });
       await pausa(p, 600);
-      if (!await p.isOpen('queue-modal')) break;
+      if (!await p.isOpen('ordine-modal')) break;
       aperture++;
-      await p.selectOption('#jq-part-id', 'PAN-MON-001');
-      await p.fill('#jq-client', 'Cliente ' + i);
-      await p.click('#queue-modal .modal-footer .btn-primary');
-      await pausa(p, 700);
+      await p.ordine({ cliente: 'Cliente ' + i, pezzi: ['PAN-MON-001'] });
+      await pausa(p, 300);
     }
-    check(aperture === 3 && await p.evaluate(() => PVApp.state.printQueue.length) - n0 === 3, `tre ordini di fila con il "+" (${aperture} riusciti)`);
+    check(aperture === 3 && new Set(await p.evaluate(() => PVApp.state.printQueue.filter((j) => /^Cliente \d$/.test(j.client)).map((j) => j.orderId))).size === 3, `tre ordini di fila con il "+" (${aperture} riusciti)`);
     for (const viewport of [PHONE, { width: 360, height: 640 }, { width: 820, height: 1180 }]) {
       const q = await apri({ viewport });
       await q.view('queue');
       await q.evaluate(() => PVApp.newJobForPart('PAN-MON-001'));
       await pausa(q, 500);
-      await q.click('#queue-modal .modal-footer .btn-primary');
+      await q.fill('#ord-client', 'Cliente');
+      await q.click('#btn-ord-salva');
       await pausa(q, 600);
       const libero = await q.evaluate(() => {
         const f = document.getElementById('pv-fab').getBoundingClientRect();
@@ -114,18 +109,27 @@ async function indietro(p) {
         const sopra = document.elementFromPoint(f.left + f.width / 2, f.top + f.height / 2);
         return !!sopra.closest('#pv-fab') && (t.bottom < f.top || t.right < f.left);
       });
-      check(libero, `${viewport.width} px: l'avviso "Ordine salvato" non copre il "+"`);
+      check(libero, `${viewport.width} px: l'avviso dell'ordine creato non copre il "+"`);
     }
-    await p.click('#pv-fab');
-    await pausa(p, 300);
-    check(await indietro(p) && !await p.evaluate(() => document.getElementById('pv-fab-voci').classList.contains('aperto')), 'Indietro chiude il menu del "+", non l\'app');
+    check(await p.evaluate(() => !document.getElementById('pv-fab-voci') && !document.querySelector('.pv-fab-voce')), 'nessun menu nascosto in fondo alla pagina');
+    const cosa = [];
+    for (const [vista, scheda, finestra] of [['catalog', '', 'editor-modal'], ['magazzino', 'bobine', 'filament-modal'], ['magazzino', 'pezzi', '']]) {
+      await p.view(vista);
+      if (scheda) { await p.evaluate((x) => PVApp.vaiMagazzino(x), scheda); await pausa(p, 300); }
+      await p.click('#pv-fab', { timeout: 3000 });
+      await pausa(p, 600);
+      cosa.push(finestra ? await p.isOpen(finestra) : await p.evaluate(() => [...document.querySelectorAll('.modal-backdrop:not(.hidden)')].map((x) => x.id).join()));
+      await p.keyboard.press('Escape');
+      await pausa(p, 500);
+    }
+    check(cosa[0] === true && cosa[1] === true && !!cosa[2], `il "+" fa la cosa giusta in ogni sezione (${cosa.join(', ')})`);
   });
 
   await section('2. A riposo l\'app non lavora di continuo', async (apri) => {
     for (const viewport of [PHONE, { width: 1440, height: 900 }]) {
       const p = await apri({ viewport });
       const attive = [];
-      for (const v of ['dashboard', 'catalog', 'queue', 'filaments', 'assets', 'settings']) {
+      for (const v of ['dashboard', 'catalog', 'queue', 'magazzino', 'assets', 'settings']) {
         await p.view(v);
         await pausa(p, 1500);
         const n = await p.evaluate(() => new Promise((fine) => {
@@ -201,8 +205,7 @@ async function indietro(p) {
     await creaScheda(b, 'Manopola rossa');
     await b.evaluate(() => PVApp.newJobForPart('PAN-MON-005'));
     await pausa(b, 400);
-    await b.fill('#jq-client', 'Cliente manopola');
-    await b.evaluate(() => document.getElementById('queue-form').requestSubmit());
+    await b.ordine({ cliente: 'Cliente manopola' });
     await pausa(b, 500);
     await sync(a);
     await sync(b);
@@ -286,7 +289,7 @@ async function indietro(p) {
     check(g === 880 && f[0] === 880 && f[1] === 'nota bobina', `bobina: restano i grammi scalati dall'ordine (${f.join(', ')})`);
 
     p = await apri();
-    await p.evaluate(() => PVApp.openJob('oggi'));
+    await p.evaluate(() => PVApp.dettagliRiga('oggi'));
     await pausa(p, 500);
     await p.evaluate(() => PVApp.setJobStatus('oggi', 'Pronto'));
     await pausa(p, 300);
@@ -329,26 +332,30 @@ async function indietro(p) {
     const n0 = await p.evaluate(() => PVApp.state.printQueue.length);
     await p.locator('#btn-qm-to-queue').dblclick({ delay: 10 });
     await pausa(p, 900);
-    check(await p.evaluate(() => PVApp.state.printQueue.length) - n0 === 1, 'doppio clic su "Invia in coda": un ordine solo');
+    check(await p.evaluate(() => PVApp.state.printQueue.length) - n0 === 1, 'doppio clic su "Crea ordine": un ordine solo');
 
     p = await apri();
     await p.evaluate(() => PVApp.newJobForPart('PAN-MON-001'));
     await pausa(p, 500);
-    await p.fill('#jq-client', 'Doppio');
-    await p.locator('#queue-modal .modal-footer .btn-primary').dblclick({ delay: 10 });
+    await p.fill('#ord-client', 'Doppio');
+    await p.locator('#btn-ord-salva').dblclick({ delay: 10 });
     await pausa(p, 700);
     check(await p.evaluate(() => PVApp.state.printQueue.filter((x) => x.client === 'Doppio').length) === 1, 'doppio clic su "Salva ordine": un ordine solo');
 
     p = await apri();
     await p.view('queue');
     await p.evaluate(() => PVApp.state.kitTemplates.push({ id: 'k1', name: 'Kit revisione', defaultPrice: 50, notes: '', items: [{ partId: 'PAN-MON-001', qtyPerKit: 1 }, { partId: 'PAN-MON-002', qtyPerKit: 1 }] }));
-    await p.evaluate(() => document.getElementById('btn-new-bundle').click());
+    await p.evaluate(() => document.getElementById('btn-new-job').click());
     await pausa(p, 400);
-    await p.selectOption('#qbm-tpl-select', 'k1');
-    await p.fill('#qbm-kit-qty', '3');
+    await p.fill('#ord-client', 'Cliente Kit');
+    await p.fill('#ord-cerca', 'Kit revisione');
+    await p.press('#ord-cerca', 'Enter');
+    await pausa(p, 150);
+    await p.fill('.linea-kit .conta input', '3');
+    await p.press('.linea-kit .conta input', 'Tab');
     await pausa(p, 200);
-    const stima = await p.textContent('#qbm-est-value');
-    await p.evaluate(() => document.getElementById('bundle-form').requestSubmit());
+    const stima = await p.textContent('#ord-somma');
+    await p.click('#btn-ord-salva');
     await pausa(p, 600);
     const prezzo = await p.evaluate(() => PVApp.state.printQueue.find((x) => x.bundleName === 'Kit revisione').bundlePrice);
     check(prezzo === 150 && /150/.test(stima), `3 kit da 50 € fanno 150 € (${stima.trim()}, salvati ${prezzo})`);
@@ -373,7 +380,7 @@ async function indietro(p) {
     p = await apri();
     await p.evaluate(() => PVApp.closeJob('normale', true));
     await pausa(p, 600);
-    await p.evaluate(() => PVApp.openJob('normale'));
+    await p.evaluate(() => PVApp.dettagliRiga('normale'));
     await pausa(p, 500);
     await p.selectOption('#jq-status', 'Pronto');
     await p.evaluate(() => document.getElementById('queue-form').requestSubmit());
@@ -387,31 +394,31 @@ async function indietro(p) {
     await pausa(p, 500);
     await p.keyboard.press('Escape');
     await pausa(p, 300);
-    check(!await p.isOpen('queue-modal') && !await p.isOpen('confirm-modal'), 'ordine non toccato: Esc lo chiude e basta');
+    check(!await p.isOpen('ordine-modal') && !await p.isOpen('confirm-modal'), 'ordine non toccato: Esc lo chiude e basta');
     for (const [come, fai] of [['Esc', () => p.keyboard.press('Escape')], ['clic fuori', () => p.mouse.click(5, 5)]]) {
       await p.evaluate(() => PVApp.newJobForPart('PAN-MON-001'));
       await pausa(p, 500);
-      await p.fill('#jq-client', 'Cliente scritto a metà');
+      await p.fill('#ord-client', 'Cliente scritto a metà');
       await fai();
       await pausa(p, 400);
       const chiede = await p.isOpen('confirm-modal');
       if (chiede) await p.click('#confirm-cancel-btn');
       await pausa(p, 300);
-      check(chiede && await p.isOpen('queue-modal') && await p.inputValue('#jq-client') === 'Cliente scritto a metà', `${come} con un ordine a metà: chiede, e si può continuare`);
-      await p.evaluate(() => document.getElementById('queue-modal').classList.add('hidden'));
+      check(chiede && await p.isOpen('ordine-modal') && await p.inputValue('#ord-client') === 'Cliente scritto a metà', `${come} con un ordine a metà: chiede, e si può continuare`);
+      await p.evaluate(() => document.getElementById('ordine-modal').classList.add('hidden'));
     }
     await p.view('queue');
-    await p.evaluate(() => document.getElementById('btn-new-bundle').click());
+    await p.evaluate(() => document.getElementById('btn-new-job').click());
     await pausa(p, 400);
     await p.keyboard.press('Escape');
     await pausa(p, 300);
-    check(!await p.isOpen('kit-bundle-modal'), 'Esc chiude la finestra Kit');
+    check(!await p.isOpen('ordine-modal'), 'Esc chiude la finestra del nuovo ordine');
 
     for (const [nome, vista, fai, aperto] of [
       ['Riconosci bobina', 'filaments', () => window.PVSpoolRecognizer.open({ tab: 'local' }), () => window.PVSpoolRecognizer.isOpen()],
       ['Trova il colore', 'filaments', () => window.PVColorMatcher.open({ mode: 'match' }), () => window.PVColorMatcher.isOpen()],
       ['il pannello rapido', 'catalog', () => document.querySelector('#catalog-grid .part-card .card-brand-row').click(), () => !document.getElementById('catalog-detail-panel').classList.contains('hidden')],
-      ['la finestra Kit', 'queue', () => document.getElementById('btn-new-bundle').click(), () => !document.getElementById('kit-bundle-modal').classList.contains('hidden')]
+      ['la finestra del nuovo ordine', 'queue', () => document.getElementById('btn-new-job').click(), () => !document.getElementById('ordine-modal').classList.contains('hidden')]
     ]) {
       p = await apri({ viewport: PHONE });
       await p.view(vista);

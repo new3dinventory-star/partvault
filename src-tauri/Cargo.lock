@@ -2570,7 +2570,7 @@ dependencies = [
 
 [[package]]
 name = "partvault-studio"
-version = "9.8.0"
+version = "10.0.0"
 dependencies = [
  "base64 0.22.1",
  "native-tls",

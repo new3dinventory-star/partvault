@@ -67,6 +67,15 @@ async function openApp(browser, baseUrl, { bridge = null, tauri = false, viewpor
   await page.reload();
   await H.unlock(page);
   await page.waitForTimeout(400);
+  // Un ordine dalla finestra vera: apre (o la trova aperta), cliente, un pezzo per volta scrivendone il codice, salva
+  page.ordine = async ({ cliente = 'Cliente di prova', pezzi = [], salva = true } = {}) => {
+    if (!await page.isOpen('ordine-modal')) { await page.evaluate(() => document.getElementById('btn-new-job').click()); await page.waitForTimeout(350); }
+    if (cliente) await page.fill('#ord-client', cliente);
+    for (const id of pezzi) { await page.fill('#ord-cerca', id); await page.press('#ord-cerca', 'Enter'); await page.waitForTimeout(80); }
+    if (!salva) return;
+    await page.click('#btn-ord-salva');
+    await page.waitForTimeout(500);
+  };
   page.view = async (v) => { await page.evaluate((x) => PVApp.switchView(x), v); await page.waitForTimeout(500); };
   page.job = (id) => page.evaluate((x) => JSON.parse(JSON.stringify(PVApp.state.printQueue.find((j) => j.id === x) || null)), id);
   page.grams = (id) => page.evaluate((x) => PVApp.state.filaments.find((f) => f.id === x).remainingGrams, id);
