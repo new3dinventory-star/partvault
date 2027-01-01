@@ -1,5 +1,6 @@
 mod bambu;
 mod certificati;
+mod copia;
 mod mqtt;
 #[cfg(desktop)]
 mod updater;
@@ -167,8 +168,8 @@ fn open_3mf_in_system_app(
 #[tauri::command]
 fn open_external_url(app: AppHandle, url: String) -> Result<(), String> {
     let lower = url.trim_start().to_ascii_lowercase();
-    if !(lower.starts_with("https://") || lower.starts_with("http://")) {
-        return Err("Sono consentiti solo link web (http/https).".to_string());
+    if !["https://", "http://", "mailto:", "tel:"].iter().any(|s| lower.starts_with(s)) {
+        return Err("Sono consentiti solo siti web, indirizzi email e numeri di telefono.".to_string());
     }
     app.opener()
         .open_url(&url, None::<&str>)
@@ -225,6 +226,10 @@ pub fn run() {
             open_3mf_in_system_app,
             open_external_url,
             set_close_to_tray,
+            copia::copia_dove,
+            copia::copia_elenco,
+            copia::copia_scrivi,
+            copia::copia_apri,
             #[cfg(desktop)]
             updater::updater_status,
             #[cfg(desktop)]
