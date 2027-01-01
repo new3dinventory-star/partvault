@@ -262,6 +262,18 @@ test('primo codice libero, numerico e alfanumerico', () => {
   assert.strictEqual(M.codiceLibero('PAN-MON-A9MQ', new Set(['PAN-MON-A9MQ'])), 'PAN-MON-A9MQ2');
 });
 
+test('immagini della vetrina: valgono le ultime create', () => {
+  const base = { id: 'PAN-MON-005', name: 'Puleggia', createdAt: '2026-12-01T10:00:00.000Z' };
+  const giro = (da, at) => ({ da, at, box: [1, 1, 1, 1] });
+  const a = Object.assign({}, base, { updatedAt: '2026-12-31T10:00:00.000Z', price: 12, giro: giro('vecchia', '2026-12-30T09:00:00.000Z') });
+  const b = Object.assign({}, base, { updatedAt: '2026-12-31T09:00:00.000Z', price: 10, giro: giro('nuova', '2026-12-31T08:59:00.000Z') });
+  const r = M.mergePartRecords(a, b).part;
+  assert.ok(r.price === 12 && r.giro.da === 'nuova');
+  const c = Object.assign({}, base, { updatedAt: '2026-12-31T11:00:00.000Z', price: 15 }); // salvata con la 10.0
+  const q = M.mergePartRecords(c, r).part;
+  assert.ok(q.price === 15 && q.giro.da === 'nuova', 'la versione precedente non le fa perdere');
+});
+
 console.log('PartVault — sync_merge.test.js');
 console.log(results.join('\n'));
 console.log(`\n${passed}/${results.length} test superati`);

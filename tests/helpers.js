@@ -6,17 +6,19 @@ const path = require('path');
 
 // PV_APP_DIR permette di provare un'altra versione, es. PV_APP_DIR=../PartVault-9.3.21
 const APP_DIR = path.resolve(process.env.PV_APP_DIR || path.join(__dirname, '..'));
-const BRIDGE_URL = 'https://script.google.com/macros/s/PV-E2E-FAKE/exec';
+const BRIDGE_URL = 'https://script.google.com/macros/s/PV-E2E-FAKE-DEPLOYMENT-0000/exec';
 const FOLDER_URL = 'https://drive.google.com/drive/folders/1PvE2eFakeFolderId_abcdefghijk';
 const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.woff': 'font/woff' };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-function startServer() {
+/** Il sito. scambia(percorso, testo) può cambiare un file al volo: serve a pubblicare una versione nuova durante una prova. */
+function startServer(scambia = null) {
   const server = http.createServer((req, res) => {
     const u = decodeURIComponent(new URL(req.url, 'http://x').pathname);
     const file = path.join(APP_DIR, u === '/' ? 'index.html' : u);
     if (!file.startsWith(APP_DIR) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) { res.writeHead(404); res.end(); return; }
     res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-store' });
+    if (scambia && u.endsWith('/sw.js')) { res.end(scambia(u, fs.readFileSync(file, 'utf8'))); return; }
     fs.createReadStream(file).pipe(res);
   });
   return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(server)));

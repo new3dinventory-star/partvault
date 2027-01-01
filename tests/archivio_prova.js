@@ -20,16 +20,27 @@ function seedData() {
   };
 }
 
-async function openApp(browser, baseUrl, { bridge = null, tauri = false, viewport = { width: 1440, height: 900 }, colorScheme = 'light', edit = null } = {}) {
-  const ctx = await browser.newContext({ viewport, serviceWorkers: 'block', colorScheme, locale: 'it-IT' });
+async function openApp(browser, baseUrl, { bridge = null, tauri = false, viewport = { width: 1440, height: 900 }, colorScheme = 'light', edit = null, initScript = null, tocco = false } = {}) {
+  const ctx = await browser.newContext({ viewport, serviceWorkers: 'block', colorScheme, locale: 'it-IT', hasTouch: tocco, isMobile: tocco });
+  if (initScript) await ctx.addInitScript(initScript);
   if (bridge) await bridge.attach(ctx);
   if (tauri) {
     await ctx.addInitScript(() => {
       window.__cb = {};
       window.__notes = [];
+      window.__disco = new Map(); // Documenti/PartVault finto: percorso → byte in base64
       window.__TAURI__ = {
         core: { invoke: async (cmd, a) => {
           if (cmd === 'bambu_sync_printers') return (a.printers || []).map((x) => ({ printerId: x.printerId, name: x.name, connected: true, gcodeState: 'IDLE', mcPercent: 0, amsTrays: [], hmsErrors: [] }));
+          if (cmd === 'copia_dove') return '/home/prova/Documenti/PartVault';
+          if (cmd === 'copia_elenco') return [...window.__disco].map(([p, d]) => ({ p, b: atob(d).length }));
+          if (cmd === 'copia_scrivi') {
+            if (window.__discoPieno) throw new Error('spazio su disco esaurito');
+            let p = a.percorso.join('/');
+            for (let n = 2; !a.sostituisci && window.__disco.has(p) && window.__disco.get(p) !== a.dati; n++) p = a.percorso.join('/').replace(/( \(\d+\))?(\.[^.]+)$/, ` (${n})$2`);
+            window.__disco.set(p, a.dati);
+            return p;
+          }
           if (cmd === 'send_native_notification') window.__notes.push(a.title + ' | ' + a.body);
           return null;
         } },
@@ -39,7 +50,7 @@ async function openApp(browser, baseUrl, { bridge = null, tauri = false, viewpor
   }
   const page = await ctx.newPage();
   page.errors = [];
-  page.on('pageerror', (e) => page.errors.push(String(e.message || e)));
+  page.on('pageerror', (e) => { page.errors.push(String(e.message || e)); if (process.env.PV_STACK) console.log(e.stack); });
   await page.goto(baseUrl);
   await H.unlock(page);
   const data = seedData();

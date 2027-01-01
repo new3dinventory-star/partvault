@@ -117,9 +117,9 @@ function zip(files) {
     await p.evaluate(() => { document.getElementById('btn-showroom-enter').click(); });
     await pausa(p, 700);
     if (await p.evaluate(() => document.body.classList.contains('client-mode'))) {
-      await p.evaluate(() => document.querySelector('#sr-brands [data-brand="Technogym"]').click());
+      await p.evaluate(() => document.querySelector('.vt-marche [data-marca="Technogym"]').click());
       await pausa(p, 400);
-      const c = await p.evaluate(() => [...document.querySelectorAll('#sr-grid .sr-card')].map((x) => x.querySelector('h3').textContent + ' | ' + x.querySelector('.sr-card-compat').textContent));
+      const c = await p.evaluate(() => [...document.querySelectorAll('.vt-pezzo')].map((x) => x.querySelector('h3').textContent + ' | ' + x.querySelector('.vt-etichetta p').textContent));
       check(c.join() === 'Boccola | Per Technogym Selection e altri 2', `Vista Cliente: scegliendo Technogym esce la boccola (${c.join()})`);
     } else check(false, 'Vista Cliente non si apre');
   });
@@ -143,22 +143,22 @@ function zip(files) {
     const p = await ctx.newPage();
     const errori = [];
     p.on('pageerror', (e) => errori.push(e.message));
-    const leggi = () => p.evaluate(() => [...document.querySelectorAll('#pub-grid .pub-card')].map((x) => x.querySelector('h3').textContent + ' | ' + x.querySelector('.pub-card-compat').textContent).join(' ; '));
+    const leggi = () => p.evaluate(() => [...document.querySelectorAll('.vt-pezzo')].map((x) => x.querySelector('h3').textContent + ' | ' + x.querySelector('.vt-etichetta p').textContent).join(' ; '));
     await p.goto(baseUrl + 'catalogo.html');
-    await p.waitForSelector('.pub-card', { timeout: 6000 });
-    await p.click('#pub-brands [data-brand="Technogym"]');
+    await p.waitForSelector('.vt-pezzo', { timeout: 6000 });
+    await p.click('.vt-marche [data-marca="Technogym"]');
     await pausa(p, 300);
     check(await leggi() === 'Boccola | Per Technogym Selection e un altro', `il cliente che sceglie Technogym trova la boccola (${await leggi()})`);
-    await p.click('.pub-card-hit');
+    await p.click('.vt-pezzo .vt-tocca');
     await pausa(p, 400);
-    check(/Va bene per Technogym Selection, Panatta Monolith/.test(await p.textContent('#pub-d-compat')), 'la scheda dice tutti gli attrezzi');
+    check((await p.evaluate(() => [...document.querySelectorAll('.vt-monta li')].map((x) => x.textContent).join())) === 'Technogym Selection,Panatta Monolith', 'la scheda dice tutti gli attrezzi');
     // script vecchio: i dati arrivano senza elenco
     await ctx.unroute(H.BRIDGE_URL + '**');
     for (const it of dati.items) delete it.compat;
     await servi(dati);
     await p.goto('about:blank');
     await p.goto(baseUrl + 'catalogo.html');
-    await p.waitForSelector('.pub-card', { timeout: 6000 });
+    await p.waitForSelector('.vt-pezzo', { timeout: 6000 });
     await pausa(p, 500);
     check((await leggi()).includes('Boccola | Per Panatta Monolith'), 'con lo script precedente la vetrina funziona come prima');
     check(!errori.length, `nessun errore nella pagina ${errori.join()}`);
@@ -173,7 +173,7 @@ function zip(files) {
     await p.evaluate(() => document.getElementById('btn-plate-stima').click());
     await scrivi(p, { 'f-plate-h': '2', 'f-plate-m': '0' });
     check(await v('f-plate-pieces') === '4' && await v('f-wear-cost') === '0.30' && await v('f-power-cost') === '0.02', `4 pezzi in 2 h: usura 1,20 → 0,30 e corrente 0,05 → 0,02 al pezzo (${await v('f-wear-cost')}, ${await v('f-power-cost')})`);
-    check(/30m al pezzo invece di 1h/.test(await p.textContent('#f-plate-conto')), 'e lo dice a parole');
+    check(/30 min al pezzo invece di 1 h/.test(await p.textContent('#f-plate-conto')), 'e lo dice a parole');
     await salva(p);
     const s = await scheda(p, 'PAN-MON-001');
     check(s.platePieces === 4 && s.plateMinutes === 120 && s.printTimeMinutes === 60, 'salvati');
@@ -202,7 +202,7 @@ function zip(files) {
     const daStampare = async () => { await p.view('queue'); await p.click('#view-queue [data-scheda="stampa"]'); await pausa(p, 300); };
     await daStampare();
     const testo = (sel) => p.evaluate((s) => { const c = document.querySelector('#view-queue [data-job-id="normale"]'); const e = c && c.querySelector(s); return e ? [...e.childNodes].map((x) => x.textContent).join(' ') : ''; }, sel);
-    check(/5h 20m 3 piatti/.test(await testo('.lavoro-testo small')), `10 pezzi, 4 per piatto: 3 piatti, 5 h 20 (${await testo('.lavoro-testo small')})`);
+    check(/5 h 20 min 3 piatti/.test(await testo('.lavoro-testo small')), `10 pezzi, 4 per piatto: 3 piatti, 5 h 20 (${await testo('.lavoro-testo small')})`);
     const prima = await p.evaluate(() => PVApp.state.printers.find((x) => x.id === 'prn_bambu_x1c').totalPrintMinutes || 0);
     await p.evaluate(() => PVApp.setJobStatus('normale', 'In stampa'));
     await pausa(p, 500);
@@ -266,7 +266,7 @@ function zip(files) {
     await pausa(p, 900);
     await p.selectOption('#s-work-from', '9');
     await p.selectOption('#s-work-to', '18');
-    await p.evaluate(() => document.getElementById('btn-save-general').click());
+    check(await p.evaluate(() => /Salvato/.test(document.getElementById('s-work-to').closest('.imp-riga').textContent)), 'e si salva da solo, dicendolo');
     await pausa(p, 400);
     await p.view('dashboard');
     check(/dalle 9 alle 18/.test(await p.textContent('.pv-tl-ore')), `l'orario si cambia nelle Impostazioni (${await p.textContent('.pv-tl-ore')}, ${(await p.toasts()).join()})`);

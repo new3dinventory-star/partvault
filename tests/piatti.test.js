@@ -91,8 +91,19 @@ t('avvio prima dell\'apertura: aspetta l\'apertura', () => {
 t('senza orario si stampa a tutte le ore', () => {
   assert.equal(P.orario(0, 24), null);
   assert.equal(P.orario('', ''), null);
-  assert.equal(P.orario(20, 8), null);
+  assert.equal(P.orario(8, 8), null);
   assert.equal(P.programma([300, 60], h(12, 18), null)[1].a, h(13, 0));
+});
+
+t('un turno di notte finisce il giorno dopo', () => {
+  const notte = P.orario(22, 6);
+  assert.deepEqual(notte, { da: 22, a: 6 });
+  assert.equal(P.primaPartenza(h(12, 23), notte), h(12, 23));
+  assert.equal(P.primaPartenza(h(12, 3), notte), h(12, 3));
+  assert.equal(P.primaPartenza(h(12, 6), notte), h(12, 22));
+  assert.equal(P.primaPartenza(h(12, 15, 30), notte), h(12, 22));
+  // 5:00 + 2 h = 7:00: il turno è finito, il piatto dopo lo mette chi arriva alle 22
+  assert.deepEqual(P.programma([120, 60], h(12, 5), notte)[1], { da: h(12, 22), a: h(12, 23) });
 });
 
 console.log('\nStampe fallite');

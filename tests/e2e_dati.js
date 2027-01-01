@@ -87,7 +87,7 @@ async function indietro(p) {
     await p.view('queue');
     let aperture = 0;
     for (let i = 0; i < 3; i++) {
-      await p.click('#pv-fab', { timeout: 3000 });
+      await p.click('#pv-act-new', { timeout: 3000 });
       await pausa(p, 600);
       if (!await p.isOpen('ordine-modal')) break;
       aperture++;
@@ -104,19 +104,19 @@ async function indietro(p) {
       await q.click('#btn-ord-salva');
       await pausa(q, 600);
       const libero = await q.evaluate(() => {
-        const f = document.getElementById('pv-fab').getBoundingClientRect();
+        const f = document.getElementById('pv-act-new').getBoundingClientRect();
         const t = document.querySelector('.toast').getBoundingClientRect();
         const sopra = document.elementFromPoint(f.left + f.width / 2, f.top + f.height / 2);
-        return !!sopra.closest('#pv-fab') && (t.bottom < f.top || t.right < f.left);
+        return f.width >= 44 && !!sopra.closest('#pv-act-new') && (t.top > f.bottom || t.right < f.left);
       });
       check(libero, `${viewport.width} px: l'avviso dell'ordine creato non copre il "+"`);
     }
-    check(await p.evaluate(() => !document.getElementById('pv-fab-voci') && !document.querySelector('.pv-fab-voce')), 'nessun menu nascosto in fondo alla pagina');
+    check(await p.evaluate(() => !document.getElementById('pv-fab')), 'nessun pulsante galleggia sopra le righe');
     const cosa = [];
     for (const [vista, scheda, finestra] of [['catalog', '', 'editor-modal'], ['magazzino', 'bobine', 'filament-modal'], ['magazzino', 'pezzi', '']]) {
       await p.view(vista);
       if (scheda) { await p.evaluate((x) => PVApp.vaiMagazzino(x), scheda); await pausa(p, 300); }
-      await p.click('#pv-fab', { timeout: 3000 });
+      await p.click('#pv-act-new', { timeout: 3000 });
       await pausa(p, 600);
       cosa.push(finestra ? await p.isOpen(finestra) : await p.evaluate(() => [...document.querySelectorAll('.modal-backdrop:not(.hidden)')].map((x) => x.id).join()));
       await p.keyboard.press('Escape');

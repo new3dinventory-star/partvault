@@ -162,12 +162,16 @@ async function openDevice(browser, baseUrl, bridge, label) {
     document.getElementById('s-bridge-url').value = url;
     document.getElementById('s-bridge-secret').value = secret;
     const sel = document.getElementById('s-drive-sync-media');
-    if (sel) sel.value = 'all';
+    const cambia = (x) => x.dispatchEvent(new Event('change', { bubbles: true }));
+    sel.value = 'all';
+    cambia(sel);
     const auto = document.getElementById('s-autosync-enabled');
-    if (auto) auto.value = 'false';
-    document.getElementById('btn-save-sync-config').click();
+    auto.checked = false;
+    cambia(auto);
+    document.getElementById('btn-test-bridge').click();
   }, { folder: FOLDER_URL, url: BRIDGE_URL, secret: SECRET });
-  await sleep(400);
+  await waitFor(() => page.evaluate(() => !document.getElementById('btn-test-bridge').disabled && !PVApp.state.syncInFlight && !!PVApp.state.settings.lastSyncAt), { what: 'collegamento ' + label });
+  await sleep(600);
   page.label = label;
   return { ctx, page };
 }
@@ -312,7 +316,9 @@ async function relabelModalText(page) {
     const aliveFiles = Array.from(bridge.drive.files.values()).filter((f) => !f.trashed);
     const names = aliveFiles.map((f) => f.name);
     check(new Set(names).size === names.length, 'nomi file univoci su Drive: ' + names.join(' | '));
-    check(Array.from(bridge.drive.files.values()).every((f) => !f.trashed), 'nessun file sovrascritto o cestinato su Drive');
+    // Le immagini per la vetrina si rifanno a ogni file 3D nuovo: quelle vecchie nel cestino sono giuste
+    const buttati = Array.from(bridge.drive.files.values()).filter((f) => f.trashed && !(f.meta && f.meta.kind === 'vetrina'));
+    check(!buttati.length, 'nessun file sovrascritto o cestinato su Drive' + (buttati.length ? ': ' + buttati.map((f) => f.name).join(', ') : ''));
     check(aliveFiles.filter((f) => f.meta && f.meta.revisionId).length === 2, 'metadati revisionId scritti sui file 3D');
 
     // Verifiche locali: stesso risultato e file binari presenti
@@ -369,7 +375,7 @@ async function relabelModalText(page) {
     check(rebuiltLocal && rebuiltLocal.revision === 'Rev. D' && rebuiltLocal.revisionId === revD.id, 'Bridge 9.2.0: ricostruzione dai file locali, file ricollegato a Rev. D');
     check(bridge.drive.log.filter((a) => a === 'listProjectFiles').length === listCalls, 'Bridge 9.2.0: nessuna chiamata listProjectFiles');
     const status = await ipad.page.evaluate(() => document.getElementById('bridge-version-status').textContent);
-    check(/9\.2\.0/.test(status) && /9\.8\.0/.test(status), 'Impostazioni: avviso versione Bridge → "' + status + '"');
+    check(/9\.2\.0/.test(status) && status.includes(/BRIDGE_REQUIRED_VERSION = '([\d.]+)'/.exec(fs.readFileSync(path.join(__dirname, '..', 'drive_sync.js'), 'utf8'))[1]), 'Impostazioni: avviso versione Bridge → "' + status + '"');
 
     const errs = [].concat(pc.page.errors, ipad.page.errors);
     check(errs.length === 0, 'nessun errore JavaScript' + (errs.length ? ': ' + errs.join(' | ') : ''));

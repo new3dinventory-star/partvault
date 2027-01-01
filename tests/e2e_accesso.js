@@ -58,6 +58,8 @@ const imp = (p, k) => p.evaluate((x) => PVApp.state.settings[x], k);
     await p.click('#pwd-salva');
     await p.waitForFunction(() => document.getElementById('pwd-modal').classList.contains('hidden') || document.getElementById('pwd-errore').textContent, null, { timeout: 15000 });
     await p.waitForTimeout(200);
+    await p.waitForTimeout(300);
+    if (await aperto(p, 'rec-modal')) await p.click('#rec-dopo'); // il recupero ha la sua prova: e2e_credenziali.js
     p.esito = await p.evaluate(() => document.getElementById('pwd-errore').textContent + ' | ' + [...document.querySelectorAll('.toast')].map((x) => x.textContent).join(' | '));
   };
 
@@ -86,9 +88,9 @@ const imp = (p, k) => p.evaluate((x) => PVApp.state.settings[x], k);
     check(!await chiuso(p), 'quella giusta apre, anche con lo spazio messo dalla tastiera del telefono');
 
     console.log('2. Ogni quanto chiederla');
-    await p.evaluate(() => { PVApp.switchView('settings'); document.querySelector('[data-settings-tab="security"]').click(); });
+    await p.evaluate(() => { PVApp.switchView('settings'); document.querySelector('[data-settings-tab="accesso"]').click(); });
     await p.waitForTimeout(400);
-    const scegli = async (v) => { await p.evaluate(() => { PVApp.switchView('settings'); document.querySelector('[data-settings-tab="security"]').click(); }); await p.waitForTimeout(350); await p.selectOption('#s-chiedi-password', v); await p.waitForTimeout(150); };
+    const scegli = async (v) => { await p.evaluate(() => { PVApp.switchView('settings'); document.querySelector('[data-settings-tab="accesso"]').click(); }); await p.waitForTimeout(350); await p.selectOption('#s-chiedi-password', v); await p.waitForTimeout(150); };
     await scegli('10080');
     p = await riapri(p, 6 * 1440);
     check(!await chiuso(p), '7 giorni: dopo 6 giorni non la chiede');
@@ -170,7 +172,7 @@ const imp = (p, k) => p.evaluate((x) => PVApp.state.settings[x], k);
     await pc.evaluate(async (d) => { await PartDB.savePartsBatch(d); await PVApp.syncNow({ silent: true }); }, A.seedData().parts);
     await H.waitFor(async () => (await imp(pc, 'bridgeSecret')).startsWith('pvd1.'), { what: 'chiave propria' });
     check(b.dispositivi().length === 1 && !!b.catalogo(), 'dopo la prima sync il PC usa una chiave sua, non più la SECRET_KEY');
-    await pc.evaluate(() => { PVApp.switchView('settings'); document.querySelector('[data-settings-tab="security"]').click(); });
+    await pc.evaluate(() => { PVApp.switchView('settings'); document.querySelector('[data-settings-tab="accesso"]').click(); });
     await pc.waitForTimeout(600);
     await pc.click('#btn-password');
     await crea(pc, PWD);
@@ -201,10 +203,12 @@ const imp = (p, k) => p.evaluate((x) => PVApp.state.settings[x], k);
     await tre.context().close();
 
     // Scollegare il telefono dal PC
-    await pc.evaluate(() => document.querySelector('[data-settings-tab="security"]').click());
+    await pc.evaluate(() => document.querySelector('[data-settings-tab="accesso"]').click());
     await pc.waitForSelector('#acc-lista li button');
     check((await testo(pc, 'acc-lista')).includes('PC Officina') && (await testo(pc, 'acc-lista')).includes('Questo dispositivo'), 'Impostazioni elenca i dispositivi collegati');
     await pc.click('#acc-lista li button');
+    check(await pc.isChecked('#pwd-cancella'), 'scollegando si propone di cancellare anche i dati');
+    await pc.uncheck('#pwd-cancella'); // la cancellazione è in e2e_archivio.js
     await pc.fill('#pwd-attuale', PWD);
     await pc.click('#pwd-salva');
     await H.waitFor(() => b.dispositivi().length === 1, { what: 'scollegato' });
@@ -224,9 +228,8 @@ const imp = (p, k) => p.evaluate((x) => PVApp.state.settings[x], k);
     await pc.evaluate(() => PVApp.syncNow({ silent: true, checkMetaFirst: false }));
     await tab.evaluate(() => PVApp.syncNow({ silent: true, checkMetaFirst: false }));
     await H.waitFor(async () => (await imp(tab, 'teamPwdRemoto')) !== (await imp(tab, 'teamPwdAt')), { what: 'telefono avvisato' });
-    check(!await chiuso(tab), 'il telefono continua a lavorare fino al prossimo accesso');
-    await tab.evaluate(() => PVAccesso.blocca());
     await tab.waitForTimeout(300);
+    check(await chiuso(tab), 'il telefono, appena aperto, la chiede subito (chi sta lavorando: e2e_credenziali.js)');
     check((await testo(tab, 'lock-subtitle')).includes('è cambiata'), 'poi avvisa che la password è cambiata');
     await scrivi(tab, PWD);
     check(await chiuso(tab), 'quella vecchia non vale più');
@@ -242,7 +245,7 @@ const imp = (p, k) => p.evaluate((x) => PVApp.state.settings[x], k);
     await tab.evaluate(() => PVAccesso.blocca());
     await tab.click('#lock-dimenticata');
     await scrivi(tab, 'chiave sbagliata');
-    check(await chiuso(tab) && (await testo(tab, 'lock-error')).includes('Non è la SECRET_KEY'), 'recupero: la SECRET_KEY sbagliata non apre');
+    check(await chiuso(tab) && (await testo(tab, 'lock-error')).includes('non è la SECRET_KEY'), 'recupero: la SECRET_KEY sbagliata non apre');
     await scrivi(tab, SECRET);
     await tab.waitForTimeout(300);
     await crea(tab, 'terza parola 88');
@@ -254,9 +257,10 @@ const imp = (p, k) => p.evaluate((x) => PVApp.state.settings[x], k);
     // Cambiata la SECRET_KEY: chi la usava ancora (un'app mai aggiornata) rientra con la password
     b.cambiaSecret('chiave-nuova-dello-script');
     await tab.evaluate(async (s) => { PVApp.state.settings.bridgeSecret = s; await PVApp.syncNow({ silent: true, checkMetaFirst: false }); }, SECRET);
-    await tab.click('.toast-action-btn:has-text("Entra con la password")');
+    await H.waitFor(() => chiuso(tab), { what: 'chiave rifiutata' });
+    check((await testo(tab, 'lock-subtitle')).includes('chiave nuova'), 'cambiata la SECRET_KEY: lo dice e chiede la password');
     await scrivi(tab, 'terza parola 88');
-    check(!await chiuso(tab) && (await imp(tab, 'bridgeSecret')).startsWith('pvd1.'), 'cambiata la SECRET_KEY: chi la usava rientra con la password e riceve una chiave sua');
+    check(!await chiuso(tab) && (await imp(tab, 'bridgeSecret')).startsWith('pvd1.'), 'chi la usava rientra con la password e riceve una chiave sua');
     const reg = await tab.evaluate(() => JSON.stringify(PVRegistro.elenco()));
     check(/Sincronizzazione/.test(reg) && !reg.includes(SECRET) && !/pvd1\.[a-f0-9]{12}/.test(reg), 'il registro dei problemi se lo ricorda, senza chiavi dentro');
     await pc.context().close();
