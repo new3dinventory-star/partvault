@@ -90,15 +90,15 @@
     const x = Number(da);
     const y = Number(a);
     const ok = da !== '' && da !== null && da !== undefined && a !== '' && a !== null && a !== undefined;
-    if (!ok || !(x >= 0 && x < 24) || !(y > x && y <= 24)) return null;
-    return x === 0 && y === 24 ? null : { da: x, a: y };
+    if (!ok || !(x >= 0 && x < 24) || !(y >= 0 && y <= 24) || x === y) return null;
+    return x === 0 && y === 24 ? null : { da: x, a: y }; // 22-6 è un turno di notte: finisce il giorno dopo
   }
   function primaPartenza(t, or) {
     if (!or) return t;
     const d = new Date(t);
     const ora = d.getHours() + d.getMinutes() / 60 + d.getSeconds() / 3600;
-    if (ora >= or.da && ora < or.a) return t;
-    if (ora >= or.a) d.setDate(d.getDate() + 1);
+    if (or.a < or.da ? ora >= or.da || ora < or.a : ora >= or.da && ora < or.a) return t;
+    if (ora >= or.da) d.setDate(d.getDate() + 1);
     d.setHours(Math.floor(or.da), Math.round((or.da % 1) * 60), 0, 0);
     return d.getTime();
   }

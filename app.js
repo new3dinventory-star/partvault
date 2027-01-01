@@ -18,11 +18,11 @@
     mostraStorico, open3DViewerForBlob, open3DViewerForFileId, openClientModal, openCommandPalette, openEditor, openFilamentModal, openFilMenu,
     openModal, openPartSummaryModal, openWeighSpoolModal, pianoOrdine, piattoFinito, playWorkshopBeep, populateSettingsForm,
     printClientPdf, printWarehouseQrLabels, pvBroadcast, randomFileId, refreshFilamentPickerOptions, refreshPrinterPickerOptions, registraFallita,
-    renderAssetsView, renderCatalog, renderCatalogDetailPanel, renderFilamentsView, renderMaintenanceBanner, renderOnboardingBanner,
+    renderAssetsView, renderCatalog, renderCatalogDetailPanel, renderFilamentsView, renderMaintenanceBanner,
     renderPrintersSettingsList, renderQueueView, renderStats, requestCloseEditor, resolveConfirm, riordina, riportaOrdini, salvaBobina,
     salvaOrdine, salvaRiga, saveEditorForm, saveFilamentsToStorage, saveKitTemplatesToStorage, savePrintQueueToStorage, saveSettings, schedaDaMisure,
     setExtensionSessionUnlocked, showConfirm, showToast, switchSettingsTab, syncFilamentDetailChrome, SyncMerge, togliDaStorico, updateJobStatus,
-    updateQuoteDockUI, updateSettingsStatusStrip, updateSyncStatusUI
+    updateQuoteDockUI, updateSyncStatusUI
   } = A;
 
   // ---------- Readable Taxonomy Engine ----------
@@ -294,6 +294,15 @@
     for (let i = 0; i < keys.length; i++) viewDirty[keys[i]] = true;
   }
 
+  // Nelle Impostazioni la barra cerca un'impostazione: quello che si cercava nelle altre sezioni resta da parte
+  let daParte = '';
+  function scambiaRicerca() {
+    const era = state.search;
+    state.search = daParte;
+    daParte = era;
+    $('search-input').value = state.search;
+  }
+
   function switchView(viewName) {
     if (viewName === 'filaments') { // le bobine stanno in Magazzino
       if (state.magScheda !== 'bobine') { state.magScheda = 'bobine'; viewDirty.magazzino = true; }
@@ -306,6 +315,8 @@
     }
     if (state.clientMode && viewName !== 'catalog') return;
     const prevView = state.activeView;
+    if (prevView !== viewName && prevView === 'settings') A.lasciaImpostazioni();
+    if (prevView !== viewName && (prevView === 'settings' || viewName === 'settings')) scambiaRicerca();
     state.activeView = viewName;
 
     const labels = { dashboard: 'Dashboard', catalog: 'Progetti', queue: 'Ordini', magazzino: 'Magazzino', assets: 'Archivio', settings: 'Impostazioni' };
@@ -339,9 +350,9 @@
         else if (viewName === 'assets') renderAssetsView();
         else if (viewName === 'settings') {
           populateSettingsForm();
-          switchSettingsTab(state.activeSettingsTab || 'general');
         }
       }
+      if (viewName === 'settings') switchSettingsTab(state.activeSettingsTab);
     };
 
     if (prevView && prevView !== viewName && window.PVMotion) window.PVMotion.cambioVista(prevView, viewName, applyViewAndContent);
@@ -365,6 +376,13 @@
     b.querySelector('.cta-left > span').textContent = nome;
   }
 
+  function svuotaRicerca() {
+    state.search = '';
+    $('search-input').value = '';
+    $('btn-search-clear').classList.add('hidden');
+    updateResetFiltersVisibility();
+  }
+
   function updateSearchPlaceholder() {
     const inp = $('search-input');
     if (state.clientMode) {
@@ -377,6 +395,8 @@
       inp.placeholder = 'Cerca un pezzo: nome, codice, macchina, posizione';
     } else if (state.activeView === 'assets') {
       inp.placeholder = 'Cerca un progetto, un codice o un file';
+    } else if (state.activeView === 'settings') {
+      inp.placeholder = 'Cerca un\'impostazione: tema, password, orario';
     } else {
       inp.placeholder = 'Cerca per nome, codice, marca, macchina, misure';
     }
@@ -385,7 +405,7 @@
 
   function updateResetFiltersVisibility() {
     const hasFilter =
-      !!state.search.trim() ||
+      (state.activeView !== 'settings' && !!state.search.trim()) ||
       (state.activeView === 'catalog' && (state.statusFilter !== 'all' || !!state.brandFilter || !!state.modelFilter)) ||
       (state.activeView === 'queue' && state.ordScheda === 'stampa' && !!state.queuePrinterFilter) ||
       (A.vistaBobine() && (state.filAvailabilityFilter !== 'all' || !!state.filFamiglia || !!state.filTypeFilter || !!state.filModelFilter || !!state.filColorFilter || !!state.filGradeFilter || !!state.filLocationFilter)) ||
@@ -522,7 +542,7 @@
     };
     const parti = state.parts.filter((p) => p && !p.deleted);
     segna(pBadge, parti.filter((p) => p.status === 'Da sistemare').length, 'badge-alert');
-    segna(qBadge, window.PVOrdini.raggruppa(state.printQueue).filter((o) => o.stato === 'pronto').length, 'badge-ready');
+    segna(qBadge, window.PVOrdini.raggruppa(state.printQueue).filter((o) => o.stato === 'pronto').length + state.richieste.length, 'badge-ready');
     // v9.3.22: del filamento si conta la somma delle sue bobine, come nella Dashboard
     segna(fBadge, parti.filter((p) => isPartLowStock(p)).length + getFilamentGroups().filter((g) => g.level !== 'ok').length, 'badge-alert');
 
@@ -675,12 +695,12 @@
     refreshFilamentPickerOptions();
     refreshPrinterPickerOptions();
     renderMaintenanceBanner();
-    renderOnboardingBanner();
-    updateSettingsStatusStrip();
+    A.statiImpostazioni();
     if (state.activeView === 'catalog') await renderCatalog();
     else if (state.activeView === 'queue') renderQueueView();
     else if (state.activeView === 'magazzino') A.renderMagazzino();
     else if (state.activeView === 'assets') await renderAssetsView();
+    document.dispatchEvent(new CustomEvent('pv:dati'));
     pvNotify();
   }
 
@@ -762,6 +782,8 @@
     if (state.selectedCatalogPartId === part.id && !$('catalog-detail-panel').classList.contains('hidden')) renderCatalogDetailPanel(part.id);
   }
 
+  // Tocchi di fila su + e -: un avviso solo per pezzo, e "Annulla" li toglie tutti
+  const tocchi = new Map(); // id -> { d: quanto è cambiato da quando c'è l'avviso, fino }
   async function adjustPartStock(partId, delta, opts = {}) {
     const idx = state.parts.findIndex((p) => p.id === partId);
     const part = idx >= 0 ? state.parts[idx] : await PartDB.getPart(partId);
@@ -810,11 +832,15 @@
     if (opts && opts.skipUndo) {
       showToast(`Giacenza ${part.id} ripristinata a ${next} pz.`, 'info');
     } else {
-      const sign = appliedDelta > 0 ? `+${appliedDelta}` : String(appliedDelta);
+      const prima = tocchi.get(partId);
+      const somma = (prima && Date.now() < prima.fino ? prima.d : 0) + appliedDelta;
+      tocchi.set(partId, { d: somma, fino: Date.now() + 6500 }); // quanto resta in vista un avviso con il pulsante
+      const sign = somma > 0 ? `+${somma}` : String(somma);
       playWorkshopBeep('step');
-      showToast(`Giacenza ${part.id}: ${next} pz (${sign})`, 'success', {
+      showToast(`Giacenza ${part.id}: ${next} pz${somma ? ` (${sign})` : ''}`, 'success', {
         label: 'Annulla',
-        onClick: () => adjustPartStock(partId, -appliedDelta, { skipUndo: true })
+        chiave: `scaffale ${partId}`,
+        onClick: somma ? () => { tocchi.delete(partId); adjustPartStock(partId, -somma, { skipUndo: true }); } : null
       });
     }
   }
@@ -825,20 +851,12 @@
   function renderBridgeVersionStatus(info) {
     const el = $('bridge-version-status');
     if (!el || !info) return;
-    if (info.upToDate) {
-      el.textContent = info.folderPinned
-        ? `Bridge v${info.version}: sicuro (cartella Drive vincolata) e lettura cartelle attiva.`
-        : `Bridge v${info.version}: lettura cartelle attiva (esegui un Sync per vincolare la cartella Drive).`;
-      const [mag, min] = String(info.version || '').split('.').map(Number);
-      if (mag < 9 || (mag === 9 && min < 6)) el.textContent += ' Con lo script v9.6.0 la vetrina pubblica mostra anche gli altri attrezzi di ogni pezzo.';
-    } else if (info.hasSecurityHardening) {
-      el.textContent = `Script Google v${info.version}: la sincronizzazione funziona. Con la v${info.requiredVersion} il team entra con una password e ogni dispositivo ha una chiave sua.`;
-    } else if (info.canListFiles) {
-      el.textContent = `Bridge v${info.version}: lettura cartelle attiva, ma aggiorna lo script alla v${info.requiredVersion} per la protezione cartella (ALLOWED_FOLDER_ID).`;
-    } else {
-      el.textContent = `Bridge v${info.version}: aggiorna lo script alla v${info.requiredVersion}. Fino ad allora la ricostruzione usa solo i file di questo dispositivo.`;
-    }
+    el.textContent = info.upToDate
+      ? `Versione ${info.version}, aggiornato.${info.folderPinned ? '' : ' Alla prossima sincronizzazione si lega alla tua cartella e non ne apre altre.'}`
+      : info.hasSecurityHardening ? `Versione ${info.version}: la sincronizzazione funziona. Con la ${info.requiredVersion} ${info.linkCliente ? 'i limiti dei Collaboratori sono più stretti, lo script apre solo la tua cartella e c\'è il recupero della password.' : 'i progetti eliminati restano in archivio e arrivano i link e le richieste dei clienti.'}`
+        : `Versione ${info.version}: pubblica la ${info.requiredVersion}.${info.canListFiles ? ' Adesso la tua cartella non è protetta.' : ' Fino ad allora "Ritrova i file" guarda solo quelli di questo dispositivo.'}`;
     el.classList.toggle('is-warn', !info.upToDate);
+    A.versioneDelloScript(info);
   }
 
   async function checkBridgeVersionOnce(engine) {
@@ -854,7 +872,7 @@
         let gia = '';
         try { gia = localStorage.getItem(chiave) || ''; } catch (e) { /* memoria non disponibile */ }
         if (gia !== info.requiredVersion) {
-          showToast(`C'è uno script Google più recente (v${info.requiredVersion}): copialo da Impostazioni → Sync e pubblicalo.`, 'info');
+          showToast(`C'è uno script Google più recente (v${info.requiredVersion}): copialo da Impostazioni → Google Drive e pubblicalo.`, 'info', { label: 'Apri', onClick: () => { switchView('settings'); switchSettingsTab('drive'); } });
           try { localStorage.setItem(chiave, info.requiredVersion); } catch (e) { /* memoria non disponibile */ }
         }
       }
@@ -1020,25 +1038,25 @@
     }
   }
 
+  // Quali file tenere su questo dispositivo. Torna true se adesso ne mancano e vanno scaricati
+  function fileDaTenere(modo) {
+    const rango = { none: 0, cover: 1, photos: 2, all: 3 };
+    const prima = DriveSync.normalizeSyncMediaMode(state.settings.syncMedia);
+    const dopo = DriveSync.normalizeSyncMediaMode(modo);
+    state.settings.syncMedia = dopo;
+    if ((rango[dopo] || 0) <= (rango[prima] || 0)) return false;
+    state.settings.lastRemoteModifiedTime = '';
+    return true;
+  }
+
+  // Cartella, indirizzo e chiave: li legge solo "Collega"
   function readSyncFieldsIntoSettings() {
     const prevFolderId = DriveSync.parseFolderId(state.settings.driveFolderUrl);
-    const prevMediaMode = DriveSync.normalizeSyncMediaMode(state.settings.syncMedia);
     const nextFolderUrl = $('s-drive-folder-url').value.trim();
     const nextFolderId = DriveSync.parseFolderId(nextFolderUrl);
-    const nextMediaMode = DriveSync.normalizeSyncMediaMode($('s-drive-sync-media').value);
-
-    state.settings.autoSyncEnabled = $('s-autosync-enabled').value === 'true';
-    state.settings.pollIntervalSeconds = parseInt($('s-poll-interval').value, 10) || 0;
     state.settings.driveFolderUrl = nextFolderUrl;
-    state.settings.syncMedia = nextMediaMode;
-    state.settings.bridgeUrl = $('s-bridge-url').value.trim();
+    A.nuovoIndirizzo($('s-bridge-url').value.trim());
     state.settings.bridgeSecret = $('s-bridge-secret').value.trim();
-
-    const mediaRank = { none: 0, cover: 1, photos: 2, all: 3 };
-    if ((mediaRank[nextMediaMode] || 0) > (mediaRank[prevMediaMode] || 0)) {
-      state.settings.lastRemoteModifiedTime = '';
-      state.settings.hasPendingSync = true;
-    }
 
     // If switched to a different Google Drive root folder, clear stale remote pointers so files & Sheets migrate cleanly
     if (prevFolderId && nextFolderId && prevFolderId !== nextFolderId) {
@@ -1079,6 +1097,22 @@
     }, secs * 1000);
   }
 
+  // Una voce comune arrivata da Drive: solo quelle note, e solo se del tipo giusto. Il catalogo è di tutto il team,
+  // quindi da lì non si toccano mai chiave, indirizzo dello script o password di questo dispositivo.
+  function prendiComune(k, v) {
+    const s = state.settings;
+    if (k === 'scriptTeam') {
+      if (v && v.u) s.scriptTeam = { u: String(v.u), v: String(v.v || '0'), at: String(v.at || '') };
+      return;
+    }
+    const tipo = typeof DriveSync.extractTeamStudioSettings({})[k];
+    if (tipo === 'undefined' || k === 'updatedAt' || v === undefined || v === null) return;
+    if (tipo === 'number') { if (Number.isFinite(Number(v))) s[k] = Number(v); return; }
+    if (tipo === 'boolean') { if (typeof v === 'boolean') s[k] = v; return; }
+    if (!v && ['companyName', 'idFormat', 'qrLabelFormat'].includes(k)) return;
+    s[k] = k === 'geminiModel' ? DriveSync.normalizeGeminiModel(v) : String(v);
+  }
+
   function applySyncedTeamMeta(src) {
     if (!src || typeof src !== 'object') return false;
     let changed = false;
@@ -1098,30 +1132,15 @@
     }
     let teamSettingsUpdated = false;
     if (src.studioSettings && typeof src.studioSettings === 'object') {
-      const rTs = Date.parse(src.studioSettings.updatedAt || 0) || 0;
-      const lTs = Date.parse(state.settings.studioSettingsUpdatedAt || 0) || 0;
-      if (rTs > lTs || (lTs === 0 && rTs > 0)) {
-        const ss = src.studioSettings;
-        if (ss.companyName) state.settings.companyName = String(ss.companyName);
-        if (ss.idFormat) state.settings.idFormat = String(ss.idFormat);
-        if (ss.qrLabelFormat) state.settings.qrLabelFormat = String(ss.qrLabelFormat);
-        if (ss.defaultFilamentRate !== undefined && !isNaN(Number(ss.defaultFilamentRate))) state.settings.defaultFilamentRate = Number(ss.defaultFilamentRate);
-        if (ss.defaultPrinterWear !== undefined && !isNaN(Number(ss.defaultPrinterWear))) state.settings.defaultPrinterWear = Number(ss.defaultPrinterWear);
-        if (ss.defaultPrinterWatts !== undefined && !isNaN(Number(ss.defaultPrinterWatts))) state.settings.defaultPrinterWatts = Number(ss.defaultPrinterWatts);
-        if (ss.defaultEnergyRate !== undefined && !isNaN(Number(ss.defaultEnergyRate))) state.settings.defaultEnergyRate = Number(ss.defaultEnergyRate);
-        if (ss.workFrom !== undefined && ss.workTo !== undefined && !isNaN(Number(ss.workFrom)) && !isNaN(Number(ss.workTo))) {
-          state.settings.workFrom = Number(ss.workFrom);
-          state.settings.workTo = Number(ss.workTo);
-        }
-        if (typeof ss.compressPhotos === 'boolean') state.settings.compressPhotos = ss.compressPhotos;
-        if (typeof ss.hideWipInClientMode === 'boolean') state.settings.hideWipInClientMode = ss.hideWipInClientMode;
-        if (ss.geminiModel) state.settings.geminiModel = (typeof DriveSync.normalizeGeminiModel === 'function' ? DriveSync.normalizeGeminiModel(ss.geminiModel) : String(ss.geminiModel));
-        if (ss.whatsappNumber !== undefined) state.settings.whatsappNumber = String(ss.whatsappNumber || '');
-        if (ss.catalogSubtitle !== undefined) state.settings.catalogSubtitle = String(ss.catalogSubtitle || '');
-        if (ss.publicCatalogToken !== undefined) state.settings.publicCatalogToken = String(ss.publicCatalogToken || '');
-        state.settings.studioSettingsUpdatedAt = ss.updatedAt || new Date().toISOString();
-        teamSettingsUpdated = true;
+      // Solo le voci più recenti di quelle di qui: le altre possono essere appena cambiate e non ancora partite
+      const mie = DriveSync.extractTeamStudioSettings(state.settings);
+      const { blocco, daLi } = DriveSync.mergeStudioSettings(mie, src.studioSettings);
+      for (const k of daLi) prendiComune(k, src.studioSettings[k]);
+      if (blocco.date) {
+        state.settings.studioSettingsUpdatedAt = blocco.updatedAt;
+        state.settings.studioDate = blocco.date;
       }
+      if (JSON.stringify(mie) !== JSON.stringify(DriveSync.extractTeamStudioSettings(state.settings))) teamSettingsUpdated = true;
     }
     if (Accesso.daCatalogo(src.studioSecurity)) teamSettingsUpdated = true;
     if (teamSettingsUpdated) {
@@ -1240,7 +1259,6 @@
     return runDriveSyncFlowUnlocked(opts);
   }
 
-  let chiaveRifiutata = false;
   async function runDriveSyncFlowUnlocked({ forcedEngine = null, silent = false, checkMetaFirst = false } = {}) {
     const engine = forcedEngine || state.settings.syncEngine || 'bridge';
 
@@ -1252,8 +1270,8 @@
     if (!DriveSync.parseFolderId(state.settings.driveFolderUrl)) {
       if (!silent) {
         switchView('settings');
-        switchSettingsTab('cloud');
-        showToast('Incolla prima il link della cartella Google Drive nelle Impostazioni.', 'info');
+        switchSettingsTab('drive');
+        showToast('Prima collega Google Drive: con un codice invito, o seguendo i tre passi.', 'info');
       }
       return;
     }
@@ -1262,7 +1280,7 @@
       if (silent) return;
       if (!state.settings.driveClientId) {
         switchView('settings');
-        switchSettingsTab('cloud');
+        switchSettingsTab('drive');
         showToast('Inserisci il Client ID OAuth nella scheda Google Drive API.', 'error');
         return;
       }
@@ -1273,8 +1291,8 @@
     if (engine === 'bridge' && (!state.settings.bridgeUrl || !state.settings.bridgeSecret)) {
       if (!silent) {
         switchView('settings');
-        switchSettingsTab('cloud');
-        showToast('Inserisci URL Web App e Chiave Segreta del Bridge Apps Script.', 'info');
+        switchSettingsTab('drive');
+        showToast('Mancano l\'indirizzo dello script e la chiave.', 'info');
       }
       return;
     }
@@ -1321,20 +1339,21 @@
       applySyncedTeamMeta(res);
       state.settings.lastSyncAt = res.syncedAt;
       if (res.remoteModifiedTime) state.settings.lastRemoteModifiedTime = res.remoteModifiedTime;
-      state.settings.hasPendingSync = (state.dirtySeq || 0) !== dirtyAtStart;
+      state.settings.hasPendingSync = !!res.ripassare || (state.dirtySeq || 0) !== dirtyAtStart;
       await saveSettings();
       await reloadData();
       if (Array.isArray(res.relabels) && res.relabels.length > 0) {
         console.info('[PartVault] Revisioni rinumerate durante la sync:', res.relabels);
       }
       setTimeout(() => { showRelabelNotices().catch((err) => window.PVRegistro.scrivi('Etichette', err)); }, silent ? 1500 : 400);
+      if (engine === 'bridge') A.allineaScript().catch((e) => console.warn('[PartVault] Allineamento:', e.message));
       checkBridgeVersionOnce(engine).catch((err) => window.PVRegistro.scrivi('Script Google', err));
 
       const mediaPending = (res.pendingUploads ? res.pendingUploads.length : 0) +
                            (res.pendingDownloads ? res.pendingDownloads.length : 0);
 
       if (!silent) {
-        const delTxt = res.driveDeletedCount > 0 ? ` · ${res.driveDeletedCount} file eliminati da Drive` : '';
+        const delTxt = res.driveDeletedCount > 0 ? ` · ${res.driveDeletedCount} file spostati in archivio` : '';
         const summary = mediaPending > 0
           ? `Catalogo sincronizzato (${res.total} schede${delTxt}). Coda per ${mediaPending} media in background...`
           : `Sync Drive OK: ${res.total} schede (${res.uploadedCount} inviate, ${res.downloadedCount} ricevute${delTxt}).`;
@@ -1344,7 +1363,7 @@
       } else if (res.downloadedCount > 0) {
         showToast(`Auto-Sync: ricevute ${res.downloadedCount} novità dai colleghi.`, 'success');
       } else if (res.driveDeletedCount > 0) {
-        showToast(`Auto-Sync: ${res.driveDeletedCount} file rimossi automaticamente da Google Drive.`, 'info');
+        showToast(`Auto-Sync: ${res.driveDeletedCount} file spostati in "Progetti eliminati" su Drive.`, 'info');
       }
 
       if (mediaPending > 0) {
@@ -1362,10 +1381,8 @@
       } else {
         console.warn('[Sincronizzazione] Rimandata:', err.message);
       }
-      if (err.badSecret && !chiaveRifiutata) {
-        chiaveRifiutata = true; // una volta per apertura
-        showToast('Lo script Google non accetta più la chiave di questo dispositivo.', 'error', { label: 'Entra con la password', onClick: () => Accesso.rientra() });
-      }
+      if (err.tanteEliminazioni) A.mostraFreno(err);
+      if (engine === 'bridge') A.syncNonRiuscita(err).catch((e) => console.warn('[PartVault] Allineamento:', e.message));
     } finally {
       state.syncInFlight = false;
       updateSyncStatusUI();
@@ -1460,7 +1477,6 @@
 
     $('btn-showroom-enter').addEventListener('click', () => {
       setClientMode(true);
-      showToast('Modalità Cliente attiva: tutti i dati sensibili sono oscurati.', 'info');
     });
 
     $('btn-theme-toggle').addEventListener('click', async () => {
@@ -1494,7 +1510,7 @@
       else if (state.activeView === 'queue') renderQueueView();
       else if (state.activeView === 'magazzino') A.renderMagazzino();
       else if (state.activeView === 'assets') renderAssetsView();
-      unlockGlobalSearchForUser();
+      else if (state.activeView === 'settings') A.cercaImpostazioni('');
       unlockGlobalSearchForUser(); $('search-input').focus();
     });
 
@@ -1518,6 +1534,7 @@
       else if (state.activeView === 'queue') renderQueueView();
       else if (state.activeView === 'magazzino') A.renderMagazzino();
       else if (state.activeView === 'assets') renderAssetsView();
+      else if (state.activeView === 'settings') A.cercaImpostazioni(state.search);
     }, 100);
 
     $('search-input').addEventListener('input', (e) => {
@@ -1541,6 +1558,12 @@
     // Ogni modulo collega i suoi pulsanti
     eventiCatalogo();
     eventiDocumenti();
+    A.eventiEliminati();
+    A.eventiRecupero();
+    A.eventiRapida();
+    A.eventiRichieste();
+    A.eventiInvio();
+    A.eventiPrezzi();
     eventiOrdini();
     eventiModuloOrdine();
     eventiRiga();
@@ -1629,6 +1652,19 @@
       }
     });
 
+    // Un modulo che il browser non manda per un campo nascosto: di suo non lo direbbe, e "Salva" sembrerebbe rotto
+    let campoNonValido = 0;
+    document.addEventListener('invalid', (e) => {
+      const c = e.target;
+      for (let d = c.closest('details'); d; d = d.parentElement.closest('details')) d.open = true;
+      clearTimeout(campoNonValido);
+      campoNonValido = setTimeout(() => {
+        if (c.getClientRects().length) return; // si vede: lo dice il browser, accanto al campo
+        const nome = String((c.labels && c.labels[0] && c.labels[0].textContent) || c.getAttribute('aria-label') || c.placeholder || c.id).replace(/\s+/g, ' ').trim();
+        showToast(`Non ho salvato. Controlla "${nome}": ${c.validationMessage}`, 'error');
+      }, 60);
+    }, true);
+
     // Global Keyboard Shortcuts (v3.3 Ergonomic Power Controls)
     window.addEventListener('keydown', (e) => {
       const tag = (e.target && e.target.tagName || '').toLowerCase();
@@ -1678,6 +1714,7 @@
         if (!$('lightbox').classList.contains('hidden')) closeLightbox();
         else if (!$('confirm-modal').classList.contains('hidden')) resolveConfirm(false);
         else if (!$('pwd-modal').classList.contains('hidden')) Accesso.chiudiFinestra();
+        else if (!$('rec-modal').classList.contains('hidden')) A.chiudiRecupero();
         else if (!$('cmd-palette-modal').classList.contains('hidden')) closeCommandPalette();
         else if (!$('viewer3d-modal').classList.contains('hidden')) close3DViewer();
         else if (!$('weigh-spool-modal').classList.contains('hidden')) closeModal('weigh-spool-modal');
@@ -1695,6 +1732,7 @@
         else if (!$('bundle-modal').classList.contains('hidden')) closeModal('bundle-modal');
         else if (!$('part-summary-modal').classList.contains('hidden')) closeModal('part-summary-modal');
         else if (!$('client-modal').classList.contains('hidden')) closeModal('client-modal');
+        else if (altraFinestra()) altraFinestra().click(); // Eliminati, Richiesta, Invia al cliente, scheda rapida...
         else if (editorOpen) requestCloseEditor();
         else if (document.activeElement === $('search-input')) {
           if (state.search.trim()) {
@@ -1706,12 +1744,20 @@
             else if (state.activeView === 'queue') renderQueueView();
             else if (state.activeView === 'magazzino') A.renderMagazzino();
             else if (state.activeView === 'assets') renderAssetsView();
+            else if (state.activeView === 'settings') A.cercaImpostazioni('');
           } else {
             $('search-input').blur();
           }
         }
       }
     });
+  }
+
+  // La croce della finestra più in alto tra quelle che non sono nell'elenco di Esc. Senza, Indietro sul telefono non le chiudeva
+  function altraFinestra() {
+    const l = [...document.querySelectorAll('.modal-backdrop:not(.hidden)')].filter((x) => x.querySelector('[data-close-modal]'));
+    l.sort((a, b) => (Number(getComputedStyle(a).zIndex) || 0) - (Number(getComputedStyle(b).zIndex) || 0));
+    return l.length ? l[l.length - 1].querySelector('[data-close-modal]') : null;
   }
 
   function bindAutoSyncLifecycle() {
@@ -1844,9 +1890,15 @@
     document.addEventListener('click', (e) => {
       if (!e.target.closest('.pv-popover-anchor')) closeAllPopovers();
     });
+    // Esc chiude il menu e basta (non anche la finestra sotto), e la tastiera torna sul suo pulsante
     window.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') closeAllPopovers();
-    });
+      const m = e.key === 'Escape' && document.querySelector('.pv-popover-menu:not(.hidden)');
+      if (!m) return;
+      closeAllPopovers();
+      const b = m.parentElement.querySelector('.pv-more-trigger');
+      if (b) b.focus({ preventScroll: true });
+      e.stopImmediatePropagation();
+    }, true);
     bindAutoSyncLifecycle();
     fermaTimer();
     setupAutoSyncScheduler();
@@ -1854,6 +1906,7 @@
     $('btn-view-grid').classList.toggle('active', state.viewMode === 'grid');
     $('btn-view-table').classList.toggle('active', state.viewMode === 'table');
     await reloadData();
+    await A.riprendiVoci();
     if (!state.clientMode) switchView(state.activeView || 'dashboard');
 
     const bloccato = Accesso.avvio(await isExtensionSessionUnlocked());
@@ -1863,7 +1916,7 @@
     requestAnimationFrame(() => syncSlidingTabInk($('main-nav-tabs'), '.nav-item.active'));
     window.addEventListener('resize', debounce(() => {
       syncSlidingTabInk($('main-nav-tabs'), '.nav-item.active');
-      if (state.activeView === 'settings') syncSlidingTabInk($('settings-tabs'), '.settings-tab-btn.active');
+      
     }, 100), { passive: true });
     document.body.dataset.pvAppReady = '1';
   }
@@ -1901,6 +1954,22 @@
   async function renderCoverFrom3D(part) {
     const ref = getFirst3DFileRef(part);
     if (!ref) throw new Error('Nessun file 3D collegato.');
+    // Se c'è già l'immagine della vetrina, la copertina è quella: stessa luce e stesso angolo per tutti
+    const pronta = window.PVImmagini ? await window.PVImmagini.blob(part, 'foto') : null;
+    if (pronta) {
+      const img = await createImageBitmap(pronta);
+      const t = document.createElement('canvas');
+      t.width = 1280;
+      t.height = 960;
+      const x = t.getContext('2d');
+      const g = x.createLinearGradient(0, 0, 0, 960);
+      g.addColorStop(0, '#eef2f5');
+      g.addColorStop(1, '#cdd6de');
+      x.fillStyle = g;
+      x.fillRect(0, 0, 1280, 960);
+      x.drawImage(img, 160, 0, 960, 960);
+      return new Promise((ok, no) => t.toBlob((b) => (b ? ok(b) : no(new Error('Immagine non creata.'))), 'image/png'));
+    }
     let blob = null;
     const rec = await PartDB.getFile(ref.id);
     if (rec && rec.blob) blob = rec.blob;
@@ -2130,6 +2199,8 @@
     vaiOrdini: (scheda, filtro) => A.vaiOrdini(scheda, filtro),
     vaiMagazzino: (scheda, filtro) => A.vaiMagazzino(scheda, filtro),
     codiceInventario: (c) => A.codiceInventario(c),
+    schedaRapida: (c) => A.schedaRapida(c),
+    vociSezione: () => { const f = A.vociSezione[state.activeView === 'magazzino' ? state.magScheda : state.activeView]; return f ? f() : []; },
     etichetteDaRifare: () => A.etichetteDaRifare(),
     consegnaRighe: (ids) => A.consegnaRighe(ids),
     impegnati: (id) => A.impegnati(id),
@@ -2138,6 +2209,7 @@
     registraMovimento,
     datiPerCopia: async () => manifestoBackup(await PartDB.getAllParts(true), [], 'dati-v1'),
     importaCopia: (file, modo) => importBackupFile(file, modo),
+    impostazioni: { apri: (p) => A.switchSettingsTab(p), vai: (id) => A.vaiImpostazione(id), aperta: () => A.paginaAperta(), titolo: () => A.titoloImpostazioni(), daSalvare: () => A.scritteDaSalvare() },
     salvaImpostazione: async (k, v) => { state.settings[k] = v; await saveSettings(); },
     pesaBobina: (id) => openWeighSpoolModal({ mode: 'direct', filId: id }),
     getCoverPhotoRef,
@@ -2153,7 +2225,11 @@
     partsMissingCover,
     generateMissingCovers,
     onChange: (fn) => { pvListeners.add(fn); return () => pvListeners.delete(fn); },
-    notify: pvNotify
+    notify: pvNotify,
+    segnaDaSincronizzare: () => markPendingSync(),
+    salvaRichiesta: (r) => A.salvaRichiesta(r),
+    richieste: () => state.richieste,
+    apriRichiesta: (codice) => A.apriRichiesta(codice)
   };
 
   // ---------- v9.3.17 Stabilità: errori visibili e avvio protetto ----------
@@ -2228,8 +2304,8 @@
     generateReadablePartId, getBrandComboItems, getMaterialComboItems, getModelComboItems, muoviGrammi, muoviStock, nomeOrdine, openLightbox,
     previewBrandCode, previewModelCode, pvNotify, readSyncFieldsIntoSettings, rebuildRevisionsFromDrive, refreshCatalogModelFilter, reloadData,
     renderActiveFilterChips, renderBridgeVersionStatus, resetActiveFilters, riallineaCodiciSpostati, runDriveSyncFlow, saveTaxonomy,
-    scheduleAutoSyncPush, scrubGlobalSearchAutofill, setClientMode, setSyncProgress, setupAutoSyncScheduler, showRelabelNotices, switchView,
-    syncSlidingTabInk, updateNavCounts, updateResetFiltersVisibility, updateSearchPlaceholder
+    fileDaTenere, scheduleAutoSyncPush, scrubGlobalSearchAutofill, svuotaRicerca, setClientMode, setSyncProgress, setupAutoSyncScheduler, showRelabelNotices, switchView,
+    updateNavCounts, updateResetFiltersVisibility, updateSearchPlaceholder
   });
 
   document.addEventListener('DOMContentLoaded', startApp);

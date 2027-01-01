@@ -809,7 +809,10 @@
   // Menu contestuale leggero (usato da "⋯ Altro" e dalle righe bobina)
   function closeFilMenu() {
     const m = document.getElementById('pv-fil-menu');
-    if (m) m.remove();
+    if (m) {
+      if (window.PVMoto) window.PVMoto.esce(m, [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(.96)' }], 120);
+      m.remove();
+    }
     document.removeEventListener('pointerdown', filMenuOutside, true);
   }
   function filMenuOutside(e) {
@@ -842,9 +845,11 @@
     const mw = m.offsetWidth, mh = m.offsetHeight;
     let left = Math.min(window.innerWidth - mw - 8, Math.max(8, r.right - mw));
     let top = r.bottom + 6;
-    if (top + mh > window.innerHeight - 8) top = Math.max(8, r.top - mh - 6);
+    const sopra = top + mh > window.innerHeight - 8;
+    if (sopra) top = Math.max(8, r.top - mh - 6);
     m.style.left = `${left}px`;
     m.style.top = `${top}px`;
+    m.style.transformOrigin = `${Math.round(r.left + r.width / 2 - left)}px ${sopra ? '100%' : '0'}`;
     document.addEventListener('pointerdown', filMenuOutside, true);
     const first = m.querySelector('button');
     if (first) first.focus({ preventScroll: true });
@@ -878,6 +883,7 @@
     const panel = $('fil-detail');
     const back = $('fil-detail-backdrop');
     if (!shelf || !panel) return;
+    if (!open && window.PVMotion) window.PVMotion.pannello(panel, false);
     shelf.classList.toggle('has-detail', open);
     panel.classList.toggle('hidden', !open);
     if (back) back.classList.toggle('hidden', !(open && !isWideFilLayout()));
@@ -899,7 +905,7 @@
     sw.style.setProperty('--q', String(Math.round(g.pct || 0)));
     const tt = fgEl('div', 'fd-title');
     tt.append(fgEl('h3', '', `${g.model}${g.type ? ' ' + g.type : ''}`), fgEl('p', '', g.colorName));
-    const close = fgEl('button', 'fd-close', '×');
+    const close = fgEl('button', 'fd-close tasto-x', '×');
     close.type = 'button';
     close.setAttribute('aria-label', 'Chiudi dettaglio');
     close.addEventListener('click', closeFilamentDetail);
@@ -1012,10 +1018,13 @@
     main.appendChild(top);
     const meta = [];
     if (f.location) meta.push(f.location);
-    if (f.purchaseDate) meta.push(`acquistata ${formatPurchaseDate(f.purchaseDate)}`);
     const paid = f.pricePaid !== '' && f.pricePaid !== null && f.pricePaid !== undefined && !isNaN(Number(f.pricePaid)) ? Number(f.pricePaid) : null;
     if (paid !== null) meta.push(formatMoney(paid));
-    if (meta.length) main.appendChild(fgEl('small', 'fd-spool-meta', meta.join(' · ')));
+    if (meta.length || f.purchaseDate) {
+      const m = fgEl('small', 'fd-spool-meta', meta.join(' · '));
+      if (f.purchaseDate) m.append(fgEl('span', 'quando', `${meta.length ? ' · ' : ''}acquistata ${formatPurchaseDate(f.purchaseDate)}`));
+      main.appendChild(m);
+    }
     const track = fgEl('span', 'fg-spool-track');
     const fill = fgEl('span', 'fg-spool-fill' + (r.m.level !== 'ok' ? ' ' + r.m.level : ''));
     fill.style.width = `${r.m.pct}%`;
@@ -1091,7 +1100,11 @@
       if (n) b.append(fgEl('span', 'seg-n', String(n)));
       return b;
     };
-    const nuovi = [mk('Tutti', '', 0), ...Array.from(counts.entries()).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([t, n]) => mk(t, t, n))];
+    // Sul telefono i numeri in alto non ci sono: le bobine da riordinare si trovano da qui
+    const poche = allGroups.filter((g) => g.level !== 'ok').length;
+    const riordina = poche || state.filAvailabilityFilter === 'reorder' ? A.tasto('Da riordinare', 'seg-btn solo-stretto is-warn' + (state.filAvailabilityFilter === 'reorder' ? ' active' : ''), () => setFilAvailabilityFilter(state.filAvailabilityFilter === 'reorder' ? 'all' : 'reorder')) : null;
+    if (riordina) riordina.append(fgEl('span', 'seg-n', String(poche)));
+    const nuovi = [mk('Tutti', '', 0), ...(riordina ? [riordina] : []), ...Array.from(counts.entries()).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([t, n]) => mk(t, t, n))];
     const firma = nuovi.map((b) => b.textContent + b.className).join();
     if (box.dataset.firma === firma) return; // il cursore del selettore non deve ripartire a ogni disegno
     box.dataset.firma = firma;
@@ -1145,7 +1158,7 @@
     let gruppi = chiavi.map((k) => perKey.get(k)).filter(Boolean);
     if (!state.search.trim()) gruppi = ordinaFilamenti(gruppi);
 
-    const tabella = state.filViewMode === 'table';
+    const tabella = state.filViewMode === 'table' && !window.matchMedia('(max-width: 760px)').matches; // sul telefono ci sono solo le schede
     $('fil-sort-select').value = ORDINI[state.filSortBy] ? state.filSortBy : 'materiale';
     $('fil-sort-select').classList.toggle('hidden', tabella); // in tabella si ordina dalle colonne
     $('btn-fil-view-grid').classList.toggle('active', !tabella);
@@ -2020,21 +2033,15 @@
   function applySelectedFilamentToEditor(filId) {
     updateEditorFilamentBadge();
     const f = findFilamentById(filId);
-    if (!f) return;
+    if (!f) { A.tariffaFilamento(Number(state.settings.defaultFilamentRate ?? 22)); return; } // nessuno: torna il costo medio
 
     const matPref = f.type || f.model;
     if (matPref && !A.materialCombo.getValue()) {
       A.materialCombo.setValue(matPref);
     }
-    if (f.pricePerKg !== '' && f.pricePerKg !== null && !isNaN(Number(f.pricePerKg))) {
-      $('f-filament-rate').value = String(f.pricePerKg);
-      const w = parseFloat($('f-weight').value);
-      if (!isNaN(w) && w > 0) {
-        $('f-cost').value = ((w / 1000) * Number(f.pricePerKg)).toFixed(2);
-      }
-    }
     setEditorDirty(true);
-    A.updateEditorEconomics();
+    if (f.pricePerKg !== '' && f.pricePerKg !== null && Number(f.pricePerKg) > 0) A.tariffaFilamento(Number(f.pricePerKg));
+    else A.updateEditorEconomics();
   }
 
   function printFilamentQrLabels(filList) {
@@ -2183,21 +2190,26 @@
     $('btn-print-filaments-qr').addEventListener('click', () => printFilamentQrLabels(getFilteredFilaments()));
 
     $('fil-type-filter').addEventListener('change', (e) => { state.filTypeFilter = e.target.value; renderFilamentsView(); });
-    ['btn-fil-more-actions'].forEach((id) => {
-      $(id).addEventListener('click', (e) => {
-        const relOpen = $('view-filaments').classList.contains('fil-show-reliability');
-        openFilMenu(e.currentTarget, [
-          { label: 'Riconosci bobina', hint: 'Barcode, QR, colore, voce o NFC', run: () => $('btn-smart-spool-rec').click() },
-          { label: 'Etichette QR', hint: 'Delle bobine mostrate', run: () => $('btn-print-filaments-qr').click() },
-          { label: 'Esporta CSV', run: () => $('btn-export-filaments-csv').click() },
-          { label: relOpen ? 'Nascondi affidabilità per marca' : 'Affidabilità per marca', hint: 'Valutazioni A–F', run: () => { $('view-filaments').classList.toggle('fil-show-reliability'); } }
-        ]);
-      });
-    });
+    const voci = () => [
+      { label: 'Riconosci bobina', hint: 'Barcode, QR, colore, voce o NFC', run: () => $('btn-smart-spool-rec').click() },
+      { label: 'Etichette QR', hint: 'Delle bobine mostrate', run: () => $('btn-print-filaments-qr').click() },
+      { label: 'Esporta CSV', run: () => $('btn-export-filaments-csv').click() },
+      { label: $('view-filaments').classList.contains('fil-show-reliability') ? 'Nascondi affidabilità per marca' : 'Affidabilità per marca', hint: 'Valutazioni A–F', run: () => { $('view-filaments').classList.toggle('fil-show-reliability'); } }
+    ];
+    A.vociSezione.bobine = voci;
+    $('btn-fil-more-actions').addEventListener('click', (e) => openFilMenu(e.currentTarget, voci()));
     if ($('fil-detail-backdrop')) $('fil-detail-backdrop').addEventListener('click', (e) => { if (e.target === e.currentTarget) closeFilamentDetail(); });
+    // Esc chiude il menu e basta, non anche il pannello sotto, e la tastiera torna sul pulsante da cui si era partiti
+    window.addEventListener('keydown', (e) => {
+      const menu = e.key === 'Escape' && document.getElementById('pv-fil-menu');
+      if (!menu) return;
+      const da = document.querySelector(`[data-fil-menu-id="${menu.dataset.anchorId}"]`);
+      closeFilMenu();
+      if (da) da.focus({ preventScroll: true });
+      e.stopImmediatePropagation();
+    }, true);
     window.addEventListener('keydown', (e) => {
       if (e.key !== 'Escape') return;
-      if (document.getElementById('pv-fil-menu')) { closeFilMenu(); e.stopImmediatePropagation(); return; }
       if (state.filSelectedGroup && A.vistaBobine() && !document.querySelector('.modal-backdrop:not(.hidden)')) closeFilamentDetail();
     });
     window.addEventListener('resize', () => {
@@ -2279,7 +2291,7 @@
     buildFilamentGroups, closeFilMenu, eventiCercaEPesa, eventiModuloBobina, eventiScaffale, fillFilamentGroupOptions, findFilamentByBarcode,
     etichetteDaRifare, etichetteFatte, getFilamentGroupMetrics, getFilamentGroupOf, getFilamentGroups, getFilteredFilaments, getUniqueFilamentColors, isLikelyBarcode, loadFilaments,
     normalizeColorKey, openFilamentDetail, openFilamentModal, openFilMenu, openWeighSpoolModal, refreshFilamentPickerOptions,
-    renderFilamentColorFilterBar, renderFilamentsView, resolveBarcodeSmart, resolveConsumptionOrder, salvaBobina, saveFilamentsToStorage,
+    renderFilamentColorFilterBar, renderFilamentsView, resolveBarcodeSmart, resolveConsumptionOrder, salvaBobina, saveFilamentsToStorage, printFilamentQrLabels, setFilamentSpoolInUse,
     syncFilamentDetailChrome
   });
 })();

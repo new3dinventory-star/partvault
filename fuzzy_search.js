@@ -11,7 +11,11 @@ window.PVSearch = (() => {
     return String(str || '')
       .normalize('NFD')
       .replace(/[\u0300-\u036f]/g, '')
-      .toLowerCase();
+      .toLowerCase()
+      // "32mm" e "32 mm", "60x40" e "60 × 40", "28,5" e "28.5" sono la stessa cosa
+      .replace(/(\d),(?=\d)/g, '$1.')
+      .replace(/(\d)\s*[x×*]\s*(?=\d)/g, '$1 x ')
+      .replace(/(\d)\s*(mm|cm|mt?|kg|gr?|ml)\b/g, '$1 $2');
   }
 
   function tokenize(str) {

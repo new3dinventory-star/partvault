@@ -158,7 +158,7 @@
   function bindKeys() {
     document.addEventListener('keydown', (e) => {
       if (!document.body.classList.contains('pv-detail-open')) return;
-      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+      if ((e.key !== 'ArrowDown' && e.key !== 'ArrowUp') || e.defaultPrevented) return;
       if (e.altKey || e.ctrlKey || e.metaKey) return;
       const t = e.target;
       if (t && (t.closest('input, textarea, select, [contenteditable="true"]'))) return;
@@ -203,6 +203,6 @@
     syncDetailState();
   }
 
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+  if (document.readyState !== 'complete') document.addEventListener('DOMContentLoaded', init);
   else init();
 })();

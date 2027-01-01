@@ -8,6 +8,7 @@
   .print-company{display:inline-flex;align-items:center;gap:10px;font-size:19px;font-weight:800;letter-spacing:-0.02em;color:#15191E}
   .print-logo{width:32px;height:32px;border-radius:6px;object-fit:contain;border:1px solid #cbd5e1;background:#fff}
   .print-meta{font-size:11.5px;color:#475569;text-align:right;line-height:1.45}
+  .print-codici{columns:2;margin:22px 0;padding-left:34px;font:600 21px/2.1 ui-monospace, Menlo, monospace;letter-spacing:.05em;color:#15191E}
   .print-title{font-size:23px;font-weight:800;letter-spacing:-0.02em;color:#15191E;margin:0 0 4px}
   .print-sub{font-size:13px;color:#475569;margin:0 0 16px}
   .print-gallery{display:grid;grid-template-columns:repeat(2, 1fr);gap:10px;margin-bottom:16px}

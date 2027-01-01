@@ -363,7 +363,7 @@
 
       for (const part of slice) {
         const tr = document.createElement('tr');
-        tr.className = 'clickable';
+        tr.className = `clickable${!state.clientMode && state.selectedCatalogPartId === part.id ? ' is-detail-active is-aperta' : ''}`;
         tr.dataset.partId = part.id;
 
         const td = (cls, ...x) => { const c = el('td', cls); c.append(...x.filter((y) => y !== null && y !== undefined && y !== '')); return c; };
@@ -444,11 +444,19 @@
     state.selectedCatalogPartId = null;
     const panel = $('catalog-detail-panel');
     const layout = $('catalog-shelf-layout');
+    const sposta = window.PVMotion ? window.PVMotion.pannello(panel, false, $('catalog-grid'), '.part-card', ['partId']) : null;
     if (panel) { panel.classList.add('hidden'); panel.innerHTML = ''; }
     if (layout) layout.classList.remove('has-detail');
-    if ($('catalog-grid')) {
-      $('catalog-grid').querySelectorAll('article.part-card.is-detail-active').forEach((c) => c.classList.remove('is-detail-active'));
-    }
+    if (sposta) sposta();
+    segnaScelto(null);
+  }
+  // La scheda aperta di fianco resta segnata nella griglia e nella tabella
+  function segnaScelto(id) {
+    document.querySelectorAll('#catalog-grid article.part-card, #catalog-table-body tr[data-part-id]').forEach((c) => {
+      const si = !!id && c.dataset.partId === id;
+      c.classList.toggle('is-detail-active', si);
+      if (c.tagName === 'TR') c.classList.toggle('is-aperta', si);
+    });
   }
 
   function renderCatalogDetailPanel(partId) {
@@ -459,14 +467,12 @@
     if (!part) { closeCatalogDetailPanel(); return; }
 
     state.selectedCatalogPartId = part.id;
+    const sposta = window.PVMotion ? window.PVMotion.pannello(panel, true, $('catalog-grid'), '.part-card', ['partId']) : null;
     panel.classList.remove('hidden');
     layout.classList.add('has-detail');
+    if (sposta) sposta();
 
-    if ($('catalog-grid')) {
-      $('catalog-grid').querySelectorAll('article.part-card').forEach((c) => {
-        c.classList.toggle('is-detail-active', c.dataset.partId === part.id);
-      });
-    }
+    segnaScelto(part.id);
 
     const mat = getPartMaterial(part);
     const ptStr = tempoPezzo(part);
@@ -491,7 +497,7 @@
           ${part.revision ? `<span class="rev-pill">${escapeHtml(part.revision)}</span>` : ''}
           <span class="${statusBadgeClass(part.status)}">${escapeHtml(displayProjectStatus(part.status))}</span>
         </div>
-        <button type="button" class="btn btn-xs btn-ghost" data-dp-act="close" title="Chiudi pannello (Esc)">✕</button>
+        <button type="button" class="btn btn-xs btn-ghost" data-dp-act="close" title="Chiudi pannello (Esc)" aria-label="Chiudi pannello">✕</button>
       </div>
 
       <div class="cat-dp-media" id="cat-dp-media-box">
@@ -977,13 +983,17 @@
     });
 
     $('btn-cat-nuovo').addEventListener('click', () => A.openEditor(null));
-    $('btn-cat-altro').addEventListener('click', (e) => A.openFilMenu(e.currentTarget, [
+    const voci = () => [
       { label: 'Listino PDF', hint: 'Per i clienti, filtrato per marca o stato', run: () => $('btn-open-catalog-pdf').click() },
       { label: 'Pezzo su misura', hint: 'Boccole, pulegge, tappi dalle misure', run: () => window.PVPezzi.apri() },
       { label: 'Etichette QR', hint: 'Dei progetti mostrati', run: () => printWarehouseQrLabels(getFilteredParts()) },
       getFilteredParts().length && { label: $('btn-select-all-visible').textContent, hint: 'Per un preventivo o per le etichette', run: () => $('btn-select-all-visible').click() },
-      { label: 'Vista Cliente', hint: 'Il catalogo senza dati interni', run: () => $('btn-showroom-enter').click() }
-    ]));
+      { label: 'Invia al cliente', hint: state.brandFilter && state.brandFilter !== 'all' ? `Un link con i ricambi ${state.brandFilter}` : 'Un link con la vetrina o i pezzi scelti', run: () => A.apriInvio(state.brandFilter && state.brandFilter !== 'all' ? { marca: state.brandFilter } : {}) },
+      { label: 'Vista Cliente', hint: 'La vetrina, da usare davanti al cliente', run: () => $('btn-showroom-enter').click() },
+      { label: 'Eliminati', hint: 'Restano in archivio: da qui si ripristinano', run: () => A.apriEliminati() }
+    ];
+    A.vociSezione.catalog = voci;
+    $('btn-cat-altro').addEventListener('click', (e) => A.openFilMenu(e.currentTarget, voci()));
 
     // Select All Visible Toggle (for quick batch Quote or QR Labels)
     $('btn-select-all-visible').addEventListener('click', () => {
@@ -1164,64 +1174,17 @@
   }
 
   function eventiVetrina() {
-    const copyPublicLinkForPart = async (partId = '') => {
-      const folderId = DriveSync.parseFolderId(state.settings.driveFolderUrl);
-      const bUrl = (state.settings.bridgeUrl || '').trim();
-      const pubTok = (($('s-public-catalog-token') && $('s-public-catalog-token').value.trim()) || state.settings.publicCatalogToken || '').trim();
-      if (!folderId || !bUrl) {
-        showToast('Configura prima Google Drive e Bridge Apps Script in Impostazioni → Cloud Drive.', 'error');
-        return;
-      }
-      if (!pubTok) {
-        showToast('Imposta prima un Token Vetrina Pubblica in Impostazioni → Generale (e in PUBLIC_CATALOG_TOKEN nello script Bridge).', 'info');
-        return;
-      }
-      const tmpSettings = Object.assign({}, state.settings, { publicCatalogToken: pubTok });
-      const url = DriveSync.buildPublicCatalogUrl(tmpSettings, partId, true);
-      try {
-        await navigator.clipboard.writeText(url);
-        showToast(partId ? 'Link diretto del prodotto nella Vetrina Clienti copiato!' : 'Link Vetrina Pubblica Clienti copiato negli appunti!', 'success');
-      } catch {
-        showToast('Impossibile copiare il link negli appunti.', 'error');
-      }
-    };
-
-    if ($('btn-psm-publink')) {
-      $('btn-psm-publink').addEventListener('click', () => {
-        const pid = state.currentSummaryPartId;
-        if (pid) copyPublicLinkForPart(pid);
-      });
-    }
-    if ($('btn-cm-publink')) {
-      $('btn-cm-publink').addEventListener('click', () => {
-        if (state.currentClientPart) copyPublicLinkForPart(state.currentClientPart.id);
-      });
-    }
-    if ($('btn-gen-public-token')) {
-      $('btn-gen-public-token').addEventListener('click', () => {
-        const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-        let tok = 'VETRINA-';
-        for (let i = 0; i < 12; i++) tok += chars[Math.floor(Math.random() * chars.length)];
-        if ($('s-public-catalog-token')) $('s-public-catalog-token').value = tok;
-        showToast('Token generato: premi "Salva preferenze" e incollalo in PUBLIC_CATALOG_TOKEN nello script Bridge.', 'info');
-      });
-    }
-    if ($('btn-copy-public-catalog-url')) {
-      $('btn-copy-public-catalog-url').addEventListener('click', () => copyPublicLinkForPart(''));
-    }
-    if ($('btn-open-public-catalog')) {
-      $('btn-open-public-catalog').addEventListener('click', () => {
-        const folderId = DriveSync.parseFolderId(state.settings.driveFolderUrl);
-        const bUrl = (state.settings.bridgeUrl || '').trim();
-        const pubTok = (($('s-public-catalog-token') && $('s-public-catalog-token').value.trim()) || state.settings.publicCatalogToken || '').trim();
-        if (!folderId || !bUrl || !pubTok) {
-          showToast('Configura prima Bridge Drive e Token Vetrina Pubblica, poi salva le preferenze.', 'info');
-          return;
-        }
-        const url = DriveSync.buildPublicCatalogUrl(Object.assign({}, state.settings, { publicCatalogToken: pubTok }), '', true);
-        window.open(url, '_blank', 'noopener');
-      });
-    }
+    $('btn-psm-publink').addEventListener('click', () => {
+      const pid = state.currentSummaryPartId;
+      closeModal('part-summary-modal');
+      if (pid) A.apriInvio({ pezzi: [pid] });
+    });
+    $('btn-cm-publink').addEventListener('click', () => {
+      const p = state.currentClientPart;
+      closeModal('client-modal');
+      if (p) A.apriInvio({ pezzi: [p.id] });
+    });
+    $('btn-invia-scelti').addEventListener('click', () => A.apriInvio({ pezzi: Array.from(state.selectedQuoteIds) }));
     if ($('btn-export-catalogo-config')) {
       $('btn-export-catalogo-config').addEventListener('click', () => {
         const folderId = DriveSync.parseFolderId(state.settings.driveFolderUrl);

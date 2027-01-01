@@ -270,7 +270,7 @@ const Platform = (() => {
     });
   }
   if (typeof document !== 'undefined') {
-    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => secureSecretInputs());
+    if (document.readyState !== 'complete') document.addEventListener('DOMContentLoaded', () => secureSecretInputs());
     else secureSecretInputs();
   }
 
@@ -289,7 +289,7 @@ const Platform = (() => {
 
 // PartVault Studio v9.3.13 — Instant App Lazy Loader (carica moduli on-demand dalla cache SW in ~15ms)
 window.PVLazy = (() => {
-  const APP_VER = '10.0.0';
+  const APP_VER = '11.6.1';
   const loaded = new Map();
   function loadOne(src) {
     if (loaded.has(src)) return loaded.get(src);

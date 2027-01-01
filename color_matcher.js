@@ -663,11 +663,14 @@ window.PVColorMatcher = (() => {
     }
 
     try {
-      st.stream = await navigator.mediaDevices.getUserMedia({
+      const s = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
         audio: false
       });
+      if (!st.open) { s.getTracks().forEach((t) => t.stop()); return; } // chiuso mentre chiedeva il permesso
+      st.stream = s;
     } catch {
+      if (!st.open) return;
       errEl.textContent = 'Permesso fotocamera negato: consenti la fotocamera oppure tocca "Foto" qui sotto.';
       errEl.classList.remove('hidden');
       $('pv-cm-quality').textContent = 'Modalità foto pronta';
@@ -1451,6 +1454,8 @@ window.PVColorMatcher = (() => {
     }
   }
 
+  document.addEventListener('pv:bloccato', close);
+
   function isOpen() {
     return st.open;
   }
@@ -1524,7 +1529,7 @@ window.PVColorMatcher = (() => {
     }
   }
 
-  if (document.readyState === 'loading') {
+  if (document.readyState !== 'complete') {
     document.addEventListener('DOMContentLoaded', mountExtensionTriggers);
   } else {
     mountExtensionTriggers();

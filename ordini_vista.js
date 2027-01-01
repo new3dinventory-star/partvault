@@ -56,7 +56,18 @@
 
   function apriDettaglio(o) {
     state.ordAperto = o ? o.righe[0].id : null;
-    renderQueueView();
+    // L'elenco è già sullo schermo: si segna la riga e si apre il pannello, senza ridisegnare tutto
+    const ora = o ? OR.diRiga(state.printQueue, state.ordAperto) : null;
+    const righe = $('queue-list').querySelectorAll('.ord-riga');
+    if (state.ordScheda !== 'stampa' && righe.length && !!ora === !!o) {
+      righe.forEach((r) => {
+        const si = !!ora && r.dataset.ordine === ora.chiave;
+        r.classList.toggle('is-aperta', si);
+        r.querySelector('.ord-apri').setAttribute('aria-expanded', String(si));
+      });
+      if (ora) disegnaDettaglio(ora, state.ordScheda === 'ordini' ? previste() : new Map());
+      mostraLato('ord-banco', !!ora);
+    } else renderQueueView();
     if (o && !schermoLargo()) { const l = $('ord-banco').querySelector('.lato'); l.scrollTop = 0; l.focus({ preventScroll: true }); }
   }
 
@@ -94,15 +105,20 @@
     if (fatto) { state.ordAperto = null; renderQueueView(); }
   }
 
+  /** Si apre toccando la riga dove si vuole; per tastiera e lettori di schermo il pulsante è il nome. */
+  function apribile(r, o) {
+    const apri = () => apriDettaglio(r.classList.contains('is-aperta') ? null : o);
+    r.addEventListener('click', (e) => { if (!e.target.closest('button, a')) apri(); });
+    const b = tasto(chi(o), 'ord-apri', apri);
+    b.setAttribute('aria-label', `Ordine ${[o.ref, chi(o)].filter(Boolean).join(', ')}`);
+    b.setAttribute('aria-expanded', String(r.classList.contains('is-aperta')));
+    return b;
+  }
+
   function rigaOrdine(o, fini) {
     const r = el('article', 'ord-riga' + (state.ordAperto && o.righe.some((j) => j.id === state.ordAperto) ? ' is-aperta' : ''));
     r.dataset.ordine = o.chiave;
-    r.tabIndex = 0;
-    r.setAttribute('role', 'button');
-    r.setAttribute('aria-label', `Ordine ${[o.ref, chi(o)].filter(Boolean).join(', ')}`);
-    const apri = () => apriDettaglio(r.classList.contains('is-aperta') ? null : o);
-    r.addEventListener('click', (e) => { if (!e.target.closest('button, a')) apri(); });
-    r.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target === r) { e.preventDefault(); apri(); } });
+    const apri = apribile(r, o);
 
     const foto = el('span', 'ord-foto');
     const v = OR.voci(o);
@@ -110,8 +126,10 @@
     foto.dataset.n = String(Math.min(3, v.length));
 
     const nome = el('div', 'ord-chi');
-    const su = el('strong', '', chi(o));
+    const su = el('strong');
+    su.append(apri);
     if (o.priorita !== 'normale') su.append(' ', el('span', `segno is-${o.priorita === 'urgente' ? 'err' : 'warn'}`, o.priorita === 'urgente' ? 'Urgente' : 'Alta'));
+    if (o.inStampa && o.consegna && o.consegna < oggi()) su.append(' ', el('span', 'segno is-info', 'In stampa')); // il ritardo lo mette in un'altra parte dell'elenco
     const giu = el('small');
     if (o.ref) giu.append(el('span', 'ord-ref', o.ref));
     giu.append(el('span', '', riassunto(o)));
@@ -125,7 +143,11 @@
     const quando = el('div', 'ord-quando');
     const fine = o.stato === 'pronto' ? 0 : fineOrdine(o, fini);
     quando.append(el('strong', due && due.diff < 0 ? 'is-err' : due && due.diff <= 1 ? 'is-warn' : '', due ? due.text : 'Senza data'));
-    if (fine && (!due || fine > fineGiorno(o.consegna))) quando.append(el('small', due ? 'is-warn' : '', `pronto ${quandoBreve(fine)}`));
+    if (fine && (!due || fine > fineGiorno(o.consegna))) {
+      quando.append(el('small', due ? 'is-warn' : '', `pronto ${quandoBreve(fine)}`));
+      quando.classList.add('con-pronto', due ? 'con-data' : 'senza-data');
+    }
+    if (o.ref) quando.append(el('small', 'solo-stretto', o.ref)); // sul telefono la sigla sta qui, e sopra c'è posto per i pezzi
 
     const euro = valore(o);
     const soldi = el('div', 'ord-euro', euro > 0 && !o.magazzino ? formatMoney(euro) : '');
@@ -143,17 +165,21 @@
     const visti = tutti.filter(trovato);
     const per = Object.fromEntries(OR.SEZIONI.map((s) => [s, []]));
     for (const o of visti) per[OR.sezione(o, g)].push(o);
-    if (state.ordFiltro && !per[state.ordFiltro].length) state.ordFiltro = '';
+    // Nell'elenco ogni ordine sta in una parte sola, e il ritardo vince. Il numero "in lavorazione" invece conta tutti
+    // quelli avviati, anche in ritardo: altrimenti con una stampa in corso si leggeva 0.
+    const nel = (s) => (s === 'lavorazione' ? visti.filter((o) => o.stato === 'lavorazione') : per[s]);
+    if (state.ordFiltro && !nel(state.ordFiltro).length) state.ordFiltro = '';
 
     const euro = visti.filter((o) => !o.magazzino).reduce((n, o) => n + valore(o), 0);
     disegnaNumeri($('ord-numeri'), OR.SEZIONI.map((s) => ({
-      v: String(per[s].length), t: SEZIONI[s].nome.toLowerCase(), tono: per[s].length ? SEZIONI[s].tono : '', attivo: state.ordFiltro === s,
-      fai: per[s].length ? () => { state.ordFiltro = state.ordFiltro === s ? '' : s; renderQueueView(); } : null
+      v: String(nel(s).length), t: SEZIONI[s].nome.toLowerCase(), tono: nel(s).length ? SEZIONI[s].tono : '', attivo: state.ordFiltro === s,
+      fai: nel(s).length ? () => { state.ordFiltro = state.ordFiltro === s ? '' : s; renderQueueView(); } : null
     })).concat(euro > 0 ? { v: formatMoney(euro), t: 'in corso' } : null));
 
     const fini = previste();
-    const righe = OR.SEZIONI.filter((s) => !state.ordFiltro || s === state.ordFiltro).flatMap((s) => {
-      const l = OR.ordina(per[s], state.ordOrdina, valore);
+    const scelti = state.ordFiltro ? new Set(nel(state.ordFiltro)) : null;
+    const righe = OR.SEZIONI.flatMap((s) => {
+      const l = OR.ordina(scelti ? per[s].filter((o) => scelti.has(o)) : per[s], state.ordOrdina, valore);
       return l.length ? [{ s, n: l.length }, ...l] : [];
     });
     host.className = 'queue-list ord-elenco';
@@ -366,14 +392,20 @@
     return Array.from(per.values());
   }
 
-  function rigaLavoro(righe, fini) {
+  // Il filamento collegato basta per tutto il lavoro?
+  function filoBasta(righe) {
+    const f = findFilamentById(righe[0].filamentId || (parte(righe[0].partId) || {}).filamentId || '');
+    const g = righe.reduce((n, j) => n + getJobWeightGrams(j), 0);
+    return !f || !g || A.getFilamentGroupMetrics(f).remaining >= g;
+  }
+  function rigaLavoro(righe, fini, primo) {
     const j = righe[0];
     const p = parte(j.partId);
     const tot = righe.reduce((n, x) => n + OR.pezzi(x), 0);
     const soli = righe.reduce((n, x) => n + pianoOrdine(x).piatti, 0);
     const insieme = PZ.piano(p || { printTimeMinutes: j.unitMinutes }, tot, 0);
     const minuti = righe.length > 1 ? insieme.minuti : getJobEstimatedMinutes(j);
-    const r = el('article', 'queue-card lavoro st-queued');
+    const r = el('article', `queue-card lavoro st-queued${primo ? ' primo' : ''}`);
     r.dataset.jobId = j.id;
     const t = el('div', 'lavoro-testo');
     const su = el('strong', '', `${nomePezzo(j)} ×${tot}`);
@@ -442,7 +474,9 @@
       const h = el('h3', 'ord-sez', corsie.length > 1 || stampanti.length > 1 ? c.nome : 'In coda');
       h.append(' ', el('span', '', formatPrintTime(min) || ''));
       const box = el('div', 'corsia-righe');
-      aBlocchi(box, lavori(c.righe), (l) => rigaLavoro(l, fini), 40);
+      const fatti = lavori(c.righe);
+      const primo = fatti.find(filoBasta); // il consigliato: il primo che ha filamento a sufficienza
+      aBlocchi(box, fatti, (l) => rigaLavoro(l, fini, l === primo), 40);
       sez.append(h, box);
       out.push(sez);
     }
@@ -473,17 +507,14 @@
     const { o } = v;
     const r = el('article', 'ord-riga riga-storico' + (state.ordAperto && o.righe.some((j) => j.id === state.ordAperto) ? ' is-aperta' : ''));
     r.dataset.ordine = o.chiave;
-    r.tabIndex = 0;
-    r.setAttribute('role', 'button');
-    const apri = () => apriDettaglio(r.classList.contains('is-aperta') ? null : o);
-    r.addEventListener('click', (e) => { if (!e.target.closest('button')) apri(); });
-    r.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target === r) apri(); });
+    const apri = apribile(r, o);
     const foto = el('span', 'ord-foto');
     const vv = OR.voci(o);
     vv.slice(0, 3).forEach((x) => foto.append(miniatura(parte(x.partId))));
     foto.dataset.n = String(Math.min(3, vv.length));
     const nome = el('div', 'ord-chi');
-    const su = el('strong', '', chi(o));
+    const su = el('strong');
+    su.append(apri);
     if (o.stato !== 'chiuso') su.append(' ', el('span', 'segno', 'in parte'));
     const giu = el('small');
     if (o.ref) giu.append(el('span', 'ord-ref', o.ref));
@@ -584,6 +615,7 @@
     ['st-periodo', 'st-tipo', 'btn-st-csv'].forEach((id) => $(id).classList.toggle('hidden', scheda !== 'storico'));
     $('btn-new-job').classList.toggle('hidden', scheda === 'storico');
 
+    A.disegnaRichieste();
     const host = $('queue-list');
     const sposta = window.PVMotion ? window.PVMotion.flip(host, '.ord-riga, .queue-card', ['ordine', 'jobId']) : null;
     const r = scheda === 'storico' ? disegnaStorico(host) : scheda === 'stampa' ? disegnaStampa(host) : disegnaElenco(host);
@@ -642,6 +674,7 @@
       });
     }
     $('btn-st-csv').addEventListener('click', csvStorico);
+    A.vociSezione.queue = () => (state.ordScheda === 'storico' ? [{ label: 'Esporta CSV', run: csvStorico }] : []);
     $('queue-printer-filter').addEventListener('change', (e) => { state.queuePrinterFilter = e.target.value; renderQueueView(); });
     $('ord-banco-velo').addEventListener('click', () => apriDettaglio(null));
     document.addEventListener('keydown', (e) => {
@@ -651,5 +684,5 @@
   }
 
   // Per gli altri file
-  Object.assign(A, { eventiOrdini, renderQueueView, vaiOrdini, vediOrdine });
+  Object.assign(A, { azioniRiga, eventiOrdini, renderQueueView, vaiOrdini, vediOrdine });
 })();

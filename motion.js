@@ -33,8 +33,9 @@
   const pieno = () => root.dataset.anim === 'complete';
   const acceso = () => root.dataset.anim !== 'spente';
 
+  const M = window.PVMoto; // il motore, lo stesso della vetrina
   const MOLLA = 'linear(0,.045,.152,.289,.434,.572,.694,.796,.877,.938,.981,1.01,1.027,1.036,1.038,1.037,1.033,1.027,1.022,1.017,1.012,1.008,1)';
-  const ESCE = 'cubic-bezier(.2,.75,.2,1)';
+  const ESCE = M.ESCE;
   function anima(el, frames, opt) {
     if (!el || !el.animate) return null;
     try { return el.animate(frames, opt); } catch {
@@ -110,13 +111,14 @@
       if (stato.visto && prima && prima.orizz === orizz && Math.abs(prima.p - p) > 1 && acceso()) {
         // Il filo si allunga come se uscisse dall'ugello, poi si raccoglie sulla nuova voce.
         const min = Math.min(prima.p, p);
-        const tutto = Math.abs(prima.p - p) + lungo;
+        const quanto = (Math.abs(prima.p - p) + lungo) / lungo;
+        const S = (k) => (orizz ? `scaleX(${k})` : `scaleY(${k})`);
         filo.getAnimations().forEach((x) => x.cancel());
         anima(filo, [
-          { transform: T(prima.p), [lato]: `${lungo}px`, easing: 'cubic-bezier(.4,0,.6,1)' },
-          { transform: T(min), [lato]: `${tutto}px`, offset: 0.42, easing: ESCE },
-          { transform: T(p), [lato]: `${lungo}px` }
-        ], { duration: 460 });
+          { transform: `${T(prima.p)} ${S(1)}`, easing: 'cubic-bezier(.4,0,.6,1)' },
+          { transform: `${T(min)} ${S(quanto)}`, offset: 0.42, easing: ESCE },
+          { transform: `${T(p)} ${S(1)}` }
+        ], { duration: 440 });
       }
       stato.da = { p, orizz };
       stato.visto = true;
@@ -133,75 +135,68 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Cambio di vista: il contenuto arriva dal lato della voce scelta
+  // Cambio di vista: il contenuto arriva riga per riga, dal lato della voce scelta
   // ---------------------------------------------------------------------------
   const ORDINE = ['dashboard', 'catalog', 'queue', 'magazzino', 'assets', 'settings'];
+  const BLOCCHI = '.pv-dash-head, .pv-piatto, .pv-poi, .pv-numeri, .pv-dash-card, .barra-sez, .richieste, .ord-sez, .ord-riga, .queue-card, .part-card, .fs-card, .famiglie, tbody tr, .empty-state, .studio-panel, .settings-tabs, .toolbar, .asset-card, .inv-posto';
+  // I blocchi più esterni: chi sta dentro un altro blocco si muove con lui
+  const blocchi = (box) => [...box.querySelectorAll(BLOCCHI)].slice(0, 90).filter((x) => x.offsetParent && !(x.parentElement.closest(BLOCCHI) && box.contains(x.parentElement.closest(BLOCCHI))));
+  let inCambio = false; // mentre si cambia sezione gli elenchi non si animano per conto loro
   function cambioVista(da, a, applica) {
-    applica();
+    inCambio = true;
+    try { applica(); } finally { inCambio = false; }
     if (!acceso()) return;
     const sec = $('view-' + a);
     const verso = ORDINE.indexOf(a) >= ORDINE.indexOf(da) ? 1 : -1;
-    const passo = 26 * verso;
-    const lato = window.innerWidth <= 760 ? `${passo}px 0` : `0 ${passo}px`;
-    anima(sec, [{ opacity: 0, translate: lato }, { opacity: 1, translate: '0 0' }], { duration: 320, easing: ESCE });
+    const pezzi = blocchi(sec);
+    if (pezzi.length) M.entra(pezzi, { verso, lato: mqPhone.matches ? 'x' : 'y', distanza: mqPhone.matches ? 26 : 16 });
+    else anima(sec, [{ opacity: 0 }, { opacity: 1 }], { duration: 220, easing: ESCE });
     for (const id of ['pv-bar-title', 'topbar-view-label']) {
-      anima($(id), [{ opacity: 0, translate: `0 ${10 * verso}px` }, { opacity: 1, translate: '0 0' }], { duration: 300, easing: ESCE });
+      anima($(id), [{ opacity: 0, translate: `0 ${10 * verso}px` }, { opacity: 1, translate: '0 0' }], { duration: 280, easing: ESCE });
     }
     if (a === 'dashboard') presentaDashboard();
     if (a === 'magazzino') requestAnimationFrame(avvolgiBobine);
   }
 
-  // Schede dentro una finestra o una vista: scorre solo il contenuto.
-  const CONTENUTO = { 'settings-tabs': '.settings-grid', 'editor-main-tabs': '#editor-split-root', 'media-dock-tabs': '', 'asset-mode-tabs': '#assets-files-wrap' };
+  // Schede dentro una finestra o una vista: scorre solo il contenuto. Ordini e bobine lo fanno già ridisegnando l'elenco.
+  const CONTENUTO = { 'settings-tabs': '.settings-grid', 'editor-main-tabs': '#editor-split-root', 'media-dock-tabs': '', 'asset-mode-tabs': '#assets-files-wrap', 'mag-schede': '#view-magazzino .mag-pannello:not(.hidden)' };
   function cambioScheda(box, prima, dopo) {
     const sel = CONTENUTO[box.id];
     if (!sel || !prima || !acceso()) return;
     const verso = prima.compareDocumentPosition(dopo) & Node.DOCUMENT_POSITION_FOLLOWING ? 1 : -1;
-    anima(document.querySelector(sel), [{ opacity: 0, translate: `${22 * verso}px 0` }, { opacity: 1, translate: '0 0' }], { duration: 280, easing: ESCE });
+    const c = document.querySelector(sel);
+    const pezzi = c ? blocchi(c) : [];
+    if (pezzi.length) M.entra(pezzi, { verso, distanza: 22 });
+    else anima(c, [{ opacity: 0, translate: `${22 * verso}px 0` }, { opacity: 1, translate: '0 0' }], { duration: 280, easing: ESCE });
   }
 
   // ---------------------------------------------------------------------------
-  // Griglie e bacheche: ogni scheda va dal posto vecchio a quello nuovo
+  // Griglie ed elenchi: ogni scheda va dal posto vecchio a quello nuovo, chi se ne va esce
   // ---------------------------------------------------------------------------
-  function posizioni(box, sel, chiavi) {
-    const m = new Map();
-    const giu = window.innerHeight + 160;
-    for (const el of box.querySelectorAll(sel)) {
-      const k = chiavi.map((c) => el.dataset[c]).find(Boolean);
-      if (!k) continue;
-      const r = el.getBoundingClientRect();
-      if (!r.width || r.bottom < -160) continue;
-      if (r.top > giu) { if (box.id === 'catalog-grid') break; continue; }
-      m.set(k, { el, r });
-      if (m.size > 60) break;
-    }
-    return m;
-  }
-
   // Si chiama prima di ridisegnare; la funzione restituita, dopo.
+  let versoScheda = 0; // da che lato arriva l'elenco quando cambia tutto
   function flip(box, sel, chiavi) {
-    if (!box || !acceso() || !box.offsetParent) return () => {};
-    const prima = posizioni(box, sel, chiavi);
-    if (!prima.size) return () => {};
-    return () => {
-      const dopo = posizioni(box, sel, chiavi);
-      let nuovi = 0;
-      for (const [k, { el, r }] of dopo) {
-        const v = prima.get(k);
-        if (v) {
-          const dx = v.r.left - r.left;
-          const dy = v.r.top - r.top;
-          if (Math.abs(dx) < 2 && Math.abs(dy) < 2) continue;
-          const lontano = Math.hypot(dx, dy) > 260;
-          el.style.zIndex = lontano ? '3' : '';
-          const a = anima(el, [{ translate: `${dx}px ${dy}px` }, { translate: '0 0' }], { duration: lontano ? 620 : 460, easing: MOLLA });
-          if (a) a.finished.then(() => { el.style.zIndex = ''; }).catch(() => { /* interrotta da un ridisegno */ });
-        } else {
-          anima(el, [{ opacity: 0, scale: '.92' }, { opacity: 1, scale: '1' }], { duration: 380, delay: Math.min(nuovi, 9) * 22, easing: ESCE, fill: 'backwards' });
-          nuovi++;
-        }
-      }
-    };
+    if (!box || inCambio) return () => {};
+    return M.flip(box, sel, (el) => chiavi.map((c) => el.dataset[c]).find(Boolean), { verso: versoScheda || 1 });
+  }
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest && e.target.closest('#ordini-schede .seg-btn');
+    const a = b && b.parentElement.querySelector('.seg-btn.active');
+    versoScheda = a && a !== b ? (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? 1 : -1) : 0;
+  }, true);
+
+  // ---------------------------------------------------------------------------
+  // Pannello a fianco (computer) o foglio dal basso (telefono e tablet)
+  // ---------------------------------------------------------------------------
+  /** Prima di aprire o chiudere: l'elenco accanto fa posto, il pannello che si chiude esce. Torna la parte da fare dopo. */
+  function pannello(panel, apre, box, sel, chiavi) {
+    if (!acceso() || !panel) return () => {};
+    const aperto = !panel.classList.contains('hidden');
+    if (aperto === apre) return () => {};
+    const foglio = getComputedStyle(panel).position === 'fixed';
+    if (!apre) M.esce(panel, foglio ? [{ transform: 'none', opacity: 1 }, { transform: 'translateY(102%)', opacity: panel.matches('.cat-detail-panel') ? 0 : 1 }] // il velo di quel pannello è la sua ombra
+       : [{ transform: 'none', opacity: 1 }, { transform: 'translateX(26px)', opacity: 0 }], foglio ? 240 : 170);
+    return box && !foglio ? flip(box, sel, chiavi) : () => {};
   }
 
   // ---------------------------------------------------------------------------
@@ -245,12 +240,11 @@
     im.src = src;
     im.alt = '';
     v.appendChild(im);
+    Object.assign(v.style, { left: `${a.left}px`, top: `${a.top}px`, width: `${a.width}px`, height: `${a.height}px` });
     document.body.appendChild(v);
     if (arrivo) arrivo.style.visibility = 'hidden';
-    const px = (r, raggio) => ({ left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px`, borderRadius: raggio });
-    const an = anima(v, [px(da, rDa), px(a, rA)], { duration: ms, easing: 'cubic-bezier(.3,.85,.25,1)', fill: 'both' });
     const fine = () => { if (arrivo) arrivo.style.visibility = ''; v.remove(); };
-    if (an) an.finished.then(fine).catch(fine); else fine();
+    M.finita(M.vola(v, da, a, { rDa: parseFloat(rDa) || 0, rA: parseFloat(rA) || 0, ms }), fine);
     setTimeout(fine, ms + 400);
   }
 
@@ -336,7 +330,7 @@
       if (!dock || dock.classList.contains('hidden')) return;
       const r = dock.getBoundingClientRect();
       const v = document.createElement('div');
-      v.className = 'pv-volo';
+      v.className = 'pv-volo pv-volo-scheda';
       v.innerHTML = '<img alt="">';
       v.firstChild.src = img.currentSrc;
       Object.assign(v.style, { left: `${da.left}px`, top: `${da.top}px`, width: `${da.width}px`, height: `${da.height}px`, borderRadius: '22px' });
@@ -602,6 +596,83 @@
     }).observe(err, { childList: true, characterData: true, subtree: true });
   }
 
+  // ---------------------------------------------------------------------------
+  // Telefono e tablet: finestre e pannelli seguono il dito
+  // ---------------------------------------------------------------------------
+  function agganciaFogli() {
+    const premi = (el, sel) => { const b = el.querySelector(sel); if (b) b.click(); };
+    const foglio = (el) => getComputedStyle(el).position === 'fixed';
+    // Le finestre: in basso dall'intestazione o da un contenuto già in cima, a destra dal bordo
+    M.foglio({
+      sel: '.modal-backdrop > .modal:not(.pv-workspace-sheet)', giu: true, bordo: true, quando: () => mqPhone.matches,
+      velo: (el) => el.parentElement, chiudi: (el) => premi(el, '.modal-header [data-close-modal], .modal-header #btn-close-v3d, [data-close-modal], #confirm-cancel-btn')
+    });
+    // Le pagine intere (scheda del progetto, pezzo su misura) si chiudono solo dal bordo: in basso scorrono
+    M.foglio({
+      sel: '.drawer-backdrop > .drawer-sheet, .pv-workspace-modal > .modal', bordo: true, quando: () => mqPhone.matches,
+      chiudi: (el) => premi(el, '#btn-editor-close-top, .modal-header [data-close-modal], .pv-back-btn')
+    });
+    M.foglio({ sel: '.pv-sheet-backdrop > .pv-sheet', giu: true, quando: () => mqPhone.matches, chiuso: (el) => !el.parentElement.classList.contains('pv-open'), velo: (el) => el.parentElement, chiudi: (el) => el.parentElement.click() });
+    M.foglio({ sel: '.banco > .lato', giu: true, bordo: true, quando: foglio, velo: (el) => $(el.parentElement.id + '-velo'), chiudi: (el) => premi(el, '.lato-chiudi') });
+    M.foglio({ sel: '.fil-detail', giu: true, bordo: true, quando: foglio, velo: () => $('fil-detail-backdrop'), chiudi: (el) => premi(el, '.fd-close') });
+    M.foglio({ sel: '.cat-detail-panel', giu: true, quando: foglio, chiudi: (el) => premi(el, '[data-dp-act="close"]') });
+    document.querySelectorAll('.modal-backdrop, .drawer-backdrop, .pv-sheet-backdrop, .lato, .fil-detail, .cat-detail-panel').forEach(M.ascolta);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Computer: una finestra nasce dalla parte del pulsante premuto, e ci torna
+  // ---------------------------------------------------------------------------
+  let premuto = -1e4;
+  document.addEventListener('pointerdown', () => { premuto = performance.now(); }, { capture: true, passive: true });
+  function agganciaFinestre() {
+    const mira = (el) => {
+      if (mqPhone.matches || el.classList.contains('hidden')) return;
+      const da = performance.now() - premuto < 900 ? dito : { x: window.innerWidth / 2, y: window.innerHeight / 2 };
+      el.style.setProperty('--da-x', `${Math.round((da.x - window.innerWidth / 2) * 0.09)}px`);
+      el.style.setProperty('--da-y', `${Math.round((da.y - window.innerHeight / 2) * 0.09)}px`);
+    };
+    const mo = new MutationObserver((l) => { for (const m of l) mira(m.target); });
+    document.querySelectorAll('.modal-backdrop, .cmd-backdrop').forEach((el) => mo.observe(el, { attributes: true, attributeFilter: ['class'] }));
+  }
+
+  /** Una finestra che cambia contenuto: l'altezza accompagna, il contenuto nuovo arriva dal lato giusto. */
+  function cambia(box, fai, contenuto, verso = 1) {
+    if (!acceso() || !box || !box.offsetHeight) { fai(); return; }
+    const prima = box.offsetHeight;
+    fai();
+    const dopo = box.offsetHeight;
+    if (Math.abs(dopo - prima) > 6) anima(box, [{ height: `${prima}px`, overflow: 'hidden' }, { height: `${dopo}px`, overflow: 'hidden' }], { duration: 300, easing: ESCE });
+    const c = typeof contenuto === 'string' ? box.querySelector(contenuto) : contenuto;
+    anima(c, [{ opacity: 0, translate: `${24 * verso}px 0` }, { opacity: 1, translate: '0 0' }], { duration: 320, easing: ESCE });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Avvisi: quando uno arriva o se ne va, gli altri scorrono. Bollini del menu: un colpo quando crescono
+  // ---------------------------------------------------------------------------
+  function agganciaAvvisi() {
+    const box = $('toast-container');
+    if (!box) return;
+    let posti = new Map();
+    const misura = () => new Map([...box.children].map((x) => [x, x.offsetTop]));
+    new MutationObserver(() => {
+      const ora = misura();
+      if (acceso()) for (const [x, y] of ora) if (posti.has(x) && Math.abs(posti.get(x) - y) > 1) anima(x, [{ translate: `0 ${posti.get(x) - y}px` }, { translate: '0 0' }], { duration: 300, easing: ESCE });
+      posti = ora;
+    }).observe(box, { childList: true });
+  }
+  function agganciaBollini() {
+    for (const id of ['nav-count-parts', 'nav-count-queue', 'nav-count-magazzino']) {
+      const b = $(id);
+      if (!b) continue;
+      let prima = Number(b.textContent) || 0;
+      new MutationObserver(() => {
+        const ora = Number(b.textContent) || 0;
+        if (ora > prima && acceso()) anima(b, [{ scale: '1' }, { scale: '1.45' }, { scale: '1' }], { duration: 420, easing: MOLLA });
+        prima = ora;
+      }).observe(b, { childList: true, characterData: true, subtree: true });
+    }
+  }
+
   // Impostazione "Animazioni"
   function agganciaImpostazione() {
     const s = $('s-animazioni');
@@ -613,7 +684,7 @@
   // ---------------------------------------------------------------------------
   // Avvio
   // ---------------------------------------------------------------------------
-  window.PVMotion = { pieno, acceso, livello, impostaLivello, cambioVista, flip, festa, tema, agganciaTutti, aggiorna };
+  window.PVMotion = { pieno, acceso, rullo, livello, impostaLivello, cambioVista, flip, pannello, cambia, festa, tema, agganciaTutti, aggiorna };
 
   document.addEventListener('load', (e) => { if (e.target && e.target.tagName === 'IMG') stampaFoto(e.target); }, true);
   document.addEventListener('pv:dashboard', () => presentaDashboard());
@@ -626,8 +697,12 @@
     agganciaSync();
     agganciaBlocco();
     agganciaImpostazione();
+    agganciaFogli();
+    agganciaFinestre();
+    agganciaAvvisi();
+    agganciaBollini();
     presentaDashboard();
   }
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(avvia, 0));
+  if (document.readyState !== 'complete') document.addEventListener('DOMContentLoaded', () => setTimeout(avvia, 0));
   else setTimeout(avvia, 0);
 })();

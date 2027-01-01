@@ -86,7 +86,7 @@ window.PVBambuBridge = (() => {
     const mins = Math.max(0, Math.round(Number(m) || 0));
     const h = Math.floor(mins / 60);
     const r = mins % 60;
-    if (h > 0) return r ? `${h}h ${r}m` : `${h}h`;
+    if (h > 0) return r ? `${h} h ${r} min` : `${h} h`;
     return `${r}m`;
   }
 
@@ -523,10 +523,17 @@ window.PVBambuBridge = (() => {
 
     document.body.classList.add('pv-desktop-app');
 
-    // Open external target=_blank links via Tauri OS opener cleanly
+    // Quello che si apre fuori dall'app (siti, WhatsApp, posta, telefono) passa dal programma di sistema
+    const fuori = (u) => /^(https?|mailto|tel):/i.test(u) && new URL(u, location.href).origin !== location.origin;
+    const dentro = window.open.bind(window);
+    window.open = (u, ...altro) => {
+      if (!fuori(String(u || ''))) return dentro(u, ...altro);
+      invokeTauri('open_external_url', { url: String(u) }).catch((err) => { if (window.PVApp) window.PVApp.toast(String((err && err.message) || err), 'error'); });
+      return null;
+    };
     document.addEventListener('click', (e) => {
-      const a = e.target && e.target.closest ? e.target.closest('a[href^="http"]') : null;
-      if (a && a.target === '_blank') {
+      const a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+      if (a && fuori(a.href) && (a.target === '_blank' || !/^http/i.test(a.href))) {
         e.preventDefault();
         invokeTauri('open_external_url', { url: a.href }).catch(() => {});
       }
@@ -539,8 +546,7 @@ window.PVBambuBridge = (() => {
       if (cfgBtn && window.PVApp) {
         e.stopPropagation();
         window.PVApp.switchView('settings');
-        const tabBtn = document.querySelector('#settings-tabs [data-settings-tab="printers"]');
-        if (tabBtn) tabBtn.click();
+        window.PVApp.impostazioni.apri('printers');
       }
     });
 
@@ -566,7 +572,7 @@ window.PVBambuBridge = (() => {
     waitReady();
   }
 
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+  if (document.readyState !== 'complete') document.addEventListener('DOMContentLoaded', init);
   else init();
 
   return {

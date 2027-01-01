@@ -1,0 +1,189 @@
+/*
+ * PartVault Studio — quello che cambia quando si lavora dal telefono
+ * Si carica dopo look.css e sezioni.css. Le prime regole valgono ovunque: la scheda dopo la scansione si apre anche su computer.
+ */
+
+/* ------------------------------------------------------------------ dopo aver inquadrato un'etichetta */
+.rapida{width:min(460px,100%)}
+#rapida-modal > .rapida:focus-visible{outline:0} /* il fuoco va alla finestra solo per i lettori di schermo */
+.rapida .modal-header{align-items:flex-start;gap:12px}
+.rapida-testa{display:flex;align-items:center;gap:14px;flex:1;min-width:0}
+.rapida-testa .mini.grande{flex:0 0 64px;width:64px;height:64px;border-radius:18px}
+.rapida-disco{flex:0 0 60px;width:60px;height:60px}
+.rapida-nome{min-width:0}
+.rapida-nome h3{margin:0;font-size:20px;font-weight:680;font-stretch:109%;letter-spacing:-.018em;line-height:1.15}
+.rapida-nome p{margin:3px 0 0;color:var(--text-muted);font-size:14px;line-height:1.35}
+#rapida-corpo{display:grid;gap:14px;align-content:start}
+#rapida-corpo > *{margin:0}
+.rapida-conta{display:grid;grid-template-columns:72px 1fr 72px;align-items:center;padding:6px;border-radius:22px;background:var(--incavo)}
+.rapida-passo{height:64px;border:0;border-radius:17px;background:var(--surface);color:var(--text);box-shadow:var(--luce),0 0 0 1px var(--border);font:400 30px/1 var(--font);cursor:pointer;touch-action:manipulation;transition:transform var(--t2) var(--molla)}
+.rapida-passo:active{transform:scale(.92)}
+.rapida-passo:disabled{opacity:.4;cursor:default}
+.rapida-quanti{display:grid;justify-items:center;gap:1px}
+.rapida-quanti b{font-size:36px;font-weight:640;font-stretch:104%;letter-spacing:-.03em;line-height:1;font-variant-numeric:tabular-nums}
+.rapida-quanti small{color:var(--text-muted);font-size:13px}
+.rapida-sotto{display:flex;flex-wrap:wrap;gap:4px 14px;color:var(--text-secondary);font-size:14.5px;line-height:1.4}
+.rapida-dove{color:var(--text);font-weight:640}
+.rapida .is-err{color:var(--danger)}
+.rapida .is-warn{color:var(--warning)}
+.rapida-resta{display:flex;align-items:baseline;gap:8px}
+.rapida-resta b{font-size:34px;font-weight:640;font-stretch:104%;letter-spacing:-.03em;line-height:1;font-variant-numeric:tabular-nums}
+.rapida-resta span{color:var(--text-muted);font-size:15px}
+.rapida .fg-spool-track{display:block;height:8px;border-radius:5px;overflow:hidden}
+.rapida-nota{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 10px 10px 14px;border-radius:16px;background:color-mix(in srgb,var(--oro) 15%,transparent);font-size:14px;line-height:1.4}
+.rapida-nota .btn{flex:none}
+.rapida-ordine{display:flex;align-items:center;gap:10px;border-top:1px solid var(--riga)}
+.rapida-ordine .lato-voce{flex:1;min-width:0;border:0}
+.rapida-ordine .btn{flex:none;min-height:44px}
+.rapida .lato-azioni{padding:0;border:0}
+.rapida .lato-azioni .btn{min-height:48px;font-size:15px}
+.rapida .modal-footer{display:flex}
+.rapida .modal-footer .btn-primary{flex:1}
+#rapida-prossimo.hidden + *,.rapida .modal-footer:has(#rapida-prossimo.hidden) #rapida-fatto{flex:1}
+
+/* senza fotocamera: il messaggio al posto del riquadro, il codice si scrive in fondo */
+.pwa-scan-msg{display:grid;gap:14px;justify-items:center}
+.pwa-scan-msg.hidden{display:none}
+.pwa-scan.senza-camera .pwa-scan-frame,.pwa-scan.senza-camera .pwa-scan-engine{display:none}
+.pwa-scan.senza-camera .pwa-scan-msg{top:32%;bottom:auto;left:0;right:0;max-width:340px;margin:0 auto;padding:0 20px;background:none;-webkit-backdrop-filter:none;backdrop-filter:none;color:#F1F5F8;font-size:16px;line-height:1.5;text-align:center}
+.pwa-scan-msg .btn{min-height:46px;padding:0 20px;border:0;border-radius:14px;background:rgba(255,255,255,.14);color:#F1F5F8}
+
+/* ------------------------------------------------------------------ telefono e tablet */
+@media (max-width:1180px){
+  /* il "+" nella testata: sempre lì, e non copre niente */
+  #pv-act-new.pv-icon-btn{margin:0 2px;color:var(--su-oro)}
+  #pv-act-new.pv-icon-btn::before{content:"";position:absolute;inset:2px;border-radius:14px;background:var(--oro-luce);box-shadow:inset 0 1px 0 rgba(255,255,255,.5),inset 0 -1px 0 rgba(90,56,0,.3),0 6px 14px -6px rgba(232,176,74,.6)}
+  #pv-act-new.pv-icon-btn svg{position:relative;stroke-width:2.4}
+  #pv-act-new.hidden{display:none}
+}
+@media (min-width:761px) and (max-width:1180px){
+  #btn-mag-stampa{background:var(--surface);color:var(--text);box-shadow:inset 0 0 0 1px var(--border-strong)} /* un oro solo */
+}
+
+/* ------------------------------------------------------------------ telefono */
+@media (max-width:760px){
+  /* le azioni della sezione stanno nel menu in alto: nella barra restano solo i filtri */
+  .pv-menu-sezione{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:0 0 6px}
+  .pv-menu-sezione:empty{display:none}
+  .pv-menu-sezione button{min-height:50px;padding:8px 14px;border:0;border-radius:15px;background:color-mix(in srgb,var(--oro) 14%,var(--surface));color:var(--text);font:600 14.5px/1.2 var(--font);text-align:left}
+  .pv-menu-sezione button:active{transform:scale(.98)}
+  #btn-cat-altro,#btn-mag-altro,#btn-fil-more-actions,#btn-mov-csv,#btn-st-csv{display:none}
+  .barra-fine:not(:has(.select-pill:not(.hidden,#queue-sort-select))){display:none}
+
+  /* prima i contenuti: i numeri restano dove servono a filtrare */
+  .barra-sez{gap:6px;margin:0 0 10px}
+  #cat-numeri,#view-queue[data-scheda="ordini"] #ord-numeri,#view-magazzino[data-scheda="bobine"] #mag-numeri,#view-magazzino[data-scheda="movimenti"] #mag-numeri,#view-assets .numeri{display:none}
+  .barra-sez > .numeri{flex:1 1 calc(100% + 32px);margin:0 -16px}
+  .barra-sez > .numeri::-webkit-scrollbar{display:none}
+  #view-queue[data-scheda="stampa"] .numeri{flex:1 1 120px;margin-right:0}
+  #view-queue[data-scheda="stampa"] .barra-fine{width:auto;max-width:46%}
+  #pwa-btn-colormatch{display:none} /* sta in Scansiona, accanto a Codice e Bobina */
+  .command-bar-right:has(#pv-cmd-filter[hidden]):has(#btn-reset-filters.hidden){display:none}
+
+  /* ordini: tre righe di testo e un pulsante. Il resto si apre toccando la riga */
+  .ord-sez{margin-top:16px}
+  .ord-sez:first-child{margin-top:4px}
+  .ord-riga{grid-template-columns:auto minmax(0,1fr) auto;gap:1px 12px;min-height:0;padding:11px 12px;align-items:center}
+  .ord-foto{grid-row:1/3;align-self:start}
+  .ord-chi{grid-column:2;grid-row:1}
+  .ord-chi > strong{white-space:nowrap}
+  .ord-chi small{flex-wrap:nowrap}
+  .ord-chi small .ord-ref{display:none}
+  .ord-quando{grid-column:2;grid-row:2;display:flex;flex-wrap:wrap;align-items:baseline;gap:0 10px;min-width:0;height:1.45em;overflow:hidden;font-size:13.5px;line-height:1.45;white-space:nowrap} /* se la sigla non ci sta, non si vede: niente mezze parole */
+  .ord-quando.con-pronto{height:auto} /* l'ora in cui è pronto si legge sempre: se serve va a capo */
+  .ord-quando.senza-data strong{display:none}
+  .ord-quando.senza-data small::first-letter{text-transform:uppercase}
+  .ord-quando strong,.ord-quando small{display:block;margin:0;font-size:13.5px}
+  .ord-quando small + small{display:none} /* con "pronto sab 13:55" la sigla non ci sta: è nel dettaglio */
+  .ord-azioni{grid-column:3;grid-row:1/3}
+  .ord-azioni .tasto-altro{display:none}
+
+  /* bobine */
+  #view-filaments .fil-toolbar{margin-bottom:10px}
+  #view-filaments .fil-toolbar .toolbar-controls{display:none}
+  #fil-material-chips .is-warn{color:var(--warning)}
+  .fs-su{flex-direction:row;align-items:center;gap:10px}
+  .fs-su .fs-disco,.fs-su .pv-bobina{flex:0 0 40px;width:40px;height:40px}
+
+  /* archivio */
+  #asset-files-controls{display:none}
+  .spazio{margin:0 0 12px;gap:8px}
+  .spazio .storage-legend{gap:2px 14px;font-size:13px}
+  .bundles-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+  #assets-gallery .bundle-card{display:grid;grid-template-columns:84px minmax(0,1fr);border-radius:20px;contain-intrinsic-size:auto 104px}
+  .bundle-media{height:100%;min-height:84px;border-radius:0}
+  .bundle-media .card-overlay-top,.bundle-mini-strip,.bundle-mini-more{display:none}
+  .bundle-body{padding:10px 10px 10px 14px;gap:6px}
+  .bundle-title{overflow:hidden;font-size:15.5px;text-overflow:ellipsis;white-space:nowrap}
+  .bundle-counters{display:none}
+  .bundle-footer{margin:0;padding:0;border:0;font-size:13px}
+  .bundle-footer > span{font-family:var(--font)!important}
+  .bundle-footer .btn{min-height:44px}
+}
+
+/* ------------------------------------------------------------------ nuovo progetto dal telefono: foto, nome, marca */
+.ed-breve-fine{display:none}
+.editor-camera-bar{gap:8px}
+.editor-camera-bar .btn{flex:1}
+@media (max-width:760px){
+  #photo-dropzone{display:none} /* "Scatta una foto" e "Dalla galleria" fanno lo stesso con meno */
+  .editor-camera-bar .btn{min-height:52px}
+  .photo-item .photo-actions button{min-height:36px;font-size:13px}
+
+  #editor-modal.breve #editor-main-tabs,#editor-modal.breve #media-dock-tabs,#editor-modal.breve .drive-dest-pill,#editor-modal.breve #photo-rename-preview,
+  #editor-modal.breve .panel-heading,#editor-modal.breve #f-anche,#editor-modal.breve .status-footer-panel,#editor-modal.breve #editor-quick-hint,
+  #editor-modal.breve .editor-main-col > .studio-panel:not([data-ed-panel="general"]),#editor-modal.breve .editor-main-col > .studio-panel ~ .studio-panel,
+  #editor-modal.breve #btn-regen-id,#editor-modal.breve #btn-copy-id{display:none!important}
+  #editor-modal.breve #btn-mis-nuovo{order:3;margin:0}
+  #editor-modal.breve .editor-main-col{display:flex;flex-direction:column;gap:14px}
+  #editor-modal.breve .editor-side{order:-1}
+  #editor-modal.breve .studio-panel{padding:0;background:none;box-shadow:none}
+  #editor-modal.breve .drawer-body{padding-top:8px}
+  #editor-modal.breve #mpanel-photo{display:flex;flex-direction:column}
+  #editor-modal.breve .editor-camera-bar{flex-wrap:wrap;margin:0}
+  #editor-modal.breve #btn-editor-camera{flex:1 1 100%;min-height:150px;border-radius:26px;background:var(--surface);color:var(--text);box-shadow:var(--luce),0 0 0 1px var(--border);font-size:18px;flex-direction:column;gap:12px}
+  #editor-modal.breve #btn-editor-camera::before{content:"";width:42px;height:42px;background:var(--primary);-webkit-mask:var(--obiettivo) center/contain no-repeat;mask:var(--obiettivo) center/contain no-repeat}
+  #editor-modal.breve #btn-editor-galleria{min-height:48px}
+  /* con la prima foto il pulsante grande si fa da parte */
+  #editor-modal.breve #mpanel-photo:has(.photo-item) #editor-photo-list{order:-1;margin:0 0 10px}
+  #editor-modal.breve #mpanel-photo:has(.photo-item) #btn-editor-camera{flex:1;min-height:48px;border-radius:15px;font-size:15px;flex-direction:row}
+  #editor-modal.breve #mpanel-photo:has(.photo-item) #btn-editor-camera::before{width:20px;height:20px}
+  /* il codice si legge soltanto */
+  #editor-modal.breve .ed-code-inline-row{flex-direction:row;align-items:baseline;gap:8px}
+  #editor-modal.breve .ed-code-inline-row label{flex:none;width:auto;margin:0;color:var(--text-muted);font-weight:500}
+  #editor-modal.breve .ed-code-inline-row .opt,#editor-modal.breve.senza-marca .ed-code-inline-row{display:none}
+  #editor-modal.breve #f-id{min-height:0;height:auto;padding:0;border:0;background:none;box-shadow:none;font-size:14.5px;font-weight:620}
+  #editor-modal.breve .ed-breve-fine{display:grid;gap:12px;order:2;padding-top:2px}
+  .ed-breve-fine p{margin:0;color:var(--text-secondary);font-size:14px;line-height:1.5}
+  .ed-breve-fine .btn{min-height:48px}
+  #editor-modal{--obiettivo:url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.7" stroke-linejoin="round"><path d="M4 7.5h3.2L9 5h6l1.800 2.500H20A1.500 1.500 0 0 1 21.500 9v9.500A1.500 1.500 0 0 1 20 20H4a1.500 1.500 0 0 1-1.500-1.500V9A1.500 1.500 0 0 1 4 7.500z"/><circle cx="12" cy="13.200" r="3.900"/></svg>')}
+}
+
+/* ------------------------------------------------------------------ Dashboard: cosa c'è da fare adesso */
+@media (max-width:760px){
+  .pv-adesso{margin-top:12px}
+  /* la stampa in corso: il pezzo che si riempie, piccolo di lato */
+  .pv-piatto{display:grid;grid-template-columns:112px minmax(0,1fr);gap:0 14px;padding:12px;border-radius:26px;align-content:start}
+  .pv-piatto-foto{grid-row:1/3;width:112px;height:112px;border-radius:18px}
+  .pv-piatto-pezzo svg{width:62px;height:62px}
+  .pv-piatto-pct{right:7px;top:7px;padding:3px 8px;border-radius:9px;font-size:13px}
+  .pv-piatto-info{display:contents}
+  .pv-piatto-nome{grid-column:2;grid-row:1;align-self:end;min-width:0;padding-top:2px}
+  .pv-piatto-nome strong{font-size:18px}
+  .pv-piatto-tempo{grid-column:2;grid-row:2;display:block;align-self:end;padding-bottom:2px}
+  .pv-piatto-tempo b{font-size:25px;font-weight:300}
+  .pv-piatto-tempo small{margin-top:2px;font-size:13px}
+  .pv-piatto-azioni,.pv-piatto > .pv-piatto-info > .btn{grid-column:1/-1;margin-top:12px}
+  .pv-piatto .btn{min-height:48px}
+
+  .pv-quanti{flex:0 0 46px;font-size:24px;font-weight:640;font-stretch:104%;letter-spacing:-.02em;text-align:center;color:var(--warning);font-variant-numeric:tabular-nums}
+  .pv-stampanti{list-style:none;margin:0;padding:0}
+  .pv-stampanti li{display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding:11px 0;border-top:1px solid var(--riga);font-size:14.5px}
+  .pv-stampanti li:first-child{border-top:0}
+  .pv-stampanti span{color:var(--text-muted);text-align:right}
+  .pv-grafici > summary{display:flex;align-items:center;justify-content:space-between;min-height:52px;padding:0 18px;border-radius:20px;background:var(--surface);box-shadow:var(--luce),0 0 0 1px var(--border);font-size:15.5px;font-weight:620;list-style:none;cursor:pointer}
+  .pv-grafici > summary::-webkit-details-marker{display:none}
+  .pv-grafici > summary::after{content:"";width:9px;height:9px;border:solid var(--text-muted);border-width:0 2px 2px 0;rotate:45deg;translate:0 -3px;transition:rotate var(--t2) var(--molla)}
+  .pv-grafici[open] > summary::after{rotate:225deg;translate:0 2px}
+  .pv-grafici > .pv-dash-col{margin-top:12px}
+}

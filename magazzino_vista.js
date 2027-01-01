@@ -79,6 +79,12 @@
     nome.type = 'button';
     const t = el('span');
     t.append(el('strong', '', p.name || p.id), el('small', '', [p.id, [p.brand, p.model].filter(Boolean).join(' ')].filter(Boolean).join(', ')));
+    // Sul telefono sta tutto qui: posto, liberi e se va rifatto. Il resto si apre toccando la riga.
+    const poche = el('span', 'cella-breve solo-stretto');
+    if (r.dove) poche.append(el('span', '', r.dove));
+    if (r.presi) poche.append(el('span', '', `${r.liberi} ${r.liberi === 1 ? 'libero' : 'liberi'}`));
+    if (r.arrivo) poche.append(el('span', 'is-info', `${r.arrivo} in stampa`)); else if (r.poco) poche.append(el('span', r.liberi <= 0 ? 'is-err' : 'is-warn', 'da rifare'));
+    if (poche.childElementCount) t.append(poche);
     nome.append(miniatura(p), t);
     const q = el('span', 'conta piccola');
     const meno = tasto('−', 'conta-t', () => A.adjustPartStock(p.id, -1).then(disegna), `Uno in meno di ${p.name}`);
@@ -88,7 +94,7 @@
     if (r.arrivo) fine.append(el('span', 'segno is-info', `${r.arrivo} in stampa`));
     else if (r.poco) fine.append(tasto('Stampa', 'btn btn-sm', () => ordinaPezzi([r]), `Un ordine per rifare la scorta di ${p.name}`));
     fine.append(tasto('⋯', 'btn btn-sm btn-ghost tasto-altro', (b) => A.openFilMenu(b, menuPezzo(r)), `Altre azioni per ${p.name}`));
-    tr.append(td('', nome), td('cella-dove', r.dove || el('span', 'solo-largo', '—'), r.presi ? el('span', 'solo-stretto', `${r.dove ? ', ' : ''}${r.liberi} ${r.liberi === 1 ? 'libero' : 'liberi'}`) : null), td('num', q), td('num cella-presi', r.presi ? String(r.presi) : '—'),
+    tr.append(td('', nome), td('cella-dove', r.dove || '—'), td('num', q), td('num cella-presi', r.presi ? String(r.presi) : '—'),
       td(`num cella-liberi${r.poco ? (r.liberi <= 0 ? ' is-err' : ' is-warn') : ''}`, r.contato ? String(r.liberi) : '—'), td('num cella-min', r.min === null ? '—' : String(r.min)), td('fine', fine));
     tr.addEventListener('click', (e) => { if (!e.target.closest('.conta, .cella-azioni')) apri(vista.aperto === p.id ? null : p.id); });
     return tr;
@@ -106,6 +112,20 @@
     vista.aperto = id;
     disegna();
     if (id && !schermoLargo()) { const l = $('mag-banco').querySelector('.lato'); l.scrollTop = 0; l.focus({ preventScroll: true }); }
+  }
+
+  // Il numero che cambia gira al suo posto, anche se la tabella è stata ridisegnata
+  let scaffale = new Map();
+  function girano(corpo) {
+    const ora = new Map();
+    for (const tr of corpo.querySelectorAll('.riga-pezzo')) {
+      const b = tr.querySelector('.conta b');
+      const v = b.textContent;
+      const era = scaffale.get(tr.dataset.partId);
+      ora.set(tr.dataset.partId, v);
+      if (era !== undefined && era !== v && era !== '—' && v !== '—' && window.PVMotion) window.PVMotion.rullo(b, era, v);
+    }
+    scaffale = ora;
   }
 
   const FILTRI = {
@@ -156,6 +176,7 @@
     const corpo = tav.tBodies[0] || el('tbody');
     tav.replaceChildren(testata(COL, scegli), corpo);
     aBlocchi(corpo, righe, rigaPezzo, 60);
+    girano(corpo);
     const sotto = host.querySelector('.sotto-tavola');
     sotto.replaceChildren();
     if (senza && !cercando && !vista.filtro) {
@@ -269,6 +290,7 @@
       t.append(n, el('span', 'mov-perche', x.m.perche || (x.m.conteggio ? 'Conteggio' : 'Movimento')), el('small', 'mov-chi', [ora.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' }), x.m.chi].filter(Boolean).join(', ')));
     }
     r.append(el('b', 'mov-quanto', quanto(x)), t, el('span', 'mov-resta', x.m.totale === null || x.m.totale === '' ? '' : `${numero(x.m.totale)}${x.tipo === 'bobina' ? ' g' : ''}`));
+    if (!breve && r.lastChild.textContent) r.lastChild.prepend(el('small', 'solo-largo', 'restano '));
     return r;
   }
   const VERSI = { tutti: () => true, piu: (x) => !x.m.conteggio && x.m.delta > 0, meno: (x) => !x.m.conteggio && x.m.delta < 0, conta: (x) => x.m.conteggio };
@@ -530,11 +552,14 @@
       disegna();
       window.scrollTo(0, 0);
     });
-    $('btn-mag-altro').addEventListener('click', (e) => A.openFilMenu(e.currentTarget, [
+    const voci = () => [
       { label: 'Etichette QR', hint: 'Dei pezzi a scaffale', run: () => printWarehouseQrLabels(parti().filter((p) => n0(p.stock) > 0)) },
       { label: 'Fai l\'inventario', hint: 'Un posto alla volta, anche dal telefono', run: () => vaiMagazzino('inventario') },
       { label: vista.senza ? 'Solo i pezzi contati' : 'Mostra tutti i progetti', hint: 'Anche quelli senza giacenza', run: () => { vista.senza = !vista.senza; disegna(); } }
-    ]));
+    ];
+    A.vociSezione.pezzi = voci;
+    A.vociSezione.movimenti = () => [{ label: 'Esporta CSV', run: csvMovimenti }];
+    $('btn-mag-altro').addEventListener('click', (e) => A.openFilMenu(e.currentTarget, voci()));
     for (const [id, k] of [['mov-di', 'tipo'], ['mov-come', 'verso']]) $(id).addEventListener('click', (e) => { const b = e.target.closest('[data-k]'); if (b) { vista.mov[k] = b.dataset.k; disegna(); } });
     $('btn-mov-csv').addEventListener('click', csvMovimenti);
     $('mag-banco-velo').addEventListener('click', () => apri(null));

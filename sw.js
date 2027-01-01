@@ -1,8 +1,8 @@
-// PartVault Studio PWA — service worker v10.0.0
+// PartVault Studio PWA — service worker v11.6.1
 // Per pubblicare un aggiornamento incrementa VERSION.
 // L'installazione scarica i file scavalcando la cache HTTP del browser (GitHub Pages
 // la tiene 10 minuti): senza { cache: 'reload' } la nuova versione partiva con file vecchi.
-const VERSION = 'pv-studio-10.0.0-app1';
+const VERSION = 'pv-studio-11.6.1-app1';
 const SHARE_CACHE = 'pv-share-incoming-v1';
 const ASSETS = [
   './',
@@ -14,6 +14,9 @@ const ASSETS = [
   './manifest.webmanifest',
   './app.css',
   './look.css',
+  './telefono.css',
+  './computer.css',
+  './vetrina.css',
   './sezioni.css',
   './print.css',
   './registro.js',
@@ -22,6 +25,9 @@ const ASSETS = [
   './combobox.js',
   './parser3mf.js',
   './viewer3d.js',
+  './giro.js',
+  './resa3d.js',
+  './resa_motore.js',
   './qrcode.js',
   './qr_decoder.js',
   './barcode1d.js',
@@ -42,11 +48,17 @@ const ASSETS = [
   './piatti.js',
   './magazzino.js',
   './copie.js',
+  './copia_pc.js',
   './sync_merge.js',
   './drive_sync.js',
+  './drive_archivio.js',
   './spoolmandb.js',
   './team_config.js',
   './accesso.js',
+  './allinea.js',
+  './recupero.js',
+  './inquadra.js',
+  './moto.js',
   './base.js',
   './stampanti.js',
   './studio3d.js',
@@ -60,7 +72,13 @@ const ASSETS = [
   './archivio.js',
   './scheda.js',
   './comandi.js',
+  './eliminati.js',
+  './richieste.js',
+  './invio.js',
+  './costi.js',
   './impostazioni.js',
+  './impostazioni_vista.js',
+  './impostazioni.css',
   './app.js',
   './indietro.js',
   './pwa.js',
@@ -68,8 +86,11 @@ const ASSETS = [
   './bambu_bridge.js',
   './updater.js',
   './dashboard.js',
+  './immagini.js',
+  './vetrina.js',
   './showroom.js',
   './motion.js',
+  './computer.js',
   './fonts/Archivo-Variable.woff2',
   './fonts/FiraSans-Light.woff2',
   './fonts/FiraSans-Regular.woff2',
@@ -249,6 +270,7 @@ self.addEventListener('fetch', (event) => {
   }
   if (req.method !== 'GET') return;
   if (url.origin !== self.location.origin) return;
+  if (req.cache === 'no-store') return; // chi vuole il file di adesso (il controllo di vetrina.html) non passa dalla copia
   // Lettore di etichette (circa 7 MB) e motore dei pezzi su misura (700 KB): si scaricano al primo uso
   // e restano anche dopo gli aggiornamenti
   const aParte = /\/ocr\//.test(url.pathname) ? 'pv-ocr-locale-v2' : /\/cad\//.test(url.pathname) ? 'pv-cad-v1' : '';
@@ -264,9 +286,15 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  // Quale pagina: "./" e index.html sono l'officina, catalogo.html la vetrina. Le altre (vetrina.html, che si carica
+  // a parte ed è la porta della vetrina) si chiedono alla rete, e senza rete si apre la vetrina: mai l'officina.
   const isPage = req.mode === 'navigate';
-  const isPublicCatalogPage = isPage && /\/catalogo\.html$/i.test(url.pathname);
-  const pageKey = isPublicCatalogPage ? './catalogo.html' : './index.html';
+  const nome = isPage ? url.pathname.slice(url.pathname.lastIndexOf('/') + 1).toLowerCase() : '';
+  if (isPage && /\.html?$/.test(nome) && nome !== 'index.html' && nome !== 'catalogo.html') {
+    event.respondWith(fetch(req).catch(async () => (await (await caches.open(VERSION)).match('./catalogo.html', { ignoreSearch: true })) || new Response('Senza rete', { status: 503 })));
+    return;
+  }
+  const pageKey = nome === 'catalogo.html' ? './catalogo.html' : './index.html';
   event.respondWith((async () => {
     const cache = await caches.open(VERSION);
     // Strict Cache-First for versioned precached assets: keeps index.html (officina)

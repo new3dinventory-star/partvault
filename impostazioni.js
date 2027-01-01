@@ -1,89 +1,16 @@
 /*
- * PartVault Studio — impostazioni: lettura, salvataggio, Drive, preferenze.
+ * PartVault Studio — impostazioni: lettura, tema, collegamento a Drive, logo, Gemini. Pagine e campi sono in impostazioni_vista.js.
  * Una parte di quello che fino alla 9.7 stava tutto in app.js. Come si parlano i file: vedi base.js.
  */
 (() => {
   'use strict';
   const A = window.PVInterno;
   const {
-    $, state, Accesso, DEFAULT_SETTINGS, formatBytes, getDeviceLabel, markPendingSync, renderPrintersSettingsList, showToast
+    $, state, Accesso, DEFAULT_SETTINGS, getDeviceLabel, markPendingSync, showToast
   } = A;
 
-  function switchSettingsTab(tabName = 'general') {
-    const valid = ['general', 'printers', 'cloud', 'security'].includes(tabName) ? tabName : 'general';
-    state.activeSettingsTab = valid;
-    const tabsWrap = $('settings-tabs');
-    if (tabsWrap) {
-      tabsWrap.querySelectorAll('[data-settings-tab]').forEach((b) => {
-        const isAct = b.dataset.settingsTab === valid;
-        b.classList.toggle('active', isAct);
-        b.setAttribute('aria-selected', isAct ? 'true' : 'false');
-      });
-      requestAnimationFrame(() => A.syncSlidingTabInk(tabsWrap, '.settings-tab-btn.active'));
-    }
-    const viewEl = $('view-settings');
-    if (viewEl) {
-      viewEl.querySelectorAll('[data-settings-panel]').forEach((panel) => {
-        panel.classList.toggle('hidden', panel.dataset.settingsPanel !== valid);
-      });
-    }
-    if (valid === 'security') Accesso.mostraDispositivi();
-  }
-
-  function updateSettingsStatusStrip() {
-    const s = state.settings || {};
-    const hasCustomStudio = !!(s.companyName && s.companyName.trim() && s.companyName.trim() !== 'PartVault Studio');
-    const activePrinters = (state.printers || []).filter((p) => p && !p.deleted);
-    const hasDrive = typeof DriveSync !== 'undefined' && DriveSync.isConfigured(s);
-    const conPassword = Accesso.protetto();
-
-    const setPill = (id, text, ok) => {
-      const el = $(id);
-      if (!el) return;
-      el.textContent = text;
-      el.classList.toggle('is-ok', !!ok);
-    };
-    setPill('st-pill-studio', hasCustomStudio ? `Studio: ${s.companyName}` : 'Studio: predefinito', hasCustomStudio);
-    setPill('st-pill-printers', `Stampanti: ${activePrinters.length}`, activePrinters.length > 0);
-    setPill('st-pill-drive', hasDrive ? 'Drive: collegato' : 'Drive: solo locale', hasDrive);
-    setPill('st-pill-pin', s.pwd ? 'Password: attiva' : conPassword ? 'PIN: da sostituire' : 'Password: da creare', !!s.pwd);
-  }
-
-  function renderOnboardingBanner() {
-    const banner = $('onboarding-banner');
-    if (!banner) return;
-    const s = state.settings || {};
-    if (state.clientMode || s.onboardingDismissed === true) {
-      banner.classList.add('hidden');
-      return;
-    }
-    const stepStudioDone = !!(s.companyName && s.companyName.trim() && s.companyName.trim() !== 'PartVault Studio');
-    const stepPrinterDone = (state.printers || []).some((p) => p && !p.deleted && p.name && p.name !== 'Stampante 3D Standard');
-    const stepDriveDone = typeof DriveSync !== 'undefined' && DriveSync.isConfigured(s);
-    const doneCount = [stepStudioDone, stepPrinterDone, stepDriveDone].filter(Boolean).length;
-
-    if (doneCount === 3 || (state.parts.length >= 5 && stepDriveDone)) {
-      banner.classList.add('hidden');
-      return;
-    }
-
-    const mark = (id, num, done) => {
-      const el = $(id);
-      if (!el) return;
-      el.classList.toggle('is-done', done);
-      const c = el.querySelector('.onb-check');
-      if (c) c.textContent = done ? '✓' : String(num);
-    };
-    mark('onb-step-studio', 1, stepStudioDone);
-    mark('onb-step-printer', 2, stepPrinterDone);
-    mark('onb-step-drive', 3, stepDriveDone);
-    const pt = $('onboarding-progress-txt');
-    if (pt) pt.textContent = `${doneCount} / 3 completati`;
-    banner.classList.remove('hidden');
-  }
-
   // ---------- Settings, Folder Link Validation & Sync Status ----------
-  function validateFolderUrlField() {
+  function controllaCartella() {
     const raw = $('s-drive-folder-url').value.trim();
     const el = $('folder-url-validation');
     if (!raw) {
@@ -93,23 +20,13 @@
     }
     const fid = DriveSync.parseFolderId(raw);
     if (fid) {
-      el.textContent = `✓ Link cartella valido · ID: ${fid}`;
+      el.textContent = '✓ Il link è giusto.';
       el.className = 'link-status-badge ok';
       return fid;
     }
-    el.textContent = '✗ Link non riconosciuto. Copia l\'URL dalla barra di Google Drive (es. .../folders/1AbC...)';
+    el.textContent = '✗ Non sembra il link di una cartella. Aprila su Google Drive e copia l\'indirizzo dalla barra del browser.';
     el.className = 'link-status-badge err';
     return '';
-  }
-
-  function switchSyncEngineUI() {
-    const tabs = $('sync-engine-tabs');
-    if (tabs) {
-      tabs.querySelectorAll('.seg-btn').forEach((b) => {
-        b.classList.toggle('active', b.dataset.engine === 'bridge');
-      });
-    }
-    if ($('sync-panel-bridge')) $('sync-panel-bridge').classList.remove('hidden');
   }
 
   function resolveEffectiveDarkTheme() {
@@ -202,7 +119,7 @@
       await saveSettings();
       applyThemeAndBrand();
       await markPendingSync();
-      showToast('Logo Studio aggiornato! Visibile in testata, accesso, Side Panel e PDF.', 'success');
+      A.segnaSalvato($('btn-upload-logo'));
     } catch {
       showToast("Impossibile elaborare l'immagine selezionata.", 'error');
     }
@@ -236,13 +153,13 @@
       $('sync-status-text').textContent = pending ? `${last} · Invio...` : last;
       $('btn-sync-label').textContent = autoOn ? 'Sync Ora' : 'Sync Google Drive';
     } else if (hasFolder) {
-      $('sync-status-text').textContent = state.settings.syncEngine === 'oauth' ? 'Drive: accedi Google' : 'Drive: completa Bridge';
+      $('sync-status-text').textContent = state.settings.syncEngine === 'oauth' ? 'Drive: accedi Google' : 'Drive: da finire';
       $('btn-sync-label').textContent = 'Configura Drive';
     } else {
       $('sync-status-text').textContent = 'Archivio Locale';
       $('btn-sync-label').textContent = 'Sync Google Drive';
     }
-
+    A.statiImpostazioni();
   }
 
   async function loadSettings() {
@@ -315,141 +232,46 @@
     applyThemeAndBrand();
   }
 
-  function populateSettingsForm() {
-    $('s-autosync-enabled').value = String(state.settings.autoSyncEnabled !== false);
-    $('s-poll-interval').value = String(state.settings.pollIntervalSeconds ?? 60);
-    $('s-drive-folder-url').value = state.settings.driveFolderUrl || '';
-    validateFolderUrlField();
-    $('s-drive-sync-media').value = DriveSync.normalizeSyncMediaMode(state.settings.syncMedia);
-    $('s-bridge-url').value = state.settings.bridgeUrl || '';
-    if ($('s-device-label')) $('s-device-label').value = getDeviceLabel();
-    $('s-bridge-secret').value = state.settings.bridgeSecret || '';
-    switchSyncEngineUI('bridge');
-
-    $('s-company').value = state.settings.companyName || '';
-    $('s-operator').value = state.settings.operatorName || '';
-    $('s-id-format').value = state.settings.idFormat || 'dec-seq';
-    $('s-default-rate').value = state.settings.defaultFilamentRate ?? 22;
-    $('s-printer-wear').value = (state.settings.defaultPrinterWear ?? 1.2).toFixed(2);
-    $('s-printer-watts').value = state.settings.defaultPrinterWatts ?? 150;
-    $('s-energy-rate').value = (state.settings.defaultEnergyRate ?? 0.30).toFixed(2);
-    if (!$('s-work-from').options.length) {
-      for (let h = 0; h <= 24; h++) {
-        if (h < 24) $('s-work-from').add(new Option(`${h}:00`, String(h)));
-        if (h > 0) $('s-work-to').add(new Option(`${h}:00`, String(h)));
-      }
-    }
-    $('s-work-from').value = String(state.settings.workFrom ?? 8);
-    $('s-work-to').value = String(state.settings.workTo ?? 20);
-    $('s-theme').value = ['light', 'dark', 'auto'].includes(state.settings.theme) ? state.settings.theme : 'auto';
-    if ($('s-sound-feedback')) $('s-sound-feedback').value = String(state.settings.soundFeedback !== false);
-    if ($('s-qr-label-format')) $('s-qr-label-format').value = state.settings.qrLabelFormat || '50x30';
-    $('s-compress-photos').value = String(state.settings.compressPhotos !== false);
-    $('s-hide-wip-client').value = String(state.settings.hideWipInClientMode !== false);
-    if ($('s-gemini-api-key')) $('s-gemini-api-key').value = state.settings.geminiApiKey || '';
-    if ($('s-gemini-model')) $('s-gemini-model').value = (typeof DriveSync.normalizeGeminiModel === 'function' ? DriveSync.normalizeGeminiModel(state.settings.geminiModel) : (state.settings.geminiModel || 'gemini-3.5-flash-lite'));
-    if ($('s-whatsapp-number')) $('s-whatsapp-number').value = state.settings.whatsappNumber || '';
-    if ($('s-catalog-subtitle')) $('s-catalog-subtitle').value = state.settings.catalogSubtitle || '';
-    if ($('s-public-catalog-token')) $('s-public-catalog-token').value = state.settings.publicCatalogToken || '';
-
-    Accesso.aggiornaPannello();
-
-    renderPrintersSettingsList();
-    $('drive-progress').textContent = state.settings.lastSyncAt
-      ? 'Ultimo sync: ' + new Date(state.settings.lastSyncAt).toLocaleString('it-IT')
-      : '';
-    updateSyncStatusUI();
-    updateSettingsStatusStrip();
-    refreshStorageQuotaInfo();
-  }
-
-  async function refreshStorageQuotaInfo() {
-    const box = $('settings-storage-quota');
-    if (!box || typeof Platform.getStorageEstimate !== 'function') return;
-    const est = await Platform.getStorageEstimate();
-    if (!est || !est.quota) {
-      box.classList.add('hidden');
-      return;
-    }
-    const pct = Math.min(100, Math.round((est.usage / est.quota) * 1000) / 10);
-    const persistLbl = est.persisted === true ? ' · Persistente' : est.persisted === false ? ' · Temporaneo' : '';
-    box.textContent = `Spazio dispositivo: ${formatBytes(est.usage)} usati su ${formatBytes(est.quota)} (${pct}%)${persistLbl}`;
-    box.classList.remove('hidden');
-  }
-
-  function eventiSchedeImpostazioni() {
-    const sTabs = $('settings-tabs');
-    if (sTabs) {
-      sTabs.addEventListener('click', (e) => {
-        const b = e.target.closest('button[data-settings-tab]');
-        if (b) switchSettingsTab(b.dataset.settingsTab);
-      });
-    }
-
-    const onb = $('onboarding-banner');
-    if (onb) {
-      onb.addEventListener('click', (e) => {
-        const step = e.target.closest('button[data-onb-tab]');
-        if (step) {
-          A.switchView('settings');
-          switchSettingsTab(step.dataset.onbTab);
-        }
-      });
-    }
-    const onbDismiss = $('btn-onboarding-dismiss');
-    if (onbDismiss) {
-      onbDismiss.addEventListener('click', async () => {
-        state.settings.onboardingDismissed = true;
-        await saveSettings();
-        renderOnboardingBanner();
-      });
-    }
-  }
-
   function eventiDrive() {
     // Settings: Google Drive Link Sync
-    $('s-drive-folder-url').addEventListener('input', validateFolderUrlField);
+    $('s-drive-folder-url').addEventListener('input', controllaCartella);
     $('btn-open-drive-folder').addEventListener('click', () => {
-      const fid = DriveSync.parseFolderId($('s-drive-folder-url').value.trim());
+      const fid = DriveSync.parseFolderId(state.settings.driveFolderUrl);
       if (fid) window.open(`https://drive.google.com/drive/folders/${fid}`, '_blank', 'noopener');
-      else showToast('Incolla prima un link valido di una cartella Google Drive.', 'info');
-    });
-
-    $('sync-engine-tabs').addEventListener('click', async (e) => {
-      const btn = e.target.closest('button[data-engine]');
-      if (!btn) return;
-      state.settings.syncEngine = btn.dataset.engine;
-      switchSyncEngineUI(btn.dataset.engine);
-      await saveSettings();
     });
 
     $('btn-copy-apps-script').addEventListener('click', async () => {
-      const scriptSrc = typeof DriveSync.buildAppsScriptForSettings === 'function'
-        ? DriveSync.buildAppsScriptForSettings(state.settings)
-        : DriveSync.APPS_SCRIPT_TEMPLATE;
+      // Il link scritto adesso, anche se non è ancora salvato: lo script si lega a quella cartella e non ne apre altre
+      const link = $('s-drive-folder-url').value.trim();
+      if (!DriveSync.parseFolderId(link)) {
+        A.vaiImpostazione('s-drive-folder-url');
+        showToast('Incolla prima il link della cartella di Drive: lo script funzionerà solo lì dentro.', 'error');
+        return;
+      }
+      const scriptSrc = DriveSync.buildAppsScriptForSettings(Object.assign({}, state.settings, { driveFolderUrl: link }));
       await navigator.clipboard.writeText(scriptSrc);
-      const hasPinned = !!DriveSync.parseFolderId(state.settings && state.settings.driveFolderUrl);
-      showToast(
-        hasPinned
-          ? 'Script v9.8.0 copiato con ALLOWED_FOLDER_ID precompilato! Incollalo su script.google.com.'
-          : 'Script v9.8.0 copiato! Imposta SECRET_KEY e ALLOWED_FOLDER_ID su script.google.com.',
-        'success'
-      );
+      const versione = (/BRIDGE_VERSION = '([\d.]+)'/.exec(scriptSrc) || ['', ''])[1];
+      showToast(`Script v${versione} copiato. Incollalo su script.google.com e salva. ${state.settings.bridgeSecret ? 'Poi esegui "autorizzaEmail" e pubblica la nuova versione.' : 'Scrivi la tua SECRET_KEY, poi pubblicalo come app web.'}`, 'success');
     });
 
-    const onAutoSyncSettingChange = async () => {
-      state.settings.autoSyncEnabled = $('s-autosync-enabled').value === 'true';
-      state.settings.pollIntervalSeconds = parseInt($('s-poll-interval').value, 10) || 0;
+    $('s-autosync-enabled').addEventListener('change', async (e) => {
+      state.settings.autoSyncEnabled = e.target.checked;
       await saveSettings();
       A.setupAutoSyncScheduler();
-      showToast(state.settings.autoSyncEnabled ? 'Auto-Sync in background attivato.' : 'Auto-Sync disattivato (solo manuale).', 'info');
-    };
-    $('s-autosync-enabled').addEventListener('change', onAutoSyncSettingChange);
-    $('s-poll-interval').addEventListener('change', onAutoSyncSettingChange);
+    });
+    $('s-poll-interval').addEventListener('change', async (e) => {
+      state.settings.pollIntervalSeconds = parseInt(e.target.value, 10) || 0;
+      await saveSettings();
+      A.setupAutoSyncScheduler();
+    });
+    $('s-drive-sync-media').addEventListener('change', async (e) => {
+      const servono = A.fileDaTenere(e.target.value);
+      await saveSettings();
+      if (servono) await markPendingSync();
+    });
 
     $('btn-copy-invite').addEventListener('click', async () => {
-      A.readSyncFieldsIntoSettings();
-      await saveSettings();
+      if (!DriveSync.isConfigured(state.settings)) { showToast('Prima collega Google Drive: il codice invito serve a entrare lì.', 'info', { label: 'Apri', onClick: () => A.switchSettingsTab('drive') }); return; }
       try {
         const code = DriveSync.encodeTeamInvite(state.settings);
         await navigator.clipboard.writeText(code);
@@ -458,14 +280,12 @@
     });
 
     $('btn-export-team-config').addEventListener('click', async () => {
-      A.readSyncFieldsIntoSettings();
-      await saveSettings();
       if (!DriveSync.parseFolderId(state.settings.driveFolderUrl) || !(state.settings.bridgeUrl || '').trim()) {
-        showToast('Configura prima link Google Drive e URL Bridge Apps Script.', 'error');
+        showToast('Prima collega Google Drive.', 'error', { label: 'Apri', onClick: () => A.switchSettingsTab('drive') });
         return;
       }
       if (!state.settings.teamPwdAt) {
-        showToast('Prima crea la password del team, qui sopra in Accesso. Serve lo script Google v9.8.0.', 'error');
+        showToast('Prima crea la password del team, qui sopra.', 'error');
         return;
       }
       const src = DriveSync.generateTeamConfigSource(state.settings);
@@ -482,11 +302,11 @@
 
     $('btn-apply-invite').addEventListener('click', async () => {
       const code = $('s-invite-code-input').value.trim();
-      if (!code) { showToast('Incolla prima un Codice Invito Team (PVTEAM-1-...).', 'info'); return; }
+      if (!code) { showToast('Incolla prima il codice invito. Comincia con PVTEAM-1.', 'info'); return; }
       try {
         const cfg = DriveSync.decodeTeamInvite(code);
         if (!Platform.isExtension && cfg.syncEngine === 'oauth') {
-          showToast('Questo codice usa Google OAuth (solo estensione PC). Dal PC passa a Bridge Apps Script e genera un nuovo Codice Invito Team.', 'error');
+          showToast('Questo codice viene dalla vecchia estensione. Fattene mandare uno nuovo.', 'error');
           return;
         }
         const prevFolderId = DriveSync.parseFolderId(state.settings.driveFolderUrl);
@@ -509,43 +329,43 @@
           await DriveSync.resetLocalDriveFileLinks().catch((err) => window.PVRegistro.scrivi('Sincronizzazione', err));
         }
         await saveSettings();
-        populateSettingsForm();
+        A.populateSettingsForm({ forza: true });
         A.setupAutoSyncScheduler();
         $('s-invite-code-input').value = '';
         if (Accesso.inSospeso()) { Accesso.collega(prima); return; }
-        showToast('Codice Invito applicato! Sincronizzazione immediata in corso...', 'success');
+        showToast('Codice accettato. Scarico i dati del team…', 'success');
         await A.runDriveSyncFlow({ forcedEngine: cfg.syncEngine, silent: false, checkMetaFirst: false });
       } catch (err) { showToast(err.message, 'error'); }
     });
 
-    $('btn-save-sync-config').addEventListener('click', async () => {
-      A.readSyncFieldsIntoSettings();
-      state.settings.syncEngine = 'bridge';
-      await saveSettings();
-      A.setupAutoSyncScheduler();
-      showToast('Configurazione Drive Bridge salvata.', 'success');
-    });
-
+    // Salva cartella, indirizzo e chiave, prova che rispondano e, la prima volta, scarica subito i dati
     $('btn-test-bridge').addEventListener('click', async () => {
+      const b = $('btn-test-bridge');
+      const primaVolta = !DriveSync.isConfigured(state.settings);
+      const manca = !DriveSync.parseFolderId($('s-drive-folder-url').value) ? ['s-drive-folder-url', 'Manca il link della cartella di Drive.']
+        : !/^https:\/\/script\.google\.com\//.test($('s-bridge-url').value.trim()) ? ['s-bridge-url', 'Manca l\'indirizzo dello script: comincia con https://script.google.com.']
+          : !$('s-bridge-secret').value.trim() ? ['s-bridge-secret', 'Manca la chiave dello script.'] : null;
+      if (manca) { showToast(manca[1], 'error'); $(manca[0]).focus(); return; }
       A.readSyncFieldsIntoSettings();
       state.settings.syncEngine = 'bridge';
       await saveSettings();
+      A.populateSettingsForm({ forza: true });
+      A.setupAutoSyncScheduler();
+      b.disabled = true;
       try {
-        A.setSyncProgress('Test connessione alla cartella Google Drive...', 40);
+        A.setSyncProgress('Provo il collegamento…', 40);
         const res = await DriveSync.testBridge(state.settings);
-        A.setSyncProgress(`✓ Connesso alla cartella "${res.folderName}"!`, 100);
-        setTimeout(() => $('sync-progress-wrap').classList.add('hidden'), 1800);
+        A.setSyncProgress(`Collegato alla cartella "${res.folderName}".`, 100);
+        setTimeout(() => { $('sync-progress-wrap').classList.add('hidden'); A.statiImpostazioni(); }, 1800);
         const bInfo = DriveSync.describeBridgeInfo(res);
         A.renderBridgeVersionStatus(bInfo);
         Accesso.dopoSync(bInfo).catch((err) => console.warn('[PartVault] Chiave del dispositivo:', err));
-        showToast(`Connessione riuscita! Cartella: "${res.folderName}" · Bridge v${bInfo.version}${res.geminiEnabled ? ' · Gemini AI' : ''}${res.publicCatalogEnabled ? ' · Vetrina Clienti' : ''}`, 'success');
-        if (!bInfo.upToDate) {
-          setTimeout(() => showToast(`Lo script Bridge è alla v${bInfo.version}: copia e pubblica lo script v${bInfo.requiredVersion} ${bInfo.hasSecurityHardening ? 'per usare la password del team' : 'per usare la password del team e "Ricostruisci revisioni da Drive"'}.`, 'info'), 900);
-        }
+        showToast(`Collegato alla cartella "${res.folderName}".${bInfo.upToDate ? '' : ` C'è uno script più recente, il ${bInfo.requiredVersion}: copialo da qui e pubblicalo.`}`, bInfo.upToDate ? 'success' : 'info');
+        if (primaVolta) await A.runDriveSyncFlow({ forcedEngine: 'bridge', silent: true, checkMetaFirst: false });
       } catch (err) {
         A.setSyncProgress('Errore: ' + err.message, null);
         showToast(err.message, 'error');
-      }
+      } finally { b.disabled = false; A.statiImpostazioni(); }
     });
 
     if ($('btn-rebuild-revisions')) {
@@ -560,19 +380,14 @@
         } catch (e) {}
         $('s-device-label').value = getDeviceLabel();
         if (DriveSync.isDeviceKey(state.settings.bridgeSecret)) DriveSync.renameDevice(state.settings, getDeviceLabel()).catch((err) => console.warn('[PartVault] Nome del dispositivo non inviato:', err.message));
-        showToast(`Nome dispositivo: ${getDeviceLabel()}`, 'success');
+        A.statiImpostazioni();
       });
     }
     if ($('btn-show-relabels')) {
       $('btn-show-relabels').addEventListener('click', () => { A.showRelabelNotices(true).catch((err) => window.PVRegistro.scrivi('Etichette', err)); });
     }
 
-    $('btn-run-bridge-sync').addEventListener('click', async () => {
-      A.readSyncFieldsIntoSettings();
-      state.settings.syncEngine = 'bridge';
-      await saveSettings();
-      await A.runDriveSyncFlow({ forcedEngine: 'bridge', silent: false, checkMetaFirst: false });
-    });
+    $('btn-run-bridge-sync').addEventListener('click', () => A.runDriveSyncFlow({ forcedEngine: 'bridge', silent: false, checkMetaFirst: false }));
   }
 
   function eventiPreferenze() {
@@ -592,42 +407,9 @@
         await saveSettings();
         applyThemeAndBrand();
         await markPendingSync();
-        showToast('Logo predefinito PartVault ripristinato.', 'info');
+        A.segnaSalvato($('btn-upload-logo'));
       });
     }
-
-    $('btn-save-general').addEventListener('click', async () => {
-      state.settings.companyName = $('s-company').value.trim() || 'PartVault Studio';
-      state.settings.operatorName = $('s-operator').value.trim() || 'Operatore';
-      state.settings.idFormat = $('s-id-format').value;
-      const wearVal = parseFloat($('s-printer-wear').value);
-      const wattsVal = parseFloat($('s-printer-watts').value);
-      const energyVal = parseFloat($('s-energy-rate').value);
-      const daOra = Number($('s-work-from').value);
-      const aOra = Number($('s-work-to').value);
-      if (daOra >= aOra) { showToast('L\'orario di officina deve finire dopo l\'inizio.', 'error'); $('s-work-to').focus(); return; }
-      state.settings.workFrom = daOra;
-      state.settings.workTo = aOra;
-      state.settings.defaultFilamentRate = parseFloat($('s-default-rate').value) || 22;
-      state.settings.defaultPrinterWear = !isNaN(wearVal) && wearVal >= 0 ? wearVal : 1.2;
-      state.settings.defaultPrinterWatts = !isNaN(wattsVal) && wattsVal >= 0 ? wattsVal : 150;
-      state.settings.defaultEnergyRate = !isNaN(energyVal) && energyVal >= 0 ? energyVal : 0.30;
-      state.settings.theme = $('s-theme').value;
-      if ($('s-qr-label-format')) state.settings.qrLabelFormat = $('s-qr-label-format').value || '50x30';
-      state.settings.compressPhotos = $('s-compress-photos').value === 'true';
-      state.settings.hideWipInClientMode = $('s-hide-wip-client').value === 'true';
-      if ($('s-sound-feedback')) state.settings.soundFeedback = $('s-sound-feedback').value === 'true';
-      if ($('s-gemini-api-key')) state.settings.geminiApiKey = $('s-gemini-api-key').value.trim();
-      if ($('s-gemini-model')) state.settings.geminiModel = (typeof DriveSync.normalizeGeminiModel === 'function' ? DriveSync.normalizeGeminiModel($('s-gemini-model').value) : ($('s-gemini-model').value || 'gemini-3.5-flash-lite'));
-      if ($('s-whatsapp-number')) state.settings.whatsappNumber = $('s-whatsapp-number').value.trim();
-      if ($('s-catalog-subtitle')) state.settings.catalogSubtitle = $('s-catalog-subtitle').value.trim();
-      if ($('s-public-catalog-token')) state.settings.publicCatalogToken = $('s-public-catalog-token').value.trim();
-      state.settings.studioSettingsUpdatedAt = new Date().toISOString();
-      await saveSettings();
-      await markPendingSync();
-      A.pvNotify(); // tariffe e orari cambiano anche i conti in Dashboard e Ordini
-      showToast('Preferenze e tariffe salvate e sincronizzate con il team.', 'success');
-    });
 
     if ($('btn-test-gemini')) {
       $('btn-test-gemini').addEventListener('click', async () => {
@@ -638,7 +420,7 @@
             const btn = $('btn-test-gemini');
             const stEl = $('s-gemini-status');
             btn.disabled = true;
-            btn.textContent = 'Verifica Team…';
+            btn.textContent = 'Provo…';
             try {
               const pingRes = await DriveSync.testBridge(state.settings);
               state.settings.geminiModel = model;
@@ -664,7 +446,7 @@
         const btn = $('btn-test-gemini');
         const stEl = $('s-gemini-status');
         btn.disabled = true;
-        btn.textContent = 'Verifica…';
+        btn.textContent = 'Provo…';
         try {
           const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
           const res = await fetch(url, {
@@ -698,7 +480,7 @@
 
   // Per gli altri file
   Object.assign(A, {
-    appendPrintBrandBlock, applyThemeAndBrand, eventiDrive, eventiPreferenze, eventiSchedeImpostazioni, loadSettings, populateSettingsForm,
-    queueDriveFileDeletions, renderOnboardingBanner, saveSettings, switchSettingsTab, updateSettingsStatusStrip, updateSyncStatusUI
+    appendPrintBrandBlock, applyThemeAndBrand, controllaCartella, eventiDrive, eventiPreferenze, loadSettings, queueDriveFileDeletions, saveSettings,
+    updateSyncStatusUI
   });
 })();

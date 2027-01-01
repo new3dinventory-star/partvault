@@ -6,7 +6,7 @@
   'use strict';
   const A = window.PVInterno;
   const {
-    $, state, ATT, buildStandardFilename, closeModal, debounce, downloadAssetFile, editorFilenameFor, findFilamentById, findPrinterById,
+    $, state, ATT, buildStandardFilename, closeModal, debounce, downloadAssetFile, editorFilenameFor, el, findFilamentById, findPrinterById,
     formatBytes, formatMoney, formatPrinterBed, formatPrintTime, getActivePrinters, getActiveQueueJobs, getDefaultPrinter, getDeviceLabel,
     getPartMaterial, getPhotoUrl, is3DPreviewable, isF3DFile, leggiCampi, markPendingSync, newRevisionId, nextRevisionLabel, normalizePrinterBed,
     normalizePrintTimeInputs, open3DViewerForBlob, open3DViewerForFileId, openClientModal, openF3DPreviewForBlob, openF3DPreviewForFileId,
@@ -30,6 +30,13 @@
       state.settings.editorQuickMode = isQuick;
       Platform.setStorage('settings', state.settings);
     }
+  }
+
+  // Dal telefono un progetto nuovo comincia dalla foto: poi nome e marca, il resto si completa quando si vuole.
+  // Resta "In revisione" anche aprendo tutti i campi: in vetrina ci va solo quando qualcuno preme "Definitivo".
+  function schedaBreve(si) {
+    $('editor-modal').classList.toggle('breve', si);
+    if (si) setEditorStatus('Da sistemare');
   }
 
   // ---------- Part Editor (v3.0: .3mf Auto-Import, Real Cost, Revisions, Stock, 3D) ----------
@@ -292,6 +299,7 @@
     const bCode = brand ? A.previewBrandCode(brand) : 'GEN';
     const mCode = A.previewModelCode(brand, model);
 
+    $('editor-modal').classList.toggle('senza-marca', !brand);
     if (!state.editingPartId || forceRegen) {
       $('f-id').value = A.generateReadablePartId(brand, model);
       $('btn-regen-id').classList.add('hidden');
@@ -536,7 +544,7 @@
     const defWatts = defPrn ? defPrn.watts : (state.settings.defaultPrinterWatts ?? 150);
     $('f-filament-rate').value = state.settings.defaultFilamentRate ?? 22;
     $('f-printer-watts').value = defWatts;
-    $('f-energy-rate').value = (state.settings.defaultEnergyRate ?? 0.30).toFixed(2);
+    $('f-energy-rate').value = String(state.settings.defaultEnergyRate ?? 0.30);
     $('editor-wear-info-tag').textContent = defPrn
       ? `${defPrn.name}: ${defWatts}W · Usura ${formatMoney(defWear)}`
       : `Usura base: ${formatMoney(defWear)} / stampa`;
@@ -699,17 +707,28 @@
     recomputeEditorFilenames();
     normalizePrintTimeInputs();
     state.editorBase = partId ? fotografaScheda() : null;
-    $('btn-calc-cost').classList.remove('btn-calc-stale');
+    riconosciCosti(sourceId ? state.parts.find((x) => x.id === sourceId) : null);
+    updateEditorEconomics();
     updateEditorBedFitBadge();
     // v9.3.10: Creazione rapida automatica in 2 tempi per i nuovi ricambi (modifica = vista completa, salvo preferenza esplicita)
     const isBrandNewPart = !partId && !duplicateFromId;
     const autoQuick = state.settings.editorQuickMode === true || (isBrandNewPart && state.settings.editorQuickMode !== false);
     applyEditorQuickMode(autoQuick, false);
+    const breve = isBrandNewPart && window.matchMedia('(max-width: 760px)').matches;
+    $('editor-modal').classList.remove('breve');
+    if (breve) {
+      schedaBreve(true);
+      // La marca entra nel codice e nell'etichetta: di corsa non ci si accorge che era già scritta, quindi si sceglie
+      A.brandCombo.setValue('');
+      syncModelComboboxForBrand('');
+      updateCodeBreakdownAndAutoId(true);
+      setEditorDirty(false);
+    }
     switchEditorTab('general');
     openModal('editor-modal');
     const drawerBody = $('part-form');
     if (drawerBody) drawerBody.scrollTop = 0;
-    setTimeout(() => $('f-name').focus(), 40);
+    if (!breve) setTimeout(() => $('f-name').focus(), 40); // con la tastiera aperta la foto non si vedrebbe
   }
 
   async function requestCloseEditor() {
@@ -748,7 +767,8 @@
     const marEl = $('editor-margin-display');
     const hrEl = $('editor-hourly-display');
 
-    totEl.textContent = totCost !== null ? `Costo Prod.: ${formatMoney(totCost)}` : 'Costo Prod.: —';
+    totEl.textContent = totCost !== null ? `Costo ${formatMoney(totCost)}` : 'Costo —';
+    mostraConto();
 
     // Visual 5-segment cost breakdown bar (Mat + Corr + Usura + Ferr + Manod)
     const cbWrap = $('cost-breakdown-wrap');
@@ -929,6 +949,7 @@
       if (d.note && !$('f-notes').value.trim()) $('f-notes').value = d.note;
     }
     state.editorMisure = Object.assign({ n: d.nome }, d.misure);
+    schedaBreve(false); // arriva già con misure, file e costi
     await addGenericFilesToEditor('attachment', [d.file]);
     if (!state.editorPhotos.length) {
       try {
@@ -937,7 +958,7 @@
         await addPhotosToEditor([new File([png], 'render_3d.png', { type: 'image/png' })], '3mf-auto');
       } catch { /* la foto si può aggiungere dopo */ }
     }
-    computeAutoFilamentAndEnergyCost(true);
+    ricalcolaCosti(true);
     disegnaMisure();
     aggiornaContoPiatto();
     updateEditorBedFitBadge();
@@ -970,26 +991,73 @@
   }
   const minutiPerPezzo = () => PZ.perPezzo(Object.assign({ printTimeMinutes: parseEditorPrintMinutes() }, leggiPiatto()));
 
-  // Corrente e usura di un pezzo. L'usura è per stampata: a piatto pieno si divide tra i pezzi.
-  function costiDaiTempi() {
+  // Filamento, corrente e usura di un pezzo con i valori di adesso. L'usura è per stampata: a piatto pieno si divide.
+  function costiCalcolati() {
     const pr = findPrinterById($('f-printer-id').value);
+    const kg = parseFloat($('f-filament-rate').value) || (state.settings.defaultFilamentRate ?? 22);
     const watt = parseFloat($('f-printer-watts').value) || (state.settings.defaultPrinterWatts ?? 150);
     const tariffa = parseFloat($('f-energy-rate').value) || (state.settings.defaultEnergyRate ?? 0.30);
     const kwh = minutiPerPezzo() / 60 * watt / 1000;
     const base = Number(pr ? pr.wearCost : (state.settings.defaultPrinterWear ?? 1.2)) || 0;
-    return { kwh, corrente: kwh * tariffa, usura: base / (leggiPiatto().platePieces || 1) };
+    return { filamento: (parseFloat($('f-weight').value) || 0) / 1000 * kg, kwh, corrente: kwh * tariffa, usura: base / (leggiPiatto().platePieces || 1) };
   }
-  // Se corrente e usura erano quelle calcolate, seguono il piatto; se le hai scritte tu, restano le tue.
-  function seguiIlPiatto(prima) {
-    const ora = costiDaiTempi();
-    const eraMio = (id, v) => $(id).value !== '' && Math.abs(parseFloat($(id).value) - v) > 0.011;
-    if (ora.kwh > 0 && !eraMio('f-power-cost', prima.corrente)) {
-      $('f-power-kwh').value = ora.kwh.toFixed(2);
-      $('f-power-cost').value = ora.corrente.toFixed(2);
+  // I tre costi che l'app calcola restano calcolati finché non li scrivi tu: seguono peso, filamento, tempi, piatto e
+  // stampante. Fino alla 11.6.0 il filamento faceva eccezione, e poteva restare fuori dal totale senza dirlo.
+  const aMano = new Set();
+  const COSTI = { 'f-cost': 'filamento', 'f-power-cost': 'corrente', 'f-wear-cost': 'usura' };
+  const diverso = (id, v) => $(id).value !== '' && Math.abs(parseFloat($(id).value) - v) > 0.011;
+  function seguiCosti() {
+    const ora = costiCalcolati();
+    if (!aMano.has('f-cost')) $('f-cost').value = ora.filamento > 0 ? ora.filamento.toFixed(2) : '';
+    if (!aMano.has('f-power-cost')) {
+      $('f-power-kwh').value = ora.kwh > 0 ? ora.kwh.toFixed(2) : '';
+      $('f-power-cost').value = ora.kwh > 0 ? ora.corrente.toFixed(2) : '';
     }
-    if (!eraMio('f-wear-cost', prima.usura)) $('f-wear-cost').value = ora.usura.toFixed(2);
+    if (!aMano.has('f-wear-cost')) $('f-wear-cost').value = ora.usura.toFixed(2);
     aggiornaContoPiatto();
     updateEditorEconomics();
+  }
+  /** Aprendo una scheda: quello che non torna con il calcolo lo ha scritto qualcuno, e resta com'è. */
+  function riconosciCosti(part) {
+    aMano.clear();
+    if (!part) return;
+    const ora = costiCalcolati();
+    for (const [id, k] of Object.entries(COSTI)) if (diverso(id, ora[k])) aMano.add(id);
+    const scritto = (v) => v !== '' && v !== null && v !== undefined;
+    if (!scritto(part.powerCost) && !scritto(part.wearCost)) { // schede vecchie: un costo macchina solo, che ha già dentro l'usura
+      if (scritto(part.machineCost)) { aMano.add('f-power-cost'); aMano.add('f-wear-cost'); }
+    } else {
+      if (!scritto(part.wearCost)) aMano.add('f-wear-cost'); // tolta apposta
+      if ($('f-cost').value === '' && ora.filamento > 0) $('f-cost').value = ora.filamento.toFixed(2);
+    }
+  }
+  /** È cambiato il filamento: la sua tariffa vale anche se prima il costo era scritto a mano. */
+  function tariffaFilamento(kg) {
+    if (kg !== null) $('f-filament-rate').value = String(kg);
+    aMano.delete('f-cost');
+    seguiCosti();
+  }
+  // Cosa c'è dentro al costo, sempre in vista: se manca il filamento si legge
+  function mostraConto() {
+    const box = $('editor-conto');
+    const v = (id) => parseFloat($(id).value) || 0;
+    const voci = [['filamento', v('f-cost')], ['corrente', v('f-power-cost')], ['usura', v('f-wear-cost')], ['ferramenta', v('f-hardware-cost')], ['manodopera', v('f-labor-cost')]].filter((x) => x[1] > 0);
+    const ora = costiCalcolati();
+    const manca = $('f-cost').value === '' && !v('f-weight') && (minutiPerPezzo() > 0 || $('f-price').value !== '');
+    const suo = aMano.has('f-cost') && ora.filamento > 0 && diverso('f-cost', ora.filamento);
+    const testo = voci.map((x) => `${x[0]} ${formatMoney(x[1])}`).join(', ');
+    box.replaceChildren();
+    if (voci.length > 1 || voci.some((x) => x[0] !== 'usura')) box.append(testo.charAt(0).toUpperCase() + testo.slice(1) + '.');
+    if (manca) box.append(el('strong', '', ' Manca il peso: il filamento non è contato.'));
+    if (suo) {
+      box.append(` Il filamento è scritto a mano: con ${$('f-weight').value} g sarebbero ${formatMoney(ora.filamento)}. `);
+      const b = el('button', 'link-testo', 'Usa il calcolo');
+      b.type = 'button';
+      b.addEventListener('click', () => { setEditorDirty(true); tariffaFilamento(null); });
+      box.append(b);
+    }
+    box.classList.toggle('is-avviso', manca);
+    box.classList.toggle('hidden', !box.textContent);
   }
 
   function stimaPezziPiatto() {
@@ -1022,7 +1090,6 @@
     }
     el.textContent = testo;
     el.classList.toggle('is-avviso', avviso);
-    A.costiPrima = costiDaiTempi();
   }
 
   // "4 pezzi in 1h 40m"
@@ -1041,6 +1108,7 @@
     } else if ($('f-power-kwh').value === '') {
       $('f-power-cost').value = '';
     }
+    if ($('f-power-kwh').value === '') aMano.delete('f-power-cost'); else aMano.add('f-power-cost');
     updateEditorEconomics();
   }
 
@@ -1054,61 +1122,31 @@
     const pr = findPrinterById(printerId);
     const watts = pr ? pr.watts : (state.settings.defaultPrinterWatts ?? 150);
     const wear = pr ? pr.wearCost : (state.settings.defaultPrinterWear ?? 1.2);
-    const eRate = parseFloat($('f-energy-rate').value) || (state.settings.defaultEnergyRate ?? 0.30);
 
     $('f-printer-watts').value = String(watts);
-    $('f-wear-cost').value = (Number(wear) / (leggiPiatto().platePieces || 1)).toFixed(2);
     $('editor-wear-info-tag').textContent = pr
       ? `${pr.name} (${formatPrinterBed(pr, true)}): ${watts}W · Usura ${formatMoney(wear)}`
       : `Usura base: ${formatMoney(wear)} / stampa`;
     updateEditorBedFitBadge();
 
-    aggiornaContoPiatto();
-
-    if (recalculateEnergy) {
-      const mins = minutiPerPezzo();
-      if (mins > 0 && watts > 0) {
-        const kwh = (mins / 60) * (watts / 1000);
-        $('f-power-kwh').value = kwh.toFixed(2);
-        $('f-power-cost').value = (kwh * eRate).toFixed(2);
-      }
-      setEditorDirty(true);
-    }
-    updateEditorEconomics();
+    // Cambiare stampante cambia consumo e usura: si ricalcolano tutti e due
+    aMano.delete('f-wear-cost');
+    if (recalculateEnergy) { aMano.delete('f-power-cost'); setEditorDirty(true); }
+    seguiCosti();
   }
 
-  function computeAutoFilamentAndEnergyCost(silent = false) {
-    const w = parseFloat($('f-weight').value);
-    const fRate = parseFloat($('f-filament-rate').value) || (state.settings.defaultFilamentRate ?? 22);
-    const watts = parseFloat($('f-printer-watts').value) || (state.settings.defaultPrinterWatts ?? 150);
-    const eRate = parseFloat($('f-energy-rate').value) || (state.settings.defaultEnergyRate ?? 0.30);
-    const mins = minutiPerPezzo();
-    let updated = [];
-
-    if (!isNaN(w) && w > 0 && fRate > 0) {
-      const matC = ((w / 1000) * fRate).toFixed(2);
-      $('f-cost').value = matC;
-      updated.push(`Mat € ${matC}`);
+  // "Calcola": rimette i valori calcolati al posto di quelli scritti a mano. L'usura scritta a mano resta.
+  function ricalcolaCosti(silent = false) {
+    const ora = costiCalcolati();
+    if (!ora.filamento && !ora.kwh) {
+      if (!silent) showToast('Scrivi il peso o il tempo di stampa.', 'info');
+      return;
     }
-    if (mins > 0 && watts > 0) {
-      const kwh = (mins / 60) * (watts / 1000);
-      const powC = kwh * eRate;
-      $('f-power-kwh').value = kwh.toFixed(2);
-      $('f-power-cost').value = powC.toFixed(2);
-      updated.push(`Corr ${kwh.toFixed(2)} kWh (€ ${powC.toFixed(2)})`);
-    }
-    if ($('f-wear-cost').value === '') {
-      const defWear = costiDaiTempi().usura;
-      $('f-wear-cost').value = defWear.toFixed(2);
-      updated.push(`Usura € ${defWear.toFixed(2)}`);
-    }
-    if (updated.length > 0) {
-      setEditorDirty(true);
-      updateEditorEconomics();
-      if (!silent) showToast('Calcolato: ' + updated.join(' · '), 'success');
-    } else if (!silent) {
-      showToast('Inserisci Peso (g) o Tempo di stampa per calcolare.', 'info');
-    }
+    if (ora.filamento) aMano.delete('f-cost');
+    if (ora.kwh) aMano.delete('f-power-cost');
+    seguiCosti();
+    setEditorDirty(true);
+    if (!silent) showToast(`Calcolato: ${[ora.filamento ? `filamento ${formatMoney(ora.filamento)}` : '', ora.kwh ? `corrente ${formatMoney(ora.corrente)}` : ''].filter(Boolean).join(', ')}.`, 'success');
   }
 
   async function addPhotosToEditor(fileList, sourceLabel = '') {
@@ -1170,9 +1208,7 @@
         filled.push(`${meta.weightGrams} g`);
       }
       if (meta.platePieces && !leggiPiatto().platePieces) {
-        const prima = costiDaiTempi();
         scriviPiatto(meta);
-        seguiIlPiatto(prima);
         filled.push(`Piatto da ${testoPiatto(meta)}`);
       }
       if (meta.printTimeMinutes && parseEditorPrintMinutes() === 0) {
@@ -1200,12 +1236,7 @@
         filled.push('Anteprima PNG');
       }
 
-      // Auto-fill Material, Power (kWh/€) & Printer Wear if currently empty
-      if (!$('f-cost').value && !$('f-power-cost').value) {
-        computeAutoFilamentAndEnergyCost(true);
-      } else {
-        updateEditorEconomics();
-      }
+      seguiCosti();
 
       if (filled.length > 0) {
         setEditorDirty(true);
@@ -1250,6 +1281,7 @@
   async function addGenericFilesToEditor(kind, fileList) {
     const files = Array.from(fileList || []);
     if (files.length === 0) return;
+    schedaBreve(false);
     const targetArr = kind === 'asset' ? state.editorAssets : state.editorAttachments;
     const prefix = kind === 'asset' ? 'as' : 'fl';
 
@@ -1790,7 +1822,7 @@
   }
 
   async function deletePartById(targetId, { fromEditor = false } = {}) {
-    if (!targetId) return false;
+    if (!targetId || !A.puoEliminare()) return false;
     const partObj = await PartDB.getPart(targetId);
     const mediaTotal = partObj
       ? (partObj.photos || []).length + (partObj.attachments || []).length + (partObj.assets || []).length
@@ -1800,12 +1832,11 @@
     const avvisoOrdini = aperti.length === 0 ? ''
       : aperti.length === 1 ? `\n\nC'è un ordine ancora aperto con questo progetto${aperti[0].client ? ` (${aperti[0].client})` : ''}: resterà negli Ordini, ma senza scheda.`
       : `\n\nCi sono ${aperti.length} ordini ancora aperti con questo progetto: resteranno negli Ordini, ma senza scheda.`;
+    const fine = await A.dovefinisce();
     const ok = await showConfirm({
-      title: 'Elimina Scheda e File su Drive',
-      message: (mediaTotal > 0
-        ? `Eliminare la scheda ${targetId} insieme ai suoi ${mediaTotal} file associati (verranno rimossi automaticamente anche da Google Drive)?`
-        : `Eliminare la scheda ${targetId} (verrà rimossa anche dal catalogo su Google Drive)?`) + avvisoOrdini,
-      okText: 'Elimina Tutto',
+      title: `Eliminare ${partObj && partObj.name ? partObj.name : targetId}?`,
+      message: `${targetId}${mediaTotal > 0 ? ` e ${mediaTotal === 1 ? 'il suo file' : `i suoi ${mediaTotal} file`}` : ''} non si vedrà più in PartVault. ${fine.frase}${avvisoOrdini}`,
+      okText: 'Elimina',
       danger: true
     });
     if (!ok) return;
@@ -1830,7 +1861,7 @@
 
     A.scheduleAutoSyncPush(7400);
 
-    showToast(`Scheda ${targetId} eliminata (pulizia Drive tra 7s).`, 'info', {
+    showToast(`${targetId} eliminato${fine.archivio ? ': resta in Progetti eliminati' : ''}.`, 'info', {
       label: 'Annulla',
       onClick: async () => {
         if (state.autoPushTimer) {
@@ -1928,18 +1959,24 @@
     });
 
     // Print Time + Real Production Cost listeners (Materiale + Corrente + Usura + Ferramenta + Manodopera)
-    ['f-print-h', 'f-print-m', 'f-cost', 'f-power-cost', 'f-wear-cost', 'f-hardware-cost', 'f-labor-cost', 'f-price'].forEach((id) => {
-      $(id).addEventListener('input', updateEditorEconomics);
+    ['f-weight', 'f-print-h', 'f-print-m', 'f-filament-rate', 'f-printer-watts'].forEach((id) => $(id).addEventListener('input', seguiCosti));
+    ['f-hardware-cost', 'f-labor-cost', 'f-price'].forEach((id) => $(id).addEventListener('input', updateEditorEconomics));
+    Object.keys(COSTI).forEach((id) => {
+      $(id).addEventListener('input', () => {
+        if ($(id).value === '' && !$(id).validity.badInput) aMano.delete(id); else aMano.add(id);
+        updateEditorEconomics();
+      });
+      $(id).addEventListener('change', () => { if ($(id).value === '') seguiCosti(); }); // svuotato: torna quello calcolato. Per non contarlo si scrive 0
     });
     $('f-power-kwh').addEventListener('input', updatePowerCostFromKwh);
     $('f-energy-rate').addEventListener('input', () => {
-      if ($('f-power-kwh').value !== '') updatePowerCostFromKwh();
+      if (aMano.has('f-power-cost') && $('f-power-kwh').value !== '') updatePowerCostFromKwh(); else seguiCosti();
     });
     $('btn-reset-wear-default').addEventListener('click', () => {
-      $('f-wear-cost').value = costiDaiTempi().usura.toFixed(2);
+      aMano.delete('f-wear-cost');
+      seguiCosti();
       setEditorDirty(true);
-      updateEditorEconomics();
-      showToast(`Usura stampante ripristinata a ${formatMoney(costiDaiTempi().usura)}.`, 'info');
+      showToast(`Usura riportata a ${formatMoney(costiCalcolati().usura)}.`, 'info');
     });
   }
 
@@ -1966,6 +2003,12 @@
     }
     if ($('part-form')) {
       $('part-form').addEventListener('invalid', (e) => {
+        // Un numero che non va bene in un campo che ora non si vede: si apre dove sta, sennò il browser si ferma in silenzio
+        if (!e.target.getClientRects().length) {
+          schedaBreve(false);
+          if (e.target.closest('[data-editor-adv]')) applyEditorQuickMode(false, false);
+          if (e.target.closest('#filament-calc-box')) $('filament-calc-box').classList.remove('hidden');
+        }
         const panel = e.target && e.target.closest && e.target.closest('[data-ed-panel]');
         if (!panel) return;
         const pKey = panel.dataset.edPanel;
@@ -2002,27 +2045,17 @@
 
     const campiPiatto = ['f-plate-pieces', 'f-plate-h', 'f-plate-m'];
     campiPiatto.forEach((id) => {
-      $(id).addEventListener('focus', () => { A.costiPrima = costiDaiTempi(); });
-      $(id).addEventListener('input', () => seguiIlPiatto(A.costiPrima || costiDaiTempi()));
+      $(id).addEventListener('input', seguiCosti);
       $(id).addEventListener('blur', () => { const p = leggiPiatto(); if (parseInt($('f-plate-m').value, 10) >= 60) scriviPiatto(p); });
     });
     $('btn-plate-stima').addEventListener('click', () => {
-      const prima = costiDaiTempi();
       $('f-plate-pieces').value = String(stimaPezziPiatto().n);
       setEditorDirty(true);
-      seguiIlPiatto(prima);
+      seguiCosti();
       $('f-plate-h').focus();
     });
 
-    $('btn-calc-cost').addEventListener('click', () => {
-      $('btn-calc-cost').classList.remove('btn-calc-stale');
-      computeAutoFilamentAndEnergyCost(false);
-    });
-    $('f-weight').addEventListener('input', () => {
-      if ($('f-weight').value !== '' && $('f-cost').value !== '') {
-        $('btn-calc-cost').classList.add('btn-calc-stale');
-      }
-    });
+    $('btn-calc-cost').addEventListener('click', () => ricalcolaCosti(false));
     $('price-mult-chips').addEventListener('click', (e) => {
       const chip = e.target.closest('button[data-mult]');
       if (!chip) return;
@@ -2034,6 +2067,7 @@
       $('f-price').value = (tot * parseFloat(chip.dataset.mult)).toFixed(2);
       setEditorDirty(true);
       updateEditorEconomics();
+      if ($('f-cost').value === '') showToast(`Questo prezzo non conta il filamento: scrivi il peso e premi di nuovo ${chip.textContent}.`, 'info');
     });
 
     $('part-form').addEventListener('input', () => setEditorDirty(true));
@@ -2082,16 +2116,7 @@
 
     const autoPowerOnTimeBlur = () => {
       normalizePrintTimeInputs();
-      aggiornaContoPiatto();
-      const mins = minutiPerPezzo();
-      if (mins > 0 && $('f-power-kwh').value === '' && $('f-power-cost').value === '') {
-        const watts = parseFloat($('f-printer-watts').value) || (state.settings.defaultPrinterWatts ?? 150);
-        const eRate = parseFloat($('f-energy-rate').value) || (state.settings.defaultEnergyRate ?? 0.30);
-        const kwh = (mins / 60) * (watts / 1000);
-        $('f-power-kwh').value = kwh.toFixed(2);
-        $('f-power-cost').value = (kwh * eRate).toFixed(2);
-      }
-      updateEditorEconomics();
+      seguiCosti();
     };
     $('f-print-m').addEventListener('blur', autoPowerOnTimeBlur);
     $('f-print-h').addEventListener('blur', autoPowerOnTimeBlur);
@@ -2101,6 +2126,8 @@
       $('photo-camera-input').value = '';
       $('photo-camera-input').click();
     });
+    $('btn-editor-galleria').addEventListener('click', () => $('photo-input').click());
+    $('btn-ed-intera').addEventListener('click', () => schedaBreve(false));
     $('photo-camera-input').addEventListener('change', (e) => {
       if (e.target.files && e.target.files.length > 0) {
         addPhotosToEditor(Array.from(e.target.files));
@@ -2180,6 +2207,6 @@
   Object.assign(A, {
     addGenericFilesToEditor, addPhotosToEditor, cambiaMisure, deletePartById, eventiSchedaCampi, eventiSchedaCodiceCosti, eventiSchedaFile,
     eventiSchedaStampa, initComboboxes, openEditor, recomputeEditorFilenames, renderEditorPhotos, requestCloseEditor, saveEditorForm,
-    schedaDaMisure, switchMediaDockTab, testoPiatto, updateEditorBedFitBadge, updateEditorEconomics
+    schedaDaMisure, switchMediaDockTab, tariffaFilamento, testoPiatto, updateEditorBedFitBadge, updateEditorEconomics
   });
 })();

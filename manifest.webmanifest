@@ -1,7 +1,7 @@
 {
   "name": "PartVault Studio — Officina 3D",
   "short_name": "PartVault",
-  "description": "Catalogo ricambi, bobine e coda di stampa dell'officina 3D, sincronizzati con Google Drive.",
+  "description": "Progetti, ordini, magazzino, bobine e vetrina dell'officina 3D, sincronizzati con Google Drive.",
   "id": "./",
   "start_url": "./",
   "scope": "./",
@@ -43,7 +43,7 @@
   ],
   "shortcuts": [
     {
-      "name": "Nuovo Ricambio",
+      "name": "Nuovo progetto",
       "short_name": "Nuovo",
       "url": "./?action=new-part",
       "icons": [
@@ -54,7 +54,7 @@
       ]
     },
     {
-      "name": "Ordini & Coda",
+      "name": "Ordini",
       "short_name": "Ordini",
       "url": "./?view=queue",
       "icons": [
@@ -65,9 +65,9 @@
       ]
     },
     {
-      "name": "Libreria Filamenti",
-      "short_name": "Filamenti",
-      "url": "./?view=filaments",
+      "name": "Magazzino",
+      "short_name": "Magazzino",
+      "url": "./?view=magazzino",
       "icons": [
         {
           "src": "icons/icon-192.png",
@@ -106,18 +106,39 @@
   },
   "screenshots": [
     {
-      "src": "icons/screenshot-desktop.png",
-      "sizes": "1280x720",
-      "type": "image/png",
+      "src": "icons/schermo-ordini-largo.webp",
+      "sizes": "1440x900",
+      "type": "image/webp",
       "form_factor": "wide",
-      "label": "PartVault Studio — Catalogo ricambi 3D e coda di stampa"
+      "label": "Ordini: cosa consegnare, cosa stampare, cosa è pronto"
     },
     {
-      "src": "icons/screenshot-mobile.png",
-      "sizes": "540x960",
-      "type": "image/png",
+      "src": "icons/schermo-vetrina-largo.webp",
+      "sizes": "1440x900",
+      "type": "image/webp",
+      "form_factor": "wide",
+      "label": "La vetrina: il cliente sceglie la sua macchina e trova il pezzo"
+    },
+    {
+      "src": "icons/schermo-ordini.webp",
+      "sizes": "780x1560",
+      "type": "image/webp",
       "form_factor": "narrow",
-      "label": "PartVault Studio — Controllo officina al banco su smartphone"
+      "label": "Ordini sul telefono"
+    },
+    {
+      "src": "icons/schermo-magazzino.webp",
+      "sizes": "780x1560",
+      "type": "image/webp",
+      "form_factor": "narrow",
+      "label": "Il magazzino a portata di mano"
+    },
+    {
+      "src": "icons/schermo-vetrina.webp",
+      "sizes": "780x1560",
+      "type": "image/webp",
+      "form_factor": "narrow",
+      "label": "La vetrina per i clienti"
     }
   ],
   "file_handlers": [

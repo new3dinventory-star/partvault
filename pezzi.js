@@ -389,7 +389,7 @@
     // Chiusa con Indietro o Esc: il 3D si spegne comunque
     new MutationObserver(() => { if ($('mis-modal').classList.contains('hidden')) ferma3D(); }).observe($('mis-modal'), { attributes: true, attributeFilter: ['class'] });
   }
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', avvia); else avvia();
+  if (document.readyState !== 'complete') document.addEventListener('DOMContentLoaded', avvia); else avvia();
 
   window.PVPezzi = { apri, chiudi, costruisci, stato: st };
 })();

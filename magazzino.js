@@ -210,7 +210,7 @@
     $('mov-modal').addEventListener('click', (e) => { if (e.target === $('mov-modal')) chiudi('mov-modal'); });
     app().onChange(() => { if (!$('mov-modal').classList.contains('hidden')) disegnaMovimenti(); });
   }
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', avvia); else avvia();
+  if (document.readyState !== 'complete') document.addEventListener('DOMContentLoaded', avvia); else avvia();
 
   window.PVMagazzino = { apriMovimenti, apriFallita };
 })();

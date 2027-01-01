@@ -80,13 +80,23 @@
     whatsappNumber: '',
     catalogSubtitle: '',
     publicCatalogToken: '',
+    vetrinaChi: '',
+    vetrinaCitta: '',
+    vetrinaTelefono: '',
+    vetrinaEmail: '',
+    vetrinaIndirizzo: '',
+    vetrinaCorta: '',
+    vetrinaTitolare: '', // chi tratta i dati dei clienti, nell'informativa
+    vetrinaPrivacy: '',  // informativa scritta da voi, al posto di quella pronta
+    richiesteMesi: '',   // dopo quanti mesi si cancellano le richieste chiuse; '' = mai
+    avvisiEmail: '',     // a chi scrive lo script Google quando arriva una richiesta
     // chiediPassword (minuti senza usare l'app; 0 = a ogni apertura, -1 = mai) lo imposta accesso.js
     pwd: null,         // impronta della password, valida solo su questo dispositivo
     teamPwdAt: '',     // password del team con cui è entrato questo dispositivo
     teamPwdRemoto: '', // password del team attuale, letta dal catalogo
     pinHash: '',       // vecchio PIN (fino alla 9.7), finché non si crea una password
     pinUpdatedAt: '',
-    studioSettingsUpdatedAt: '',
+    studioSettingsUpdatedAt: '', // l'ultima modifica a una voce comune; quando è cambiata ognuna sta in studioDate
     syncEngine: 'bridge',
     driveFolderUrl: '',
     bridgeUrl: '',
@@ -98,6 +108,12 @@
     sheetsAutoSync: true,
     sheetsSpreadsheetId: '',
     sheetsLastSyncAt: null,
+    ruolo: '', // lo dice lo script Google: titolare o collaboratore
+    scriptTeam: null,   // { u, v, at }: l'indirizzo dello script che usa il team, dal catalogo
+    scriptAt: '',       // da quando questo dispositivo usa il suo
+    scriptNuovo: null,  // { u, at }: il team ne usa un altro che non conosce ancora questo dispositivo
+    chiaveRifiutata: false,
+    codiciRiserva: null, // solo senza Google Drive: { sale, giri, hash: [] }
     lastSyncAt: null,
     lastRemoteModifiedTime: '',
     hasPendingSync: false
@@ -235,7 +251,6 @@
   let modelCombo = null;
   let ancheMarca = null;
   let ancheModello = null;
-  let costiPrima = null; // corrente e usura calcolate con i valori di adesso
   let materialCombo = null;
   let confirmResolver = null;
 
@@ -272,8 +287,14 @@
   }
 
   // ---------- Utility Helpers ----------
+  // `action.chiave`: lo stesso avviso che si aggiorna, invece di uno nuovo a ogni tocco. In tutto se ne vedono al massimo
+  // tre: di più, sul telefono, coprono i pulsanti e il dito finisce su "Annulla".
+  const AVVISI_INSIEME = 3;
   function showToast(msg, type = 'info', action = null) {
     const box = $('toast-container');
+    const inVista = () => [...box.children].filter((x) => !x.classList.contains('is-leaving'));
+    const stesso = action && action.chiave && inVista().find((x) => x.dataset.chiave === action.chiave);
+    if (stesso) { stesso.aggiorna(msg, action); return; }
     const duration = action ? 6500 : 3800;
     const el = document.createElement('div');
     el.className = 'toast' + (type === 'error' ? ' error' : type === 'success' ? ' success' : '');
@@ -294,19 +315,22 @@
       setTimeout(() => { if (el.parentNode) el.remove(); }, 230);
     };
 
-    if (action && action.label && typeof action.onClick === 'function') {
-      const btn = document.createElement('button');
+    let btn = null;
+    if (action && action.label && (typeof action.onClick === 'function' || action.chiave)) {
+      btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'toast-action-btn';
       btn.textContent = action.label;
+      btn.classList.toggle('hidden', !action.onClick);
       btn.addEventListener('click', () => {
         dismiss();
         action.onClick();
       });
       el.appendChild(btn);
     }
+    if (action && action.chiave) el.dataset.chiave = action.chiave;
 
-    const bar = document.createElement('span');
+    let bar = document.createElement('span');
     bar.className = 'toast-progress';
     bar.setAttribute('aria-hidden', 'true');
     el.appendChild(bar);
@@ -314,6 +338,19 @@
     const scheduleDismiss = (ms) => {
       startedAt = Date.now();
       dismissTimer = setTimeout(dismiss, Math.max(250, ms));
+    };
+
+    el.chiudi = dismiss;
+    el.aggiorna = (testo, nuova) => {
+      txt.textContent = testo;
+      action = nuova;
+      if (btn) btn.classList.toggle('hidden', !nuova.onClick);
+      if (dismissTimer) clearTimeout(dismissTimer);
+      remainingMs = duration;
+      scheduleDismiss(duration);
+      const daCapo = bar.cloneNode();
+      bar.replaceWith(daCapo);
+      bar = daCapo;
     };
 
     el.addEventListener('mouseenter', () => {
@@ -327,6 +364,9 @@
       if (!el.classList.contains('is-leaving')) scheduleDismiss(remainingMs);
     });
 
+    // Se sono troppi se ne va il più vecchio, prima quelli senza pulsante
+    const altri = inVista();
+    if (altri.length >= AVVISI_INSIEME) (altri.find((x) => !x.querySelector('.toast-action-btn') && !x.classList.contains('error')) || altri[0]).chiudi();
     box.appendChild(el);
     scheduleDismiss(remainingMs);
   }
@@ -357,14 +397,16 @@
 
   function formatMoney(val) {
     if (val === '' || val === null || val === undefined || isNaN(Number(val))) return '—';
-    return new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR' }).format(Number(val));
+    return EURO.format(Number(val));
   }
+  // 1.204,00 € e non 1204,00 €: in italiano il separatore delle migliaia, da solo, parte da 10.000
+  const EURO = new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR', useGrouping: 'always' });
 
   function formatBytes(bytes) {
     if (!bytes && bytes !== 0) return '0 B';
     if (bytes < 1024) return bytes + ' B';
-    if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
-    return (bytes / (1024 * 1024)).toFixed(2) + ' MB';
+    if (bytes < 1024 * 1024) return (bytes / 1024).toLocaleString('it-IT', { maximumFractionDigits: 1 }) + ' KB';
+    return (bytes / (1024 * 1024)).toLocaleString('it-IT', { maximumFractionDigits: 1 }) + ' MB';
   }
 
   function formatPrintTime(totalMinutes) {
@@ -372,9 +414,9 @@
     if (!mins || isNaN(mins) || mins <= 0) return '';
     const h = Math.floor(mins / 60);
     const m = mins % 60;
-    if (h > 0 && m > 0) return `${h}h ${m}m`;
-    if (h > 0) return `${h}h`;
-    return `${m}m`;
+    if (h > 0 && m > 0) return `${h} h ${m} min`;
+    if (h > 0) return `${h} h`;
+    return `${m} min`;
   }
 
   function parseEditorPrintMinutes() {
@@ -425,11 +467,21 @@
     return part.printTime || formatPrintTime(part.printTimeMinutes) || formatPrintTime(Math.round(PZ.perPezzo(part)));
   }
 
+  const scritto = (v) => v !== '' && v !== null && v !== undefined;
+  /** Fino alla 11.6.0 una scheda poteva salvarsi con corrente e usura ma senza il filamento: qui lo si conta dal peso. */
+  function costoFilamento(part) {
+    if (scritto(part.cost)) return Number(part.cost) || 0;
+    const g = Number(part.weight) || 0;
+    if (!g || !(scritto(part.powerCost) || scritto(part.wearCost))) return '';
+    const f = findFilamentById(part.filamentId);
+    const kg = f && scritto(f.pricePerKg) && Number(f.pricePerKg) > 0 ? Number(f.pricePerKg) : Number(state.settings.defaultFilamentRate ?? 22);
+    return Number((g / 1000 * kg).toFixed(2));
+  }
+
   function getPartTotalProductionCost(part) {
-    const hasSplit = (part.powerCost !== '' && part.powerCost !== null && part.powerCost !== undefined) ||
-                     (part.wearCost !== '' && part.wearCost !== null && part.wearCost !== undefined);
+    const hasSplit = scritto(part.powerCost) || scritto(part.wearCost);
     const fields = hasSplit
-      ? [part.cost, part.powerCost, part.wearCost, part.hardwareCost, part.laborCost]
+      ? [costoFilamento(part), part.powerCost, part.wearCost, part.hardwareCost, part.laborCost]
       : [part.cost, part.machineCost, part.hardwareCost, part.laborCost];
     const nums = fields.filter((v) => v !== '' && v !== null && v !== undefined && !isNaN(Number(v))).map(Number);
     if (nums.length === 0) return null;
@@ -852,7 +904,7 @@
     return e;
   }
   function tasto(testo, cls, fai, titolo) {
-    const b = el('button', cls, testo);
+    const b = el('button', testo === '×' ? cls + ' tasto-x' : cls, testo); // il segno lo disegna lo stile
     b.type = 'button';
     if (titolo) { b.title = titolo; b.setAttribute('aria-label', titolo); }
     b.addEventListener('click', (e) => { e.stopPropagation(); fai(b, e); });
@@ -890,6 +942,7 @@
   function mostraLato(banco, aperto) {
     const box = $(banco);
     const lato = box.querySelector('.lato');
+    if (window.PVMotion) window.PVMotion.pannello(lato, aperto);
     box.classList.toggle('con-lato', aperto);
     lato.classList.toggle('hidden', !aperto);
     $(banco + '-velo').classList.toggle('hidden', !(aperto && !schermoLargo()));
@@ -1005,6 +1058,7 @@
     A.updateSyncStatusUI();
     A.scheduleAutoSyncPush(900);
     broadcastDataChanged('sync-pending');
+    document.dispatchEvent(new CustomEvent('pv:dati'));
     try {
       if ('serviceWorker' in navigator && 'SyncManager' in window) {
         navigator.serviceWorker.ready.then((reg) => {
@@ -1026,10 +1080,14 @@
   // In Magazzino si vede una scheda alla volta: qui interessa se sono le bobine
   const vistaBobine = () => state.activeView === 'magazzino' && state.magScheda === 'bobine';
 
+  // Le voci di "Altro" di ogni sezione. Sul telefono stanno nel menu in alto (pwa.js)
+  const vociSezione = {};
+
   // Per gli altri file
   Object.assign(A, {
-    disegnaNumeri, el, impegnati, miniatura, mostraLato, schermoLargo, tasto, vistaBobine,
-    $, state, aBlocchi, Accesso, ATT, broadcastDataChanged, buildStandardFilename, CATALOG_PAGE_SIZE, chiudiModulo, closeModal, createPanattaOnlyTaxonomy,
+    vociSezione, disegnaNumeri, el, impegnati, miniatura, mostraLato, schermoLargo, tasto, vistaBobine,
+    $, state, aBlocchi, Accesso, ATT, broadcastDataChanged, buildStandardFilename, CATALOG_PAGE_SIZE, chiudiModulo, closeModal, costoFilamento,
+    createPanattaOnlyTaxonomy,
     debounce, DEFAULT_SETTINGS, displayProjectStatus, editorFilenameFor, escapeHtml, filamentAvailabilityBadgeClass, nomeFilamento,
     findFilamentById, formatBytes, formatMoney, formatPrintTime, generateFilamentCode, getActiveFilaments, getActiveQueueJobs, getCoverPhotoRef,
     getDeviceLabel, getFilamentSpoolMetrics, getFirst3DFileRef, getPartF3DRef, getPartMaterial, getPartTotalProductionCost, getPhotoUrl,
@@ -1046,7 +1104,6 @@
     brandCombo: { get: () => brandCombo, set: (v) => { brandCombo = v; } },
     catalogPhotoObserver: { get: () => catalogPhotoObserver, set: (v) => { catalogPhotoObserver = v; } },
     catalogSentinelObserver: { get: () => catalogSentinelObserver, set: (v) => { catalogSentinelObserver = v; } },
-    costiPrima: { get: () => costiPrima, set: (v) => { costiPrima = v; } },
     ignoreSelfStorageUntil: { get: () => ignoreSelfStorageUntil, set: (v) => { ignoreSelfStorageUntil = v; } },
     materialCombo: { get: () => materialCombo, set: (v) => { materialCombo = v; } },
     modelCombo: { get: () => modelCombo, set: (v) => { modelCombo = v; } }

@@ -11,6 +11,17 @@ const PartDB = (() => {
   let dbPromise = null;
   let dbInstance = null;
 
+  // Dispositivo scollegato dal team con "cancella anche i dati" (v11.0.0): si svuota tutto prima di aprire.
+  // La richiesta di apertura che segue aspetta da sola che la cancellazione sia finita.
+  try {
+    if (localStorage.getItem('pv_da_cancellare')) {
+      indexedDB.deleteDatabase(DB_NAME);
+      localStorage.clear();
+      sessionStorage.clear();
+      sessionStorage.setItem('pv_dati_tolti', '1');
+    }
+  } catch { /* memoria non disponibile: non c'è niente da togliere */ }
+
   // v9.3.17 — Connessione resiliente: Safari/iOS (e a volte Chrome dopo lo standby) chiude la
   // connessione IndexedDB quando l'app resta in background ("Connection to Indexed Database
   // server lost"). Prima ogni lettura/scrittura successiva falliva finché non si ricaricava la

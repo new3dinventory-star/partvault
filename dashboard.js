@@ -257,7 +257,7 @@
     const poi = list.length ? `
       <section class="pv-poi">
         <h3>Prossime stampe</h3>
-        <ul class="pv-righe">${list.slice(0, 3).map((j) => `
+        <ul class="pv-righe">${list.slice(0, stretto() ? 3 : 4).map((j) => `
           <li>
             <button type="button" class="pv-riga" data-job="${esc(j.id)}">
               ${thumb(j.partId)}
@@ -265,9 +265,10 @@
             </button>
             <button type="button" class="btn btn-sm" data-avvia="${esc(j.id)}" aria-label="Avvia la stampa di ${esc(j.partName || j.partId)}">Avvia</button>
           </li>`).join('')}</ul>
-        ${list.length > 3 ? `<button type="button" class="pv-dash-more" data-go="queue-all">Tutta la coda (${d.queued.length})</button>` : ''}
+        ${list.length > (stretto() ? 3 : 4) ? `<button type="button" class="pv-dash-more" data-go="queue-all">Tutta la coda (${d.queued.length})</button>` : ''}
       </section>` : '';
-    return `<div class="pv-scena" data-n="${Math.min(4, Math.max(1, plates.length))}"><div class="pv-piatti">${shown}</div>${poi}</div>`;
+    const piatti = (dentro) => `<div class="pv-scena" data-n="${Math.min(4, Math.max(1, plates.length))}"><div class="pv-piatti">${shown}</div>${dentro}</div>`;
+    return stretto() ? { piatti: piatti(''), poi } : piatti(poi);
   }
 
   function orarioNota(d) {
@@ -301,26 +302,39 @@
       const lbl = dt.getHours() === 0 || stepH >= 24 ? new Intl.DateTimeFormat('it-IT', { weekday: 'short' }).format(dt) : HM.format(dt);
       return `<span class="pv-tl-tick" style="left:${pct(t).toFixed(2)}%"><i>${esc(lbl)}</i></span>`;
     }).join('');
+    // Le ore in cui nessuno cambia il piatto: spiegano i vuoti tra una stampa e l'altra
+    const st = d.st.settings || {};
+    const ore = window.PVPiatti.orario(st.workFrom ?? 8, st.workTo ?? 20);
+    let notte = '';
+    if (ore) {
+      const g = new Date(now); g.setHours(0, 0, 0, 0); g.setDate(g.getDate() - 1);
+      for (let i = 0; i < 10; i++, g.setDate(g.getDate() + 1)) {
+        const da = Math.max(now, new Date(g).setHours(ore.a, 0, 0, 0));
+        const a = Math.min(horizon, new Date(g.getFullYear(), g.getMonth(), g.getDate() + (ore.a > ore.da ? 1 : 0)).setHours(ore.da, 0, 0, 0));
+        if (a > da) notte += `<i class="pv-tl-notte" style="left:${pct(da).toFixed(2)}%;width:${(pct(a) - pct(da)).toFixed(2)}%"></i>`;
+      }
+    }
+    let nSeg = 0;
     const laneHtml = lanes.map((l) => {
       const segs = l.segs.map((s) => {
-        const left = pct(s.start), width = Math.max(0.8, pct(Math.min(s.end, horizon)) - left);
+        const width = Math.max(1.4, pct(Math.min(s.end, horizon)) - pct(s.start)), left = Math.min(pct(s.start), 100 - width);
         const j = s.job;
         if (s.start >= horizon) return '';
         const title = `${j.partName || j.partId} × ${j.qty} · ${s.n && s.di > 1 ? `piatto ${s.n} di ${s.di} · ` : ''}${j.client || 'Magazzino'} · ${j.status} · fine ${fmtEnd(s.end)}`;
         return `<button type="button" class="pv-tl-seg${j.status === 'In stampa' ? ' is-printing' : ''}" data-job="${esc(j.id)}"
-          style="left:${left.toFixed(2)}%;width:${width.toFixed(2)}%" title="${esc(title)}" aria-label="${esc(title)}">
-          <span>${esc(j.partId)} ${s.n && s.di > 1 ? `${s.n}/${s.di}` : `×${esc(j.qty)}`}</span></button>`;
+          style="left:${left.toFixed(2)}%;width:${width.toFixed(2)}%;--i:${Math.min(nSeg++, 16)}" title="${esc(title)}" aria-label="${esc(title)}">
+          <span>${esc(j.partName || j.partId)} ${s.n && s.di > 1 ? `${s.n}/${s.di}` : `×${esc(j.qty)}`}</span></button>`;
       }).join('');
       const endTxt = l.jobs.length ? `Libera ${fmtEnd(l.end)}` : 'Libera ora';
       return `<div class="pv-tl-lane">
         <div class="pv-tl-name"><strong>${esc(l.name)}</strong><small>${esc(endTxt)}</small></div>
-        <div class="pv-tl-track">${segs}</div>
+        <div class="pv-tl-track">${notte}${segs}</div>
       </div>`;
     }).join('');
     return `<div class="pv-tl" role="group" aria-label="Coda per stampante">
       <div class="pv-tl-axis"><div class="pv-tl-name"></div><div class="pv-tl-track pv-tl-ticks"><span class="pv-tl-now">Ora</span>${tickHtml}</div></div>
       ${laneHtml}
-      <div class="pv-tl-legend"><span><i class="is-printing"></i>In stampa</span><span><i></i>In coda</span>${orarioNota(d)}</div>
+      <div class="pv-tl-legend"><span><i class="is-printing"></i>In stampa</span><span><i></i>In coda</span>${notte ? '<span class="solo-largo"><i class="is-notte"></i>Nessuno in officina</span>' : ''}${orarioNota(d)}</div>
     </div>`;
   }
 
@@ -358,11 +372,16 @@
     return [...m.entries()].map(([label, value]) => ({ label, value })).sort((a, b) => b.value - a.value).slice(0, 6);
   }
 
+  // Sul telefono ogni elenco si ferma a tre: la Dashboard dice cosa fare adesso, il resto è a un tocco
+  const TELEFONO = window.matchMedia('(max-width: 760px)');
+  const stretto = () => TELEFONO.matches;
+  const quante = (n) => (stretto() ? 3 : n);
+
   function rowsReady(pronti) {
     if (!pronti.length) return '';
     return `<section class="pv-dash-card">
       <h3>Da consegnare <span class="pv-dash-count">${pronti.length}</span></h3>
-      <ul class="pv-righe">${pronti.slice(0, 8).map((o) => `
+      <ul class="pv-righe">${pronti.slice(0, quante(8)).map((o) => `
         <li>
           <button type="button" class="pv-riga" data-job="${esc(o.righe[0].id)}">
             ${thumb(o.righe[0].partId)}
@@ -371,7 +390,7 @@
           </button>
           <button type="button" class="btn btn-sm btn-ok" data-consegna="${esc(o.aperte.map((j) => j.id).join(' '))}">${o.magazzino ? 'A scaffale' : 'Consegna'}</button>
         </li>`).join('')}</ul>
-      ${pronti.length > 8 ? `<button type="button" class="pv-dash-more" data-go="queue-ready">Vedi tutti i ${pronti.length}</button>` : ''}
+      ${pronti.length > quante(8) ? `<button type="button" class="pv-dash-more" data-go="queue-ready">Vedi tutti i ${pronti.length}</button>` : ''}
     </section>`;
   }
 
@@ -411,8 +430,47 @@
     </section>`;
   }
 
+  // Telefono: le scorte in due righe, e quando si libera ogni stampante al posto della linea del tempo
+  function scorte(d) {
+    const nomi = (l) => l.slice(0, 2).join(', ') + (l.length > 2 ? ` e altri ${l.length - 2}` : '');
+    const riga = (go, n, testo, chi) => `<li><button type="button" class="pv-riga" data-go="${go}"><b class="pv-quanti">${n}</b>
+      <span class="pv-riga-testo"><strong>${testo}</strong><small>${esc(chi)}</small></span></button></li>`;
+    const l = [
+      d.low.length ? riga('catalog-low', d.low.length, d.low.length === 1 ? 'Pezzo da rifare' : 'Pezzi da rifare', nomi(d.low.map((p) => p.name))) : '',
+      d.spools.length ? riga('filaments', d.spools.length, d.spools.length === 1 ? 'Bobina da riordinare' : 'Bobine da riordinare', nomi(d.spools.map(({ f }) => `${f.type || f.model || ''} ${f.colorName || ''}`.trim()))) : ''
+    ].join('');
+    return l ? `<section class="pv-dash-card"><h3>Scorte</h3><ul class="pv-righe pv-scorte">${l}</ul></section>` : '';
+  }
+  function stampanti(d) {
+    const { lanes } = buildLanes(d);
+    if (!lanes.some((l) => l.jobs.length)) return '';
+    return `<section class="pv-dash-card"><h3>Coda per stampante</h3><ul class="pv-stampanti">${lanes.map((l) => `
+      <li><strong>${esc(l.name)}</strong><span>${l.jobs.length ? `${l.jobs.length} in coda, libera ${esc(fmtEnd(l.end))}` : 'Libera ora'}</span></li>`).join('')}</ul>${orarioNota(d)}</section>`;
+  }
+
+  function prezziCard() {
+    const n = window.PVPrezzi ? window.PVPrezzi.daRivedere().length : 0;
+    return n ? `<section class="pv-dash-card pv-dash-covers">
+      <h3>${n === 1 ? 'Un prezzo da controllare' : `${n} prezzi da controllare`}</h3>
+      <p>${n === 1 ? 'È nato' : 'Sono nati'} da un costo che non contava il filamento. Il costo ora è giusto: guarda se vuoi aggiornare anche ${n === 1 ? 'il prezzo' : 'i prezzi'}.</p>
+      <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;"><button type="button" class="btn btn-primary" data-go="prezzi">Controlla</button></div>
+    </section>` : '';
+  }
+
   function coversCard(d) {
     const missing = d.A.partsMissingCover();
+    const nude = window.PVImmagini ? window.PVImmagini.mancanti() : [];
+    if (nude.length) {
+      return `<section class="pv-dash-card pv-dash-covers">
+      <h3>Immagini dai file 3D</h3>
+      <p>${nude.length === 1 ? 'Un progetto ha' : nude.length + ' progetti hanno'} un file 3D ma non ancora le immagini per la vetrina: il pezzo in posa e il giro completo. ${missing.length ? 'A chi non ha foto fanno anche da copertina.' : ''}</p>
+      <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+        <button type="button" class="btn btn-primary" data-covers>Crea le immagini</button>
+        <button type="button" class="btn hidden" data-covers-cancel>Fermati</button>
+      </div>
+      <p class="pv-dash-covers-status" aria-live="polite"></p>
+    </section>`;
+    }
     if (!missing.length) return '';
     return `<section class="pv-dash-card pv-dash-covers">
       <h3>Copertine dai file 3D</h3>
@@ -422,6 +480,19 @@
         <button type="button" class="btn hidden" data-covers-cancel>Annulla</button>
       </div>
       <p class="pv-dash-covers-status" aria-live="polite"></p>
+    </section>`;
+  }
+
+  function rowsRichieste(l) {
+    if (!l.length) return '';
+    return `<section class="pv-dash-card">
+      <h3>Richieste dai clienti <span class="pv-dash-count">${l.length}</span></h3>
+      <ul class="pv-righe">${l.slice(0, quante(5)).map((r) => `<li>
+          <button type="button" class="pv-riga" data-richiesta="${esc(r.codice)}">
+            <span class="pv-riga-testo"><strong>${esc(r.nome)}</strong><small>${esc((r.pezzi || []).length ? r.pezzi.map((x) => (x.qta > 1 ? x.qta + ' × ' : '') + x.nome).join(', ') : 'Su misura: ' + r.nota)}</small></span>
+          </button>
+        </li>`).join('')}</ul>
+      ${l.length > quante(5) ? '<button type="button" class="pv-dash-more" data-go="queue-urgent">Vedi tutte</button>' : ''}
     </section>`;
   }
 
@@ -440,8 +511,9 @@
     const ordini = window.PVOrdini.raggruppa(d.jobs);
     const pronti = window.PVOrdini.ordina(ordini.filter((o) => o.stato === 'pronto'), 'consegna');
     const urgentAll = urgentList(ordini.filter((o) => o.aperte.length && o.stato !== 'pronto'));
-    const urgentJobs = urgentAll.slice(0, 6);
-    const allClear = !pronti.length && !d.low.length && !d.spools.length;
+    const urgentJobs = urgentAll.slice(0, quante(6));
+    const richieste = d.A.richieste();
+    const allClear = !richieste.length && !pronti.length && !d.low.length && !d.spools.length;
 
     const urgentCard = urgentJobs.length ? `
       <section class="pv-dash-card">
@@ -451,13 +523,13 @@
             const days = dueDays(o.consegna);
             const urgent = o.priorita === 'urgente';
             const due = dueLabel(days, o.consegna);
-            const danger = urgent || (days !== null && days < 0);
+            const danger = days !== null && days < 0; // rossa è la data passata; "Urgente" si colora da sola
             const flag = urgent ? 'Urgente' : o.priorita === 'alta' ? 'Priorità alta' : '';
             return `<li>
               <button type="button" class="pv-riga" data-job="${esc(o.righe[0].id)}">
                 ${thumb(o.righe[0].partId)}
                 <span class="pv-riga-testo"><strong>${esc(chiOrdine(o))}</strong><small>${esc(cosaOrdine(o))}</small></span>
-                <span class="pv-scade ${danger ? 'is-danger' : 'is-warn'}"><b>${esc(due || flag)}</b>${due && flag ? `<small>${esc(flag)}</small>` : ''}</span>
+                <span class="pv-scade ${danger || (!due && urgent) ? 'is-danger' : !due || days <= 1 ? 'is-warn' : ''}"><b>${esc(due || flag)}</b>${due && flag ? `<small class="${urgent ? 'is-err' : 'is-warn'}">${esc(flag)}</small>` : ''}</span>
               </button>
             </li>`;
           }).join('')}
@@ -468,12 +540,40 @@
     const bambu = window.PVBambuBridge ? window.PVBambuBridge.renderDashboardSectionHtml() : '';
     const bambuLive = bambu.includes('pv-bambu-grid');
 
-    const html = `
+    const tranquillo = allClear && !urgentJobs.length ? '<section class="pv-dash-card pv-dash-clear"><h3>Tutto in ordine</h3><p>Nessuna urgenza, consegna in attesa o scorta critica al momento.</p></section>' : '';
+    const richiesti = `<section class="pv-dash-card">
+            <h3>Progetti più richiesti <small>pezzi ordinati</small></h3>
+            ${bars(topParts(d), (v) => v + ' pz')}
+          </section>`;
+    const valore = `<section class="pv-dash-card">
+            <h3>Valore a magazzino <small>prezzo per giacenza, per marca</small></h3>
+            ${bars(stockValueByBrand(d), (v) => d.A.formatMoney(v))}
+          </section>`;
+    const scena = scene(d);
+    const grafici = el.querySelector('.pv-grafici');
+
+    const html = stretto() ? `
+      ${scena.piatti}
+      <div class="pv-dash-col pv-adesso">
+        ${rowsRichieste(richieste)}
+        ${prezziCard()}
+        ${rowsReady(pronti)}
+        ${urgentCard}
+        ${scena.poi}
+        ${scorte(d)}
+        ${tranquillo}
+        ${bambuLive ? bambu : ''}
+        ${coversCard(d)}
+        <details class="pv-grafici"${grafici && grafici.open ? ' open' : ''}>
+          <summary>Stampanti e grafici</summary>
+          <div class="pv-dash-col">${stampanti(d)}${richiesti}${valore}${bambuLive ? '' : bambu}</div>
+        </details>
+      </div>` : `
       <header class="pv-dash-head">
         <h2 class="pv-dash-date">${esc(DAY.format(now).replace(/^./, (c) => c.toUpperCase()))}</h2>
       </header>
 
-      ${scene(d)}
+      ${scena}
 
       <div class="pv-numeri">
         ${numero({ go: 'queue-printing', value: d.printing.length, label: 'In stampa', sub: d.printing.length ? fmtDuration(printMin) + ' di lavoro' : 'Stampanti libere' })}
@@ -486,34 +586,22 @@
 
       <div class="pv-dash-grid">
         <div class="pv-dash-col">
+          ${rowsRichieste(richieste)}
+          ${prezziCard()}
           ${urgentCard}
           ${rowsReady(pronti)}
           <section class="pv-dash-card pv-dash-wide">
             <h3>Coda per stampante <small>${d.queued.length} in coda, ${esc(fmtDuration(queueMin))}</small></h3>
             ${timeline(d)}
           </section>
+          ${coversCard(d)}
+          ${richiesti}
         </div>
         <div class="pv-dash-col">
           ${rowsLow(d)}
           ${rowsSpools(d)}
-          ${allClear && !urgentJobs.length ? '<section class="pv-dash-card pv-dash-clear"><h3>Tutto in ordine</h3><p>Nessuna urgenza, consegna in attesa o scorta critica al momento.</p></section>' : ''}
-        </div>
-      </div>
-
-      ${coversCard(d)}
-
-      <div class="pv-dash-grid">
-        <div class="pv-dash-col">
-          <section class="pv-dash-card">
-            <h3>Progetti più richiesti <small>pezzi ordinati</small></h3>
-            ${bars(topParts(d), (v) => v + ' pz')}
-          </section>
-        </div>
-        <div class="pv-dash-col">
-          <section class="pv-dash-card">
-            <h3>Valore a magazzino <small>prezzo per giacenza, per marca</small></h3>
-            ${bars(stockValueByBrand(d), (v) => d.A.formatMoney(v))}
-          </section>
+          ${tranquillo}
+          ${valore}
         </div>
       </div>
       ${bambuLive ? '' : bambu}`;
@@ -580,11 +668,10 @@
   function go(target) {
     const A = window.PVApp;
     if (target === 'filaments') { A.vaiMagazzino('bobine', 'reorder'); return; }
+    if (target === 'prezzi') { window.PVPrezzi.apri(); return; }
     if (target === 'ore') {
       A.switchView('settings');
-      const tab = document.querySelector('[data-settings-tab="general"]');
-      if (tab) tab.click();
-      setTimeout(() => { const c = document.getElementById('s-work-from'); if (c) { c.scrollIntoView({ block: 'center' }); c.focus(); } }, 350);
+      A.impostazioni.vai('s-work-from');
       return;
     }
     if (target === 'catalog-low') { A.vaiMagazzino('pezzi', 'riordinare'); return; }
@@ -595,7 +682,7 @@
 
   async function onClick(e) {
     const A = window.PVApp;
-    const t = e.target.closest('[data-go],[data-avvia],[data-pronta],[data-fallita],[data-nuovo],[data-job],[data-part],[data-reorder],[data-fil],[data-consegna],[data-covers],[data-covers-cancel]');
+    const t = e.target.closest('[data-go],[data-avvia],[data-pronta],[data-fallita],[data-nuovo],[data-job],[data-part],[data-reorder],[data-fil],[data-consegna],[data-richiesta],[data-covers],[data-covers-cancel]');
     if (!t || !root().contains(t)) return;
     if (t.tagName === 'A') return;
     if (t.dataset.go) go(t.dataset.go);
@@ -608,11 +695,13 @@
     else if (t.hasAttribute('data-nuovo')) document.getElementById('btn-new-job').click();
     else if (t.dataset.consegna) await A.consegnaRighe(t.dataset.consegna.split(' '));
     else if (t.dataset.reorder) A.newJobForPart(t.dataset.reorder, true);
+    else if (t.dataset.richiesta) A.apriRichiesta(t.dataset.richiesta);
     else if (t.dataset.job) A.openJob(t.dataset.job);
     else if (t.dataset.part) A.openPart(t.dataset.part);
     else if (t.dataset.fil) A.openFilament(t.dataset.fil);
     else if (t.hasAttribute('data-covers-cancel')) {
       if (A.cancelCoverGeneration) A.cancelCoverGeneration();
+      if (window.PVImmagini) window.PVImmagini.ferma();
       t.disabled = true;
     }
     else if (t.hasAttribute('data-covers')) {
@@ -620,6 +709,10 @@
       const cancelBtn = root().querySelector('[data-covers-cancel]');
       t.disabled = true;
       if (cancelBtn) { cancelBtn.disabled = false; cancelBtn.classList.remove('hidden'); }
+      const dite = (r) => (r && r.fallite.length ? ` Non riuscite: ${r.fallite.slice(0, 5).map((f) => f.id + ' (' + f.perche + ')').join(', ')}.` : '');
+      const immagini = window.PVImmagini && window.PVImmagini.mancanti().length ? await window.PVImmagini.fai(null, (i, n, p) => { const x = root().querySelector('.pv-dash-covers-status'); if (x) x.textContent = `${i + 1} di ${n}: ${p.name || p.id}…`; }) : null;
+      if (immagini) A.toast(`${immagini.fermata ? 'Fermato. ' : ''}${immagini.fatte === 1 ? 'Immagini create per 1 progetto.' : `Immagini create per ${immagini.fatte} progetti.`}${dite(immagini)}`, immagini.fallite.length ? 'error' : 'success');
+      if (immagini && immagini.fermata) { render(); return; }
       const res = await A.generateMissingCovers((i, n, p) => { if (status) status.textContent = `Creo ${i + 1} di ${n}: ${p.id}…`; });
       if (cancelBtn) cancelBtn.classList.add('hidden');
       if (status) {
@@ -641,6 +734,7 @@
     const wait = () => {
       if (!window.PVApp) { setTimeout(wait, 50); return; }
       window.PVApp.onChange(render);
+      TELEFONO.addEventListener('change', render);
       render();
     };
     wait();
@@ -695,6 +789,6 @@
       return { pct: pr.pct, unknown: !!pr.unknown, live: !!pr.live, text: pr.over || pr.unknown ? small : `Mancano ${big}, ${small.toLowerCase()}` };
     }
   };
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+  if (document.readyState !== 'complete') document.addEventListener('DOMContentLoaded', init);
   else init();
 })();

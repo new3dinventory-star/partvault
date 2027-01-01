@@ -201,7 +201,7 @@
     setInterval(controlla, 30 * 60000);
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') setTimeout(controlla, 20000); });
   }
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', avvia); else avvia();
+  if (document.readyState !== 'complete') document.addEventListener('DOMContentLoaded', avvia); else avvia();
 
   window.PVCopie = { crea, controlla, tutte, usa, apri };
 })();

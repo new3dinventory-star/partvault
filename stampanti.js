@@ -368,6 +368,7 @@
     const sumEl = $('printers-fleet-summary');
     if (!box) return;
     const active = getActivePrinters();
+    const mio = A.titolare(); // un Collaboratore le vede e segna la manutenzione
     box.innerHTML = '';
 
     // Fleet KPI summary bar
@@ -388,16 +389,16 @@
         }
       }
       const lanTxt = isDesk
-        ? (bambuCfgCnt > 0 ? `${connectedCnt}/${bambuCfgCnt} LAN live` : 'Nessuna LAN configurata')
-        : (bambuCfgCnt > 0 ? `${bambuCfgCnt} LAN (usa su Desktop)` : 'Modalità browser');
+        ? (bambuCfgCnt > 0 ? `<strong>${connectedCnt}</strong> di ${bambuCfgCnt} ${bambuCfgCnt === 1 ? 'collegata' : 'collegate'}` : '')
+        : (bambuCfgCnt > 0 ? 'Il collegamento dal vivo funziona con l\'app per computer' : '');
       const maintTxt = maintDueCnt > 0
-        ? `<strong class="sum-danger">${maintDueCnt} manutenzione richiesta</strong>`
-        : 'Manutenzione OK';
+        ? `<strong class="sum-danger">${maintDueCnt === 1 ? 'Una manutenzione' : `${maintDueCnt} manutenzioni`} da fare</strong>`
+        : 'Manutenzione a posto';
 
       sumEl.innerHTML = `
         <span class="prn-sum-pill"><strong>${active.length}</strong> ${active.length === 1 ? 'stampante' : 'stampanti'}</span>
-        <span class="prn-sum-pill">${lanTxt}</span>
-        <span class="prn-sum-pill"><strong>${Math.round(totalHoursAll)} h</strong> stampate totali</span>
+        ${lanTxt ? `<span class="prn-sum-pill">${lanTxt}</span>` : ''}
+        <span class="prn-sum-pill"><strong>${Math.round(totalHoursAll)} h</strong> stampate</span>
         <span class="prn-sum-pill">${maintTxt}</span>`;
     }
 
@@ -405,8 +406,8 @@
       box.innerHTML = `
         <div class="prn-empty-fleet">
           <strong>Nessuna stampante configurata</strong>
-          <p>Aggiungi la tua prima stampante 3D per calcolare consumi, verificare gli ingombri del piatto e monitorare le stampe Bambu Lab in LAN.</p>
-          <button type="button" class="btn btn-primary btn-sm" id="btn-prn-empty-add">+ Aggiungi prima stampante</button>
+          <p>Con la tua stampante PartVault calcola tempi e costi, controlla che il pezzo stia sul piatto e, se è una Bambu Lab, la segue dal vivo.</p>
+          ${mio ? '<button type="button" class="btn btn-primary btn-sm" id="btn-prn-empty-add">Aggiungi la stampante</button>' : ''}
         </div>`;
       const empBtn = $('btn-prn-empty-add');
       if (empBtn) empBtn.addEventListener('click', () => openPrinterModal(null, 'general'));
@@ -424,7 +425,7 @@
       const card = document.createElement('article');
       card.className = 'prn-card' + (pr.isDefault ? ' is-default' : '') + (mInfo.due ? ' is-maint-due' : '');
       card.addEventListener('click', (ev) => {
-        if (ev.target.closest('button, .pv-popover-anchor')) return;
+        if (!mio || ev.target.closest('button, .pv-popover-anchor')) return;
         openPrinterModal(pr.id, 'general');
       });
 
@@ -453,7 +454,7 @@
       if (pr.isDefault) {
         const defTag = document.createElement('span');
         defTag.className = 'micro-tag sync-ok';
-        defTag.textContent = 'PREDEFINITA';
+        defTag.textContent = 'Predefinita';
         titleSide.appendChild(defTag);
       }
 
@@ -461,11 +462,11 @@
       lanBadge.className = 'pill-mini';
       lanBadge.dataset.bambuStatusBadge = pr.id;
       if (isDesk) {
-        if (snap && snap.connected) { lanBadge.textContent = snap.statusText || 'Connessa LAN'; lanBadge.className = 'pill-mini pill-ok'; }
-        else if (pr.bambuEnabled) { lanBadge.textContent = (snap && snap.lastError) || 'In attesa LAN'; lanBadge.className = 'pill-mini pill-warn'; }
-        else { lanBadge.textContent = 'Manuale'; }
+        if (snap && snap.connected) { lanBadge.textContent = snap.statusText || 'Collegata'; lanBadge.className = 'pill-mini pill-ok'; }
+        else if (pr.bambuEnabled) { lanBadge.textContent = (snap && snap.lastError) || 'In attesa'; lanBadge.className = 'pill-mini pill-warn'; }
+        else { lanBadge.textContent = ''; }
       } else {
-        lanBadge.textContent = pr.bambuEnabled ? 'LAN (Desktop)' : 'Manuale';
+        lanBadge.textContent = pr.bambuEnabled ? 'Dal vivo sul computer' : '';
       }
 
       top.append(titleSide, lanBadge);
@@ -495,17 +496,17 @@
       mLbl.className = 'prn-maint-lbl' + (mInfo.due ? ' is-due' : mInfo.soon ? ' is-soon' : '');
       mLbl.textContent = mInfo.intervalHours > 0
         ? (mInfo.due
-          ? `Manutenzione richiesta · ${mInfo.sinceHours} / ${mInfo.intervalHours} h`
-          : `Manutenzione · ${mInfo.sinceHours} / ${mInfo.intervalHours} h`)
-        : `Promemoria off · ${mInfo.totalHours} h totali`;
+          ? `Manutenzione da fare: ${mInfo.sinceHours} h su ${mInfo.intervalHours}`
+          : `Manutenzione: ${mInfo.sinceHours} h su ${mInfo.intervalHours}`)
+        : `Nessun promemoria, ${mInfo.totalHours} h in tutto`;
 
       mTop.appendChild(mLbl);
       if (mInfo.sinceHours > 0) {
         const bQuickReset = document.createElement('button');
         bQuickReset.type = 'button';
         bQuickReset.className = 'btn btn-xs btn-ghost prn-reset-btn';
-        bQuickReset.textContent = '✓ Reset';
-        bQuickReset.title = 'Segna manutenzione eseguita e azzera ore';
+        bQuickReset.textContent = 'Fatta';
+        bQuickReset.title = 'Segna la manutenzione come fatta e riparti da zero';
         bQuickReset.addEventListener('click', async (ev) => {
           ev.stopPropagation();
           await resetPrinterMaintenance(pr.id);
@@ -539,14 +540,14 @@
 
       const bCfg = document.createElement('button');
       bCfg.type = 'button';
-      bCfg.className = 'btn btn-xs btn-primary';
+      bCfg.className = 'btn btn-xs';
       bCfg.textContent = 'Configura';
       bCfg.addEventListener('click', (ev) => { ev.stopPropagation(); openPrinterModal(pr.id, 'general'); });
 
       const bLan = document.createElement('button');
       bLan.type = 'button';
       bLan.className = 'btn btn-xs';
-      bLan.textContent = pr.bambuEnabled ? 'Bambu LAN' : 'Collega LAN';
+      bLan.textContent = pr.bambuEnabled ? 'Collegamento' : 'Collega';
       bLan.addEventListener('click', (ev) => { ev.stopPropagation(); openPrinterModal(pr.id, 'bambu'); });
 
       // ⋯ Popover Menu
@@ -573,7 +574,7 @@
         menu.appendChild(it);
       };
 
-      if (!pr.isDefault) {
+      if (mio && !pr.isDefault) {
         addMenuItem('Imposta come predefinita', async () => {
           const now = new Date().toISOString();
           state.printers.forEach((x) => { if (x && !x.deleted) { x.isDefault = (x.id === pr.id); x.updatedAt = now; } });
@@ -581,14 +582,14 @@
           showToast(`"${pr.name}" impostata come stampante predefinita.`, 'success');
         });
       }
-      addMenuItem('Manutenzione & ore', () => openPrinterModal(pr.id, 'maint'));
+      if (mio) addMenuItem('Manutenzione & ore', () => openPrinterModal(pr.id, 'maint'));
       if (isDesk && pr.bambuEnabled) {
-        addMenuItem('↻ Riconnetti Bambu LAN', async () => {
+        addMenuItem('Ricollega', async () => {
           await window.PVBambuBridge.reconnectPrinter(pr.id);
-          showToast(`Riconnessione LAN avviata per ${pr.name}.`, 'info');
+          showToast(`Ricollego ${pr.name}…`, 'info');
         });
       }
-      addMenuItem('Duplica profilo', async () => {
+      if (mio) addMenuItem('Duplica profilo', async () => {
         const now = new Date().toISOString();
         const copy = Object.assign({}, pr, {
           id: randomFileId('prn'),
@@ -605,7 +606,7 @@
         await savePrintersToStorage(true);
         showToast(`Profilo "${copy.name}" duplicato.`, 'success');
       });
-      addMenuItem('Elimina stampante', () => deletePrinterById(pr.id), 'is-danger');
+      if (mio) addMenuItem('Elimina stampante', () => deletePrinterById(pr.id), 'is-danger');
 
       bMore.addEventListener('click', (ev) => {
         ev.stopPropagation();
@@ -619,11 +620,12 @@
       });
 
       pop.append(bMore, menu);
-      foot.append(bCfg, bLan, pop);
+      bMore.setAttribute('aria-label', `Altre azioni su ${pr.name}`);
+      foot.append(...(mio ? [bCfg] : []), ...(mio || pr.bambuEnabled ? [bLan] : []), ...(menu.children.length ? [pop] : []));
 
       card.append(top, specs, maintBox);
       if (noteEl) card.appendChild(noteEl);
-      card.appendChild(foot);
+      if (foot.children.length) card.appendChild(foot);
       box.appendChild(card);
     }
   }
@@ -706,8 +708,14 @@
   }
 
   function openPrinterModal(prnId = null, initialTab = 'general') {
-    state.editingPrinterId = prnId || null;
     const pr = prnId ? findPrinterById(prnId) : null;
+    // Un Collaboratore può solo mettere il codice di accesso, che resta sul suo computer
+    const mio = A.titolare();
+    if (!mio && !(pr && pr.bambuEnabled)) { showToast('Le stampanti le configura un dispositivo Titolare.', 'info'); return; }
+    if (!mio) initialTab = 'bambu';
+    state.editingPrinterId = prnId || null;
+    $('prnm-tabs').parentElement.classList.toggle('hidden', !mio);
+    $('printer-form').querySelectorAll('.prnm-tab-pane :is(input, select, textarea, button)').forEach((x) => { x.disabled = !mio && !['pm-bambu-code', 'btn-pm-test-lan'].includes(x.id); });
 
     if ($('pm-bed-preset') && $('pm-bed-preset').options.length <= 1) {
       populatePrinterPresetSelect($('pm-bed-preset'), { includeCustom: true, placeholder: '— Seleziona modello stampante (opzionale) —' });
@@ -748,7 +756,7 @@
       const mInfo = getPrinterMaintenanceInfo(pr);
       $('prnm-title').textContent = pr.name || 'Configura Stampante';
       $('prnm-default-pill').classList.toggle('hidden', !pr.isDefault);
-      $('btn-pm-delete').classList.remove('hidden');
+      $('btn-pm-delete').classList.toggle('hidden', !mio);
       $('btn-pm-save').textContent = 'Salva modifiche';
       if ($('pm-bed-preset')) $('pm-bed-preset').value = findBedPresetKey(bed.x, bed.y, bed.z);
       $('pm-name').value = pr.name || '';
@@ -779,8 +787,8 @@
         const isDesk = !!(window.PVBambuBridge && window.PVBambuBridge.isDesktop());
         const sn = window.PVBambuBridge ? window.PVBambuBridge.getSnapshot(pr.id) : null;
         if (!isDesk) { sPill.className = 'pill-mini'; sPill.textContent = 'Attivo solo su App Desktop'; }
-        else if (sn && sn.connected) { sPill.className = 'pill-mini pill-ok'; sPill.textContent = sn.statusText || 'Connessa LAN'; }
-        else if (pr.bambuEnabled) { sPill.className = 'pill-mini pill-warn'; sPill.textContent = (sn && sn.lastError) || 'In attesa LAN'; }
+        else if (sn && sn.connected) { sPill.className = 'pill-mini pill-ok'; sPill.textContent = sn.statusText || 'Collegata'; }
+        else if (pr.bambuEnabled) { sPill.className = 'pill-mini pill-warn'; sPill.textContent = (sn && sn.lastError) || 'In attesa'; }
         else { sPill.className = 'pill-mini'; sPill.textContent = 'Non collegata'; }
       }
       refreshPrinterModalMaintPreview(pr);
@@ -793,6 +801,15 @@
 
   async function savePrinterModalForm(e) {
     if (e) e.preventDefault();
+    if (!A.titolare()) {
+      const pr = findPrinterById(state.editingPrinterId);
+      closeModal('printer-modal');
+      if (!pr || !window.PVBambuBridge) return;
+      window.PVBambuBridge.setAccessCode(pr.id, ($('pm-bambu-code').value || '').trim());
+      if (window.PVBambuBridge.isDesktop()) await window.PVBambuBridge.syncPrintersToBackend();
+      showToast('Codice salvato su questo dispositivo.', 'success');
+      return;
+    }
     const name = ($('pm-name').value || '').trim();
     const watts = parseFloat($('pm-watts').value);
     const wear = parseFloat($('pm-wear').value);
@@ -968,15 +985,15 @@
     if ($('btn-pm-test-lan')) {
       $('btn-pm-test-lan').addEventListener('click', async () => {
         if (!window.PVBambuBridge || !window.PVBambuBridge.isDesktop()) {
-          showToast("La connessione LAN live è attiva nell'App Desktop PartVault.", "info");
+          showToast("Il collegamento dal vivo funziona con l'app per computer.", "info");
           return;
         }
         if (!state.editingPrinterId) {
-          showToast('Salva prima la stampante per avviare la connessione LAN.', 'info');
+          showToast('Salva la stampante, poi si collega.', 'info');
           return;
         }
         await window.PVBambuBridge.reconnectPrinter(state.editingPrinterId);
-        showToast('Riconnessione MQTT LAN avviata...', 'info');
+        showToast('Ricollego…', 'info');
       });
     }
     if ($('btn-pm-delete')) {

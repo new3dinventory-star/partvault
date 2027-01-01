@@ -83,5 +83,10 @@
   /** Testo in cui cercare. */
   const ricerca = (p) => altri(p).map((a) => nome(a)).join(' ');
 
-  return { pulisci, altri, tutti, vaBene, testo, nome, inTesta, marche, modelli, ricerca };
+  /** Come si confronta quello che scrive il cliente: "32mm", "32 mm", "60x40" e "60 × 40" sono la stessa cosa. */
+  const testoDaCercare = (t) => String(t == null ? '' : t).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+    .replace(/[ø⌀]/g, ' ').replace(/(\d),(?=\d)/g, '$1.').replace(/(\d)\s*[x×*]\s*(?=\d)/g, '$1 x ').replace(/(\d)\s*(mm|cm|mt?|kg|gr?|ml)\b/g, '$1 $2')
+    .replace(/\s+/g, ' ').trim();
+
+  return { pulisci, altri, tutti, vaBene, testo, nome, inTesta, marche, modelli, ricerca, testoDaCercare };
 });

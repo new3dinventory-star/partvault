@@ -1165,6 +1165,7 @@ const Viewer3D = (() => {
   }
 
   return {
+    parseSTL,
     loadBlob,
     MATERIAL_DENSITIES,
     getCurrentMeshStats,

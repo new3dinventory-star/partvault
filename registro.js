@@ -1,7 +1,7 @@
 /*
  * PartVault Studio — registro dei problemi (v9.8.0)
  * Tiene su questo dispositivo gli ultimi problemi di salvataggio, sincronizzazione e stampante, anche quelli
- * che non meritano un avviso a schermo. Si legge e si copia da Impostazioni → Accesso, team e backup.
+ * che non meritano un avviso a schermo. Si legge e si copia da Impostazioni → Assistenza.
  * Non esce mai da qui da solo, e chiavi e password vengono coperte prima di scriverle.
  */
 window.PVRegistro = (() => {

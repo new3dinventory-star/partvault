@@ -128,13 +128,20 @@ window.PVAccesso = (() => {
   // ---------------------------------------------------------------------------
   // Stato
   // ---------------------------------------------------------------------------
-  const protetto = () => !!(S().pwd || S().pinHash);
+  // Protetto anche chi era collegato da prima che il team avesse una password
+  const protetto = () => !!(S().pwd || S().pinHash) || passwordCambiata();
   const conPin = () => !S().pwd && !!S().pinHash;
   const collegabile = () => (S().syncEngine || 'bridge') === 'bridge' && !!(S().bridgeUrl || '').trim() && !!DriveSync.parseFolderId(S().driveFolderUrl);
   // Configurato con team_config.js, con un invito o scollegato da un collega: manca la chiave.
   const inSospeso = () => collegabile() && !(S().bridgeSecret || '').trim();
   // Un collega ha cambiato la password del team dopo l'ultimo accesso fatto qui.
   const passwordCambiata = () => collegabile() && !!S().teamPwdRemoto && S().teamPwdRemoto !== S().teamPwdAt;
+  // Quella che conosce questo dispositivo non basta più: password cambiata, SECRET_KEY cambiata o script nuovo.
+  const daRinnovare = () => passwordCambiata() || (collegabile() && !!(S().chiaveRifiutata || S().scriptNuovo));
+  const motivo = () => (S().scriptNuovo ? 'Il team usa uno script Google nuovo: scrivi la password del team e questo dispositivo passa a quello.'
+    : S().teamPwdAt && passwordCambiata() ? 'La password del team è cambiata: scrivi quella nuova.'
+      : passwordCambiata() ? 'Il team ha una password: scrivila per continuare su questo dispositivo.'
+        : 'Lo script Google ha una chiave nuova: scrivi la password del team per ricollegare questo dispositivo.');
   const improntaAttuale = () => (S().pwd ? S().pwd.id : S().pinHash || '');
 
   // Impostazioni delle versioni con il PIN
@@ -154,7 +161,7 @@ window.PVAccesso = (() => {
     if (sec.v === 2) {
       if (!sec.passwordAt || S().teamPwdRemoto === sec.passwordAt) return false;
       S().teamPwdRemoto = String(sec.passwordAt);
-      if (passwordCambiata()) A.showToast(S().teamPwdAt ? 'La password del team è cambiata: al prossimo accesso serve quella nuova.' : 'Il team ora ha una password: ti verrà chiesta al prossimo accesso.', 'info');
+      rinnova();
       return true;
     }
     // Vecchio PIN condiviso, finché non si crea una password
@@ -167,6 +174,24 @@ window.PVAccesso = (() => {
     return true;
   }
 
+  // Lo script ha detto da quando vale la password del team. Se è cambiata: chi ha appena aperto l'app la scrive
+  // subito, chi sta lavorando alla prima pausa di qualche minuto o alla prossima apertura.
+  let entratoAlle = 0;
+  let dettoAlle = 0;
+  async function passwordDelTeam(at) {
+    if (!at || !collegabile() || S().teamPwdRemoto === String(at)) return;
+    S().teamPwdRemoto = String(at);
+    await A.saveSettings();
+    rinnova();
+  }
+  function rinnova() {
+    if (!daRinnovare() || !pronto) return;
+    if (chiuso()) { if (scopo === 'avvio' || scopo === 'cliente') $('lock-subtitle').textContent = motivo(); return; }
+    if (A.state.clientMode) return;
+    if (Date.now() - entratoAlle < 60000 && !A.state.editorDirty) mostra('avvio');
+    else if (Date.now() - dettoAlle > 600000) { dettoAlle = Date.now(); A.showToast(`${motivo()} Te la chiedo alla prima pausa.`, 'info'); }
+  }
+
   // ---------------------------------------------------------------------------
   // Ogni quanto chiederla. Si conta da quando si è smesso di usare l'app, quindi non interrompe
   // mai chi sta lavorando. Vale per questo dispositivo: un telefono al banco e il PC di casa
@@ -174,13 +199,14 @@ window.PVAccesso = (() => {
   // ---------------------------------------------------------------------------
   const CHIAVE = 'pv_accesso_v1';
   const SESSIONE = 'pv_accesso_aperto';
+  const PAUSA = 3 * 60000; // dopo quanto si chiede la password nuova a chi stava lavorando
   let ultimoUso = Date.now();
   let scritto = 0;
 
   const leggi = () => { try { return JSON.parse(localStorage.getItem(CHIAVE) || 'null'); } catch { return null; } };
   const scrivi = (o) => { try { localStorage.setItem(CHIAVE, JSON.stringify(o)); } catch { /* memoria non disponibile: si richiede all'apertura */ } };
   const apri = () => {
-    ultimoUso = scritto = Date.now();
+    ultimoUso = scritto = entratoAlle = Date.now();
     scrivi({ t: ultimoUso });
     try { sessionStorage.setItem(SESSIONE, '1'); } catch { /* come sopra */ }
   };
@@ -195,14 +221,17 @@ window.PVAccesso = (() => {
     if (!protetto()) return false;
     const r = leggi();
     if (r && r.bloccato) return true;
+    // Vale anche con "Mai". Senza rete però chi non ne ha mai scritta una non avrebbe modo di entrare
+    if (daRinnovare() && (S().pwd || S().pinHash || navigator.onLine)) return true;
     if (minuti() < 0) return false;
     if (!r || !r.t) return true;
     if (minuti() === 0) { try { return sessionStorage.getItem(SESSIONE) !== '1'; } catch { return true; } }
     return Date.now() - r.t > minuti() * 60000 || r.t > Date.now() + 60000;
   }
   function controlla() {
-    if (!A.state || A.state.clientMode || !pronto || chiuso() || minuti() <= 0) return;
-    if (scaduto()) mostra('avvio');
+    if (!A.state || A.state.clientMode || !pronto || chiuso()) return;
+    if (daRinnovare()) { if (Date.now() - ultimoUso > PAUSA && scaduto()) mostra('avvio'); return; }
+    if (minuti() > 0 && scaduto()) mostra('avvio');
   }
 
   // ---------------------------------------------------------------------------
@@ -220,7 +249,7 @@ window.PVAccesso = (() => {
     cliente: ['Esci dalla Vista Cliente', 'Scrivi la password per tornare all\'officina.'],
     collega: ['Collega questo dispositivo', 'Scrivi la password del team: i dati arrivano da soli.'],
     scollegato: ['Dispositivo scollegato', 'Qualcuno del team ha tolto l\'accesso a questo dispositivo. Per rientrare serve la password del team.'],
-    recupero: ['Password dimenticata', 'Incolla la SECRET_KEY scritta nello script Google. Poi crei una password nuova.']
+    recupero: ['Password dimenticata', '']
   };
 
   function mostra(perche = 'avvio', { suAnnulla = null } = {}) {
@@ -230,7 +259,7 @@ window.PVAccesso = (() => {
     let [titolo, testo] = TESTI[scopo];
     if (scopo === 'collega' && S().companyName && S().companyName !== 'PartVault Studio') titolo = S().companyName;
     if (scopo === 'avvio' || scopo === 'cliente') {
-      if (passwordCambiata()) testo = 'La password del team è cambiata: scrivi quella nuova.';
+      if (daRinnovare()) testo = motivo();
       else if (conPin()) testo = 'Scrivi il PIN un\'ultima volta: poi lo sostituisci con una password.';
     }
     $('lock-title').textContent = titolo;
@@ -238,14 +267,19 @@ window.PVAccesso = (() => {
     $('lock-error').textContent = '';
     const campo = $('lock-pwd-input');
     campo.value = '';
-    campo.type = 'password';
-    campo.placeholder = scopo === 'recupero' ? 'SECRET_KEY' : conPin() && scopo !== 'collega' && scopo !== 'scollegato' && !passwordCambiata() ? 'PIN' : 'Password';
+    campo.type = scopo === 'recupero' ? 'text' : 'password';
+    campo.setAttribute('autocomplete', scopo === 'recupero' ? 'one-time-code' : 'current-password');
+    $('lock-occhio').classList.toggle('hidden', scopo === 'recupero');
+    campo.placeholder = scopo === 'recupero' ? 'Codice' : conPin() && scopo !== 'collega' && scopo !== 'scollegato' && !passwordCambiata() ? 'PIN' : 'Password';
     campo.setAttribute('aria-label', campo.placeholder);
     $('lock-occhio').setAttribute('aria-pressed', 'false');
     $('lock-cancel-btn').classList.toggle('hidden', !(scopo === 'cliente' || scopo === 'recupero' || annulla));
     $('lock-dimenticata').classList.toggle('hidden', scopo === 'recupero');
     $('lock-screen').classList.remove('hidden');
+    document.dispatchEvent(new CustomEvent('pv:bloccato')); // chi tiene accesa la fotocamera la spegne
     A.setExtensionSessionUnlocked(false);
+    A.mostraRecupero(scopo === 'recupero');
+    if (scopo === 'avvio' || scopo === 'cliente') A.controllaCredenziali(true);
     if (conMouse()) setTimeout(() => { if (chiuso() && !$('lock-screen').contains(document.activeElement)) campo.focus(); }, 40);
   }
 
@@ -253,6 +287,22 @@ window.PVAccesso = (() => {
     $('lock-screen').classList.add('hidden');
     $('lock-pwd-input').value = '';
     $('lock-error').textContent = '';
+  }
+
+  // Sotto il blocco non si arriva neanche con la tastiera o un lettore di schermo: tutto quello che sta accanto
+  // alla schermata della password diventa inerte, anche quello che nasce mentre è chiusa. Gli avvisi si nascondono,
+  // perché possono contenere il nome di un cliente.
+  function agganciaBlocco() {
+    const fermati = new Set();
+    const lucchetto = $('lock-screen');
+    const ferma = (e) => { if (e !== lucchetto && e instanceof HTMLElement && !/^(SCRIPT|STYLE|LINK|TEMPLATE)$/.test(e.tagName) && !e.inert) { e.inert = true; fermati.add(e); } };
+    const allinea = () => {
+      if (chiuso()) { [...document.body.children].forEach(ferma); if (!lucchetto.contains(document.activeElement) && document.activeElement) document.activeElement.blur(); }
+      else { fermati.forEach((e) => { e.inert = false; }); fermati.clear(); }
+    };
+    new MutationObserver(allinea).observe(lucchetto, { attributes: true, attributeFilter: ['class'] });
+    new MutationObserver((l) => { if (chiuso()) l.forEach((m) => m.addedNodes.forEach(ferma)); }).observe(document.body, { childList: true });
+    allinea();
   }
 
   function errore(testo) {
@@ -267,14 +317,28 @@ window.PVAccesso = (() => {
     b.textContent = si ? 'Controllo…' : 'Entra';
   }
 
-  // Dopo 5 errori si aspetta mezzo minuto, anche ricaricando la pagina.
+  // Ogni 5 errori si aspetta, sempre di più e anche ricaricando la pagina. Entrando, o dopo un giorno, si riparte.
   const ERRORI = 'pv_accesso_errori';
-  function pausa() { try { const e = JSON.parse(localStorage.getItem(ERRORI) || 'null'); return e && e.fino > Date.now() ? Math.min(30, Math.ceil((e.fino - Date.now()) / 1000)) : 0; } catch { return 0; } }
+  const ATTESE = [30, 60, 300, 900, 3600];
+  const durata = (s) => (s < 100 ? `${s} secondi` : s <= 3000 ? `${Math.ceil(s / 60)} minuti` : 'un\'ora');
+  function pausa() {
+    try {
+      const e = JSON.parse(localStorage.getItem(ERRORI) || 'null');
+      // Il tetto protegge da un orologio spostato indietro
+      return e && e.fino > Date.now() ? Math.min(ATTESE[Math.min((e.giri || 1) - 1, ATTESE.length - 1)], Math.ceil((e.fino - Date.now()) / 1000)) : 0;
+    } catch { return 0; }
+  }
   function sbagliata() {
     try {
-      const e = JSON.parse(localStorage.getItem(ERRORI) || 'null') || { n: 0 };
+      let e = JSON.parse(localStorage.getItem(ERRORI) || 'null') || { n: 0 };
+      if (e.dal && Date.now() - e.dal > 86400000) e = { n: 0 };
       e.n += 1;
-      if (e.n >= 5) { e.n = 0; e.fino = Date.now() + 30000; }
+      e.dal = Date.now();
+      if (e.n >= 5) {
+        e.giri = (e.giri || 0) + 1;
+        e.n = 0;
+        e.fino = Date.now() + ATTESE[Math.min(e.giri - 1, ATTESE.length - 1)] * 1000;
+      }
       localStorage.setItem(ERRORI, JSON.stringify(e));
     } catch { /* memoria non disponibile */ }
   }
@@ -301,12 +365,17 @@ window.PVAccesso = (() => {
   async function entraDalTeam(testo) {
     const nome = A.getDeviceLabel();
     let r;
+    // Se il team è passato a uno script nuovo si entra da quello, e solo se riesce si cambia indirizzo
+    const nuovo = S().scriptNuovo;
+    const dove = nuovo ? Object.assign({}, S(), { bridgeUrl: nuovo.u, bridgeSecret: '' }) : S();
     try {
-      r = await DriveSync.signIn(S(), await chiaveTeam(testo, DriveSync.parseFolderId(S().driveFolderUrl)), nome);
+      r = await DriveSync.signIn(dove, await chiaveTeam(testo, DriveSync.parseFolderId(S().driveFolderUrl)), nome);
+      if (nuovo) Object.assign(S(), { bridgeUrl: nuovo.u, scriptAt: nuovo.at, lastRemoteModifiedTime: '' });
       await mettiPassword(testo);
       S().teamPwdAt = S().teamPwdRemoto = String(r.passwordAt || '');
     } catch (err) {
       if (!err.senzaPassword) throw err;
+      if (!S().pinHash && (S().pwd || S().teamPwdAt)) throw Object.assign(new Error('Questo script Google non ha ancora una password del team. Premi "Password dimenticata?" e scrivi la sua SECRET_KEY.'), { senzaPassword: true });
       // Il team usa ancora il PIN
       const pin = await Platform.sha256(String(testo).trim());
       r = await DriveSync.unlockWithPin(S(), pin, nome);
@@ -316,7 +385,10 @@ window.PVAccesso = (() => {
       if (r.companyName) S().companyName = r.companyName;
     }
     S().bridgeSecret = String(r.secret).trim();
+    S().chiaveRifiutata = false;
+    S().scriptNuovo = null;
     await A.saveSettings();
+    A.populateSettingsForm({ forza: true });
   }
 
   async function invia(e) {
@@ -325,14 +397,16 @@ window.PVAccesso = (() => {
     const testo = $('lock-pwd-input').value;
     if (!testo.trim()) return;
     const ferma = pausa();
-    if (ferma) { errore(`Troppi errori. Riprova tra ${ferma} secondi.`); return; }
+    if (ferma) { errore(`Troppi errori. Riprova tra ${durata(ferma)}.`); return; }
     $('lock-error').textContent = '';
     attendi(true);
     try {
-      if (scopo === 'recupero') { await recupera(testo.trim()); return; }
+      if (scopo === 'recupero') { await A.entraConRecupero(testo.trim()); return; }
       const sospeso = inSospeso();
-      const cambiata = passwordCambiata();
-      if (!sospeso && !cambiata && await giusta(testo)) { entrato(); return; }
+      // Intanto lo script dice se la password è ancora quella: si aspetta poco, senza rete vale quella di qui
+      const [buona] = await Promise.all([sospeso ? false : giusta(testo), Promise.race([A.controllaCredenziali(), new Promise((r) => setTimeout(r, 5000))])]);
+      const cambiata = daRinnovare();
+      if (!cambiata && buona) { entrato(); return; }
       if (!collegabile()) { sbagliata(); errore(conPin() ? 'PIN errato.' : 'Password errata.'); return; }
       try {
         await entraDalTeam(testo);
@@ -340,11 +414,14 @@ window.PVAccesso = (() => {
       } catch (err) {
         if (err.network && !sospeso) {
           // Senza rete vale ancora la password conosciuta da questo dispositivo
-          if (cambiata && await giusta(testo)) { entrato({ messaggio: 'Senza rete: per ora va bene la password di prima.' }); return; }
+          if (cambiata && buona) { entrato({ messaggio: 'Senza rete: per ora va bene la password di prima.' }); entratoAlle = 0; return; }
+          if (!S().pwd && !S().pinHash) { errore('Serve internet per controllare la password del team.'); return; }
           sbagliata();
           errore('Password errata.');
           return;
         }
+        // Lo script non ha una password del team: la porta di casa resta quella di questo dispositivo
+        if (err.senzaPassword && buona) { entrato({ messaggio: 'Sei dentro, ma questo dispositivo non sincronizza: scrivi la SECRET_KEY nuova in Impostazioni → Google Drive.' }); return; }
         if (err.wrongPassword) sbagliata();
         errore(err.message || 'Accesso non riuscito.');
       }
@@ -369,27 +446,34 @@ window.PVAccesso = (() => {
     if (sync) A.setupAutoSyncScheduler();
     A.pvNotify();
     if (invita && conPin()) apriFinestra('crea');
+    else if (invita && !cliente && window.PVImpronta) setTimeout(() => window.PVImpronta.proponi(), 1500);
   }
 
   // Impronta digitale / Face ID: la verifica l'ha già fatta il dispositivo.
   function entraConImpronta() {
     if (!improntaValida()) return false;
-    entrato();
+    entrato({ invita: conPin() });
     return true;
   }
-  const improntaValida = () => protetto() && !inSospeso() && !passwordCambiata();
+  const improntaValida = () => protetto() && !inSospeso() && !daRinnovare();
 
-  let maestra = ''; // SECRET_KEY appena scritta per il recupero, solo in memoria
-  async function recupera(chiave) {
+  // Passati da "Password dimenticata?" (recupero.js): si è dentro, manca solo la password nuova.
+  let ripresa = {}; // { maestra } = SECRET_KEY appena scritta, { reset } = permesso di 20 minuti dallo script. Solo in memoria
+  async function recuperaConChiave(chiave) {
     const prova = Object.assign({}, S(), { bridgeSecret: chiave });
     if (DriveSync.isDeviceKey(chiave)) throw new Error('Questa è la chiave di un dispositivo: serve la SECRET_KEY dello script.');
-    const info = await DriveSync.getBridgeInfo(prova, { force: true }).catch((err) => { throw new Error(err.badSecret || /chiave segreta/i.test(err.message) ? 'Non è la SECRET_KEY dello script.' : err.message); });
-    maestra = chiave;
-    S().bridgeSecret = info.deviceKeys ? (await DriveSync.registerDevice(prova, A.getDeviceLabel())).secret : chiave;
+    const info = await DriveSync.getBridgeInfo(prova, { force: true }).catch((err) => { throw err.badSecret || /chiave segreta/i.test(err.message) ? Object.assign(new Error('Non è la SECRET_KEY dello script.'), { chiaveErrata: true }) : err; });
+    await riprendi(info.deviceKeys ? (await DriveSync.registerDevice(prova, A.getDeviceLabel())).secret : chiave, { maestra: chiave });
+  }
+  async function riprendi(chiave, con) {
+    ripresa = con;
+    if (chiave) Object.assign(S(), { bridgeSecret: chiave, chiaveRifiutata: false });
     S().pwd = null;
     S().pinHash = '';
+    S().teamPwdAt = ''; // se chiude senza crearne una nuova, questo dispositivo resta protetto da quella del team
     await A.saveSettings();
     entrato({ invita: false });
+    entratoAlle = 0; // la password nuova la crea adesso: non richiederla
     apriFinestra('recupero');
   }
 
@@ -410,7 +494,7 @@ window.PVAccesso = (() => {
     mostra('collega', { suAnnulla: async () => {
       Object.assign(S(), prima);
       await A.saveSettings();
-      A.populateSettingsForm();
+      A.populateSettingsForm({ forza: true });
       apri();
       nascondi();
       A.setExtensionSessionUnlocked(true);
@@ -424,7 +508,15 @@ window.PVAccesso = (() => {
     collega(prima);
   }
 
-  async function scollegato() {
+  // "Scollega e cancella i dati": alla riapertura db.js svuota tutto prima ancora di aprire l'archivio
+  function cancellaDispositivo() {
+    try { localStorage.setItem('pv_da_cancellare', '1'); } catch { return false; }
+    location.reload();
+    return true;
+  }
+
+  async function scollegato(cancella = false) {
+    if (cancella && cancellaDispositivo()) return;
     if (!S().bridgeSecret || scopo === 'scollegato' && chiuso()) return;
     S().bridgeSecret = '';
     S().teamPwdAt = '';
@@ -438,22 +530,28 @@ window.PVAccesso = (() => {
   const RIMANDA = 'pv_password_dopo';
   let modo = 'crea';
   let daScollegare = null;
+  let nuovoRuolo = '';
   const FINESTRE = {
     crea: { titolo: 'Crea la password', ok: 'Crea password', nuova: 1, testo: 'Protegge l\'archivio e la Vista Cliente. Tre parole a caso funzionano bene, più sono meglio è.' },
     recupero: { titolo: 'Password nuova', ok: 'Salva password', nuova: 1, testo: 'Vale da subito per tutto il team.' },
     cambia: { titolo: 'Cambia la password', ok: 'Cambia password', attuale: 1, nuova: 1, testo: '' },
-    attiva: { titolo: 'Usa la password con tutto il team', ok: 'Attiva per il team', attuale: 1, testo: 'Lo script Google è aggiornato. Riscrivi la tua password: da ora i colleghi entrano con questa.' },
-    scollega: { titolo: 'Scollega', ok: 'Scollega', attuale: 1, testo: '' }
+    attiva: { titolo: 'Usa la password con tutto il team', ok: 'Attiva per il team', attuale: 1, testo: 'Lo script Google non conosce ancora la password del team. Riscrivila: da ora vale per tutti i dispositivi.' },
+    scollega: { titolo: 'Scollega', ok: 'Scollega', attuale: 1, testo: '' },
+    ruolo: { titolo: 'Cambia ruolo', ok: 'Conferma', attuale: 1, testo: '' }
   };
 
-  function apriFinestra(come, { ids = null, nome = '' } = {}) {
+  function apriFinestra(come, { ids = null, nome = '', ruolo = '' } = {}) {
     modo = come;
+    nuovoRuolo = ruolo;
     daScollegare = ids;
     const f = FINESTRE[come];
     $('pwd-titolo').textContent = f.titolo;
     let testo = f.testo;
     if (come === 'crea' && conPin()) testo = 'Prende il posto del PIN. ' + testo;
-    if (come === 'scollega') testo = (ids ? `${nome} non potrà più sincronizzare` : 'Gli altri dispositivi non potranno più sincronizzare') + ' finché qualcuno non scrive di nuovo la password. I dati già scaricati lì restano.';
+    if (come === 'scollega') testo = (ids ? `${nome} non potrà più sincronizzare` : 'Gli altri dispositivi non potranno più sincronizzare') + ' finché qualcuno non scrive di nuovo la password.';
+    if (come === 'ruolo') testo = ruolo === 'collaboratore'
+      ? `${nome} potrà lavorare su progetti, ordini e magazzino, ma non eliminare progetti, cambiare le impostazioni comuni, la password o i dispositivi. Da adesso anche chi si collega con la password entra come Collaboratore.`
+      : `${nome} potrà fare tutto, anche eliminare progetti e scollegare gli altri.`;
     $('pwd-testo').textContent = testo;
     $('pwd-testo').classList.toggle('hidden', !testo);
     $('pwd-attuale-box').classList.toggle('hidden', !f.attuale);
@@ -461,6 +559,8 @@ window.PVAccesso = (() => {
     $('pwd-attuale-et').textContent = come === 'cambia' ? 'Password attuale' : 'Password';
     $('pwd-altri-box').classList.toggle('hidden', !(come === 'cambia' && S().teamPwdAt));
     $('pwd-altri').checked = false;
+    $('pwd-cancella-box').classList.toggle('hidden', come !== 'scollega');
+    $('pwd-cancella').checked = true;
     ['pwd-attuale', 'pwd-nuova', 'pwd-ripeti'].forEach((id) => { $(id).value = ''; $(id).type = 'password'; });
     $('pwd-errore').textContent = '';
     $('pwd-salva').textContent = f.ok;
@@ -479,7 +579,7 @@ window.PVAccesso = (() => {
 
   function chiudiFinestra() {
     if (modo === 'crea') { try { localStorage.setItem(RIMANDA, String(Date.now())); } catch { /* si riproporrà */ } }
-    if (modo === 'recupero') maestra = '';
+    if (modo === 'recupero') ripresa = {};
     A.closeModal('pwd-modal');
   }
 
@@ -510,6 +610,7 @@ window.PVAccesso = (() => {
     $('pwd-salva').textContent = 'Un attimo…';
     try {
       if (modo === 'scollega') { await eseguiScollega(attuale); return; }
+      if (modo === 'ruolo') { await eseguiRuolo(attuale); return; }
       if (f.attuale && !passwordCambiata() && S().pwd && !(await giusta(attuale))) { err('La password attuale non è giusta.', 'pwd-attuale'); return; }
 
       let team = null;
@@ -530,9 +631,10 @@ window.PVAccesso = (() => {
         if (info && info.deviceKeys) {
           await assicuraChiave();
           const cartella = DriveSync.parseFolderId(S().driveFolderUrl);
-          const conMaestra = modo === 'recupero' && maestra;
+          const conMaestra = modo === 'recupero' && ripresa.maestra;
           try {
-            team = await DriveSync.setTeamPassword(conMaestra ? Object.assign({}, S(), { bridgeSecret: maestra }) : S(), {
+            team = await DriveSync.setTeamPassword(conMaestra ? Object.assign({}, S(), { bridgeSecret: ripresa.maestra }) : S(), {
+              reset: modo === 'recupero' ? ripresa.reset : '',
               newAuthKey: await chiaveTeam(nuova, cartella),
               authKey: attuale ? await chiaveTeam(attuale, cartella) : '',
               revokeOthers: modo === 'cambia' && $('pwd-altri').checked
@@ -550,9 +652,11 @@ window.PVAccesso = (() => {
       await mettiPassword(nuova);
       if (team) S().teamPwdAt = S().teamPwdRemoto = String(team.passwordAt || '');
       await A.saveSettings();
+      if (team && ripresa.maestra) await DriveSync.signIn(S(), await chiaveTeam(nuova, DriveSync.parseFolderId(S().driveFolderUrl)), A.getDeviceLabel()).catch(() => {}); // anche questo dispositivo risulta allineato
       if (team) await A.markPendingSync();
       const altri = team && team.revoked ? ` ${team.revoked === 1 ? 'Un dispositivo scollegato' : team.revoked + ' dispositivi scollegati'}.` : '';
       finito(team ? `Password attiva per tutto il team.${altri}` : senzaRete ? 'Password attiva su questo dispositivo. Google Drive non rispondeva: per il team la attivi più tardi.' : DriveSync.hasBridgeConfigured(S()) ? 'Password attiva su questo dispositivo. Per usarla con tutto il team aggiorna lo script Google.' : 'Password attiva.');
+      A.dopoPassword(modo, team, team ? await chiaveTeam(nuova, DriveSync.parseFolderId(S().driveFolderUrl)) : '');
     } catch (x) {
       err((x && x.message) || 'Non riuscito. Riprova.');
     } finally {
@@ -563,7 +667,7 @@ window.PVAccesso = (() => {
   }
 
   function finito(messaggio) {
-    maestra = '';
+    ripresa = {};
     A.closeModal('pwd-modal');
     apri();
     aggiornaPannello();
@@ -576,8 +680,9 @@ window.PVAccesso = (() => {
   // ---------------------------------------------------------------------------
   function aggiornaPannello() {
     if (!A.state || !$('acc-stato')) return;
+    A.mostraStatoRecupero();
     const s = S();
-    A.updateSettingsStatusStrip();
+    A.statiImpostazioni();
     $('acc-stato').textContent = s.pwd
       ? (s.teamPwdAt ? 'Attiva per tutto il team' : 'Attiva su questo dispositivo') + `, dal ${new Date(s.teamPwdAt || s.pwd.dal).toLocaleDateString('it-IT', { day: 'numeric', month: 'long', year: 'numeric' })}.`
       : conPin() ? 'Usi ancora il PIN: sostituiscilo con una password.' : 'Nessuna password: chiunque apra PartVault qui vede tutto.';
@@ -608,12 +713,13 @@ window.PVAccesso = (() => {
       if (mio !== giro) return;
       if (!info.deviceKeys) {
         lista.replaceChildren();
-        nota.textContent = `Per dare a ogni dispositivo una chiave sua, e poterla togliere, pubblica lo script Google v${info.requiredVersion} (Impostazioni → Cloud Drive).`;
+        nota.textContent = `Per dare a ogni dispositivo una chiave sua, e poterla togliere, pubblica lo script Google v${info.requiredVersion} (Impostazioni → Google Drive).`;
         return;
       }
       const r = await DriveSync.listDevices(S());
       if (mio !== giro) return;
       const d = Array.isArray(r.devices) ? r.devices : [];
+      let fuori = 0;
       lista.replaceChildren(...d.map((x) => {
         const li = document.createElement('li');
         const chi = document.createElement('span');
@@ -622,8 +728,21 @@ window.PVAccesso = (() => {
         const q = document.createElement('small');
         q.textContent = x.id === r.currentId ? 'Questo dispositivo' : `Ultimo uso ${quando(x.lastSeenAt)}`;
         chi.append(nome, q);
+        const manca = x.daAllineare ? 'Deve ancora scrivere la password nuova'
+          : x.via && x.via !== DriveSync.siglaScript(S().bridgeUrl) ? 'Usa ancora lo script di prima'
+            : r.recupero && !x.app ? 'Non ancora aperto con la versione nuova' : '';
+        if (manca) { const m = document.createElement('small'); m.className = 'acc-manca'; m.textContent = manca; chi.append(m); fuori++; }
         li.append(chi);
-        if (x.id !== r.currentId) {
+        if (r.ruoliAttivi || r.ruolo) {
+          const sel = document.createElement('select');
+          sel.className = 'form-control acc-ruolo';
+          sel.setAttribute('aria-label', `Ruolo di ${x.name}`);
+          for (const [v, t] of [['titolare', 'Titolare'], ['collaboratore', 'Collaboratore']]) sel.append(new Option(t, v, false, x.ruolo === v));
+          sel.disabled = r.ruolo !== 'titolare' || d.length < 2;
+          sel.addEventListener('change', () => { const v = sel.value; sel.value = x.ruolo; apriFinestra('ruolo', { ids: [x.id], nome: x.name, ruolo: v }); });
+          li.append(sel);
+        }
+        if (x.id !== r.currentId && r.ruolo !== 'collaboratore') {
           const b = document.createElement('button');
           b.type = 'button';
           b.className = 'btn btn-sm';
@@ -635,15 +754,23 @@ window.PVAccesso = (() => {
         return li;
       }));
       const altri = d.filter((x) => x.id !== r.currentId).length;
-      nota.textContent = altri ? '' : 'Nessun altro dispositivo collegato.';
+      nota.textContent = !altri ? 'Nessun altro dispositivo collegato.' : fuori ? 'Si allineano da soli appena li apri. Chi non scrive la password nuova entro 3 giorni smette di sincronizzare finché non lo fa.' : r.recupero ? 'Tutti allineati: stessa password e stesso script.' : '';
       $('btn-scollega-altri').classList.toggle('hidden', altri < 2);
     } catch (err) {
       if (mio === giro) nota.textContent = 'Elenco non disponibile: ' + err.message;
     }
   }
 
+  async function eseguiRuolo(password) {
+    await window.PVArchivioDrive.assegnaRuolo(S(), daScollegare[0], nuovoRuolo, await chiaveTeam(password, DriveSync.parseFolderId(S().driveFolderUrl)))
+      .catch((x) => { throw x.noTeamPassword ? new Error('Prima crea la password del team.') : x; });
+    A.closeModal('pwd-modal');
+    A.showToast(nuovoRuolo === 'collaboratore' ? 'Ora è Collaboratore.' : 'Ora è Titolare.', 'success');
+    mostraDispositivi();
+  }
+
   async function eseguiScollega(password) {
-    const r = await DriveSync.revokeDevices(S(), { ids: daScollegare || [], others: !daScollegare, authKey: await chiaveTeam(password, DriveSync.parseFolderId(S().driveFolderUrl)) })
+    const r = await DriveSync.revokeDevices(S(), { ids: daScollegare || [], others: !daScollegare, cancella: $('pwd-cancella').checked, authKey: await chiaveTeam(password, DriveSync.parseFolderId(S().driveFolderUrl)) })
       .catch((x) => { throw x.noTeamPassword ? new Error('Prima crea la password del team.') : x; });
     A.closeModal('pwd-modal');
     A.showToast(r.revoked === 1 ? 'Dispositivo scollegato.' : `${r.revoked} dispositivi scollegati.`, 'success');
@@ -654,7 +781,13 @@ window.PVAccesso = (() => {
   async function dopoSync(info) {
     if (!info || !info.deviceKeys) return;
     await assicuraChiave();
-    if (!info.teamPasswordSet && !S().teamPwdAt) {
+    if (!info.teamPasswordSet) {
+      if (S().teamPwdAt) { // la password c'era, ma nello script di prima: finché non la conosce questo, gli altri non possono passare
+        Object.assign(S(), { teamPwdAt: '', teamPwdRemoto: '' });
+        await A.saveSettings();
+        apriFinestra('attiva');
+        return;
+      }
       if (S().pwd) A.showToast('Lo script Google è aggiornato: ora la password può valere per tutto il team.', 'info', { label: 'Attiva', onClick: () => apriFinestra('attiva') });
     }
   }
@@ -663,17 +796,19 @@ window.PVAccesso = (() => {
   // Avvio
   // ---------------------------------------------------------------------------
   function collegaPulsanti() {
+    agganciaBlocco();
     $('lock-form').addEventListener('submit', invia);
     $('lock-cancel-btn').addEventListener('click', () => {
       if (occupato) return;
-      if (scopo === 'recupero') { mostra(A.state.clientMode ? 'cliente' : 'avvio'); return; }
+      if (scopo === 'recupero') { mostra(A.state.clientMode ? 'cliente' : 'avvio', { suAnnulla: annulla }); return; }
       const f = annulla;
       annulla = null;
       if (f) f(); else nascondi();
     });
     $('lock-dimenticata').addEventListener('click', () => {
-      if (collegabile()) mostra('recupero');
-      else errore('Questo archivio non è collegato a Google Drive, quindi la password non si può recuperare. Resta solo svuotare i dati del sito dal browser e ripartire da un backup .zip.');
+      const suAnnulla = annulla;
+      if (collegabile() || (S().codiciRiserva && S().codiciRiserva.hash.length)) { mostra('recupero'); annulla = suAnnulla; }
+      else errore('Questo archivio non è collegato a Google Drive e non ha codici di riserva, quindi la password non si può recuperare. Resta solo svuotare i dati del sito dal browser e ripartire da un backup .zip.');
     });
     document.querySelectorAll('[data-mostra-password]').forEach((b) => b.addEventListener('click', () => {
       const campi = b.dataset.mostraPassword.split(' ').map($);
@@ -693,22 +828,30 @@ window.PVAccesso = (() => {
       S().chiediPassword = Number(e.target.value);
       apri();
       await A.saveSettings();
-      A.showToast('Fatto: vale per questo dispositivo.', 'success');
     });
     ['pointerdown', 'keydown', 'wheel', 'touchstart'].forEach((ev) => window.addEventListener(ev, usato, { passive: true }));
     document.addEventListener('visibilitychange', () => {
-      if (document.hidden) { if (!chiuso() && !A.state.clientMode) scrivi({ t: ultimoUso }); } else controlla();
+      if (document.hidden) { if (!chiuso() && !A.state.clientMode) scrivi({ t: ultimoUso }); } else { controlla(); A.controllaCredenziali(); }
     });
     setInterval(controlla, 15000);
-    window.addEventListener('pv:dispositivo-scollegato', () => { scollegato(); });
+    window.addEventListener('pv:dispositivo-scollegato', (e) => { scollegato(!!(e.detail && e.detail.cancella)); });
+    window.addEventListener('pv:password-cambiata', (e) => { if (S().teamPwdRemoto === e.detail.at) rinnova(); else passwordDelTeam(e.detail.at); });
   }
 
   // Ultimo passo dell'avvio. Torna true se la schermata di accesso è aperta.
   function avvio(giaSbloccato) {
     pronto = true;
-    if (inSospeso() || (!giaSbloccato && scaduto())) { mostra('avvio'); return true; }
-    if (protetto()) { apri(); return false; }
+    if (inSospeso() || ((!giaSbloccato || daRinnovare()) && scaduto())) { mostra('avvio'); return true; }
     apri();
+    A.controllaCredenziali(true);
+    if (protetto()) return false;
+    try {
+      if (sessionStorage.getItem('pv_dati_tolti')) {
+        sessionStorage.removeItem('pv_dati_tolti');
+        A.showConfirm({ title: 'Dispositivo scollegato', message: 'Questo dispositivo è stato scollegato dal team e i dati di PartVault sono stati tolti da qui. Per rientrare servono un invito e la password del team.', okText: 'Ho capito', hideCancel: true, danger: false });
+        return false;
+      }
+    } catch { /* memoria non disponibile */ }
     let dopo = 0;
     try { dopo = Number(localStorage.getItem(RIMANDA)) || 0; } catch { /* si propone di nuovo */ }
     if (Date.now() - dopo > 7 * 86400000) apriFinestra('crea');
@@ -722,7 +865,7 @@ window.PVAccesso = (() => {
 
   return {
     adatta, daCatalogo, avvio, collegaPulsanti, daAltraScheda, dopoSync, mostraDispositivi, aggiornaPannello, chiudiFinestra,
-    mostra, blocca, collega, vistaCliente, esciDaCliente, rientra, entraConImpronta, improntaValida, improntaAttuale,
+    chiaveTeam, mostra, blocca, collega, vistaCliente, esciDaCliente, rientra, rinnova, passwordDelTeam, recuperaConChiave, riprendi, giusta, sbagliata, errore, collegabile, entraConImpronta, improntaValida, improntaAttuale,
     protetto, inSospeso, difetto, robustezza, pbkdf2, pbkdf2Js
   };
 })();

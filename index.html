@@ -24,10 +24,14 @@
   <meta name="format-detection" content="telephone=no">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://accounts.google.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' blob:; worker-src 'self' blob:; frame-src 'self' https://accounts.google.com; connect-src 'self' blob: data: https://script.google.com https://script.googleusercontent.com https://www.googleapis.com https://accounts.google.com https://generativelanguage.googleapis.com https://donkie.github.io https://world.openproductsfacts.org https://api.upcitemdb.com; object-src 'none'; base-uri 'self'; form-action 'self'">
   <link rel="preload" href="fonts/Archivo-Variable.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="app.css?v=10.0.0">
-  <link rel="stylesheet" href="look.css?v=10.0.0" media="screen">
-  <link rel="stylesheet" href="sezioni.css?v=10.0.0" media="screen">
-  <link rel="stylesheet" href="print.css?v=10.0.0" media="print">
+  <link rel="stylesheet" href="app.css?v=11.6.1">
+  <link rel="stylesheet" href="look.css?v=11.6.1" media="screen">
+  <link rel="stylesheet" href="sezioni.css?v=11.6.1" media="screen">
+  <link rel="stylesheet" href="telefono.css?v=11.6.1" media="screen">
+  <link rel="stylesheet" href="computer.css?v=11.6.1" media="screen">
+  <link rel="stylesheet" href="impostazioni.css?v=11.6.1" media="screen">
+  <link rel="stylesheet" href="vetrina.css?v=11.6.1" media="screen">
+  <link rel="stylesheet" href="print.css?v=11.6.1" media="print">
 </head>
 <body class="is-pwa">
 
@@ -39,11 +43,18 @@
       <p id="lock-subtitle">Scrivi la password per aprire l'archivio.</p>
       <form id="lock-form">
         <input class="pwd-utente" type="text" name="username" autocomplete="username" value="PartVault" tabindex="-1" aria-hidden="true" readonly>
+        <button type="button" id="lock-manda" class="btn hidden"></button>
         <div class="pwd-campo">
           <input id="lock-pwd-input" type="password" name="password" maxlength="200" autocomplete="current-password" spellcheck="false" autocapitalize="off" autocorrect="off" placeholder="Password" aria-label="Password" aria-describedby="lock-error" required>
           <button type="button" id="lock-occhio" class="pwd-occhio" data-mostra-password="lock-pwd-input" aria-pressed="false" aria-label="Mostra la password"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></svg></button>
         </div>
         <div id="lock-error" class="lock-error" role="alert"></div>
+        <div id="lock-recupero" class="lock-recupero hidden">
+          <details id="lock-chiave">
+            <summary>Dove trovo la SECRET_KEY?</summary>
+            <p>Apri script.google.com con l'account Google dell'officina, entra nel progetto di PartVault, poi <em>Impostazioni progetto → Proprietà script → SECRET_KEY</em>.</p>
+          </details>
+        </div>
         <button type="submit" id="lock-sblocca" class="btn btn-primary" style="width:100%;">Entra</button>
         <button type="button" id="lock-biometric-btn" class="btn lock-bio-btn hidden" style="width:100%; margin-top:8px;">
           <svg class="ico ico-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a7 7 0 0 0-7 7v1"/><path d="M19 11v-1a7 7 0 0 0-12.5-4.3"/><path d="M9 10a3 3 0 0 1 6 0v3a5 5 0 0 1-1.4 3.5"/><path d="M12 10v3a2 2 0 0 1-1 1.7"/><path d="M7 14a7 7 0 0 0 2.5 5.4"/><path d="M16.5 14.5A6.5 6.5 0 0 1 13 20.5"/></svg>
@@ -67,7 +78,7 @@
         <div class="sidebar-brand-text" style="min-width:0; flex:1;">
           <div class="brand-name" id="brand-name-display">PartVault Studio</div>
           <div class="brand-meta">
-            <span class="ver-pill">v10.0.0</span>
+            <span class="ver-pill">v11.6.1</span>
             <span id="sidebar-operator-label" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">Operatore</span>
           </div>
         </div>
@@ -125,7 +136,7 @@
           <span class="nav-badge hidden" id="nav-count-assets">0</span>
         </button>
 
-        <button type="button" class="nav-item" data-view="settings" title="Impostazioni &amp; Sincronizzazione Drive (Alt+5)">
+        <button type="button" class="nav-item" data-view="settings" title="Impostazioni (Alt+5)">
           <span class="nav-item-left">
             <svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
             <span>Impostazioni</span>
@@ -234,7 +245,7 @@
         <div id="pv-dash" aria-live="polite"></div>
       </main>
 
-      <main id="view-catalog" class="workspace view-section hidden">
+      <main id="view-catalog" class="workspace view-section hidden" aria-label="Progetti">
 
 
         <div class="barra-sez" id="cat-barra">
@@ -326,7 +337,7 @@
       <!-- =========================================================
            VIEW 1A: REGISTRO ORDINI & CODA DI STAMPA (JOB QUEUE)
       ========================================================== -->
-      <section id="view-queue" class="workspace view-section hidden staff-only" aria-label="Ordini">
+      <section id="view-queue" role="main" class="workspace view-section hidden staff-only" aria-label="Ordini">
         <div class="barra-sez" id="ord-barra">
           <div class="segmented" id="ordini-schede" role="tablist" aria-label="Ordini">
             <button type="button" class="seg-btn active" role="tab" data-scheda="ordini">Ordini</button>
@@ -361,6 +372,7 @@
           </div>
         </div>
 
+        <section id="ord-richieste" class="richieste hidden" aria-label="Richieste dei clienti"></section>
         <div class="banco" id="ord-banco">
           <div id="queue-list" class="queue-list"></div>
           <aside class="lato hidden" aria-label="Dettaglio dell'ordine" tabindex="-1"></aside>
@@ -386,7 +398,7 @@
       <!-- =========================================================
            VIEW 1B: LIBRERIA FILAMENTI (Modello-Tipo-Colore, Stati, Link Acquisto)
       ========================================================== -->
-      <section id="view-magazzino" class="workspace view-section hidden staff-only" aria-label="Magazzino">
+      <section id="view-magazzino" role="main" class="workspace view-section hidden staff-only" aria-label="Magazzino">
         <div class="barra-sez" id="mag-barra">
           <div class="segmented" id="mag-schede" role="tablist" aria-label="Magazzino">
             <button type="button" class="seg-btn active" role="tab" data-scheda="pezzi">Pezzi</button>
@@ -516,7 +528,7 @@
       <!-- =========================================================
            VIEW 2: ARCHIVIO DB — ELEMENTI UNIFICATI (1 PEZZO = 1 BUNDLE)
       ========================================================== -->
-      <section id="view-assets" class="workspace view-section hidden staff-only">
+      <section id="view-assets" role="main" class="workspace view-section hidden staff-only" aria-label="Archivio">
         <div class="barra-sez">
           <div class="segmented" id="asset-mode-tabs">
             <button type="button" class="seg-btn active" data-amode="bundles">Per progetto</button>
@@ -563,7 +575,7 @@
               <option value="">Tutte le marche</option>
             </select>
             <select id="asset-sync-filter" aria-label="Stato su Drive" autocomplete="off" class="select-pill">
-              <option value="all">Su Drive o no</option>
+              <option value="all">Su Drive e non</option>
               <option value="synced">Tutto su Drive</option>
               <option value="local">Con file da inviare</option>
             </select>
@@ -628,473 +640,514 @@
       <!-- =========================================================
            VIEW 3: IMPOSTAZIONI & SYNC GOOGLE DRIVE
       ========================================================== -->
-      <section id="view-settings" class="workspace view-section hidden staff-only">
-        <div class="view-header">
-          <div>
-            <h2>Impostazioni, parametri officina &amp; sync Drive</h2>
-            <p>Auto-Sync con eliminazione automatica dei file su Drive, tariffe di produzione predefinite, accesso del team con password.</p>
+      <section id="view-settings" role="main" class="workspace view-section hidden staff-only" aria-label="Impostazioni">
+        <nav class="settings-tabs imp-indice" id="settings-tabs" aria-label="Pagine delle Impostazioni">
+          <div class="imp-cerca">
+            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <input id="imp-cerca" type="search" class="form-control" placeholder="Cerca un'impostazione" aria-label="Cerca un'impostazione" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search">
           </div>
-        </div>
+          <p class="imp-gruppo">Per tutto il team</p>
+          <button type="button" class="settings-tab-btn imp-voce" data-settings-tab="officina"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 21V9l8-5 8 5v12"/><path d="M9 21v-6h6v6"/></svg><span><strong>Officina</strong><small id="imp-stato-officina"></small></span></button>
+          <button type="button" class="settings-tab-btn imp-voce" data-settings-tab="costi"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M17.5 6.5A7 7 0 1 0 17.5 17.5"/><path d="M4 10.5h9M4 13.5h8"/></svg><span><strong>Costi</strong><small id="imp-stato-costi"></small></span></button>
+          <button type="button" class="settings-tab-btn imp-voce" data-settings-tab="printers"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21h14M5 21V4h14v17"/><path d="M5 8h14M12 8v4M10 12h4l-2 3z"/></svg><span><strong>Stampanti</strong><small id="imp-stato-printers"></small></span></button>
+          <button type="button" class="settings-tab-btn imp-voce" data-settings-tab="vetrina"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v10h16V10"/><path d="M3 10l2-6h14l2 6a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0z"/></svg><span><strong>Vetrina</strong><small id="imp-stato-vetrina"></small></span></button>
+          <p class="imp-gruppo">Collegamento e sicurezza</p>
+          <button type="button" class="settings-tab-btn imp-voce" data-settings-tab="drive"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18a4.5 4.5 0 0 1-.6-8.96 6 6 0 0 1 11.6 1.2A3.9 3.9 0 0 1 17.5 18z"/></svg><span><strong>Google Drive</strong><small id="imp-stato-drive"></small></span></button>
+          <button type="button" class="settings-tab-btn imp-voce" data-settings-tab="accesso"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7.5a4 4 0 0 1 8 0V11"/></svg><span><strong>Accesso</strong><small id="imp-stato-accesso"></small></span></button>
+          <button type="button" class="settings-tab-btn imp-voce" data-settings-tab="copie"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16v13H4zM3 3h18v4H3z"/><path d="M12 11v5M9.5 14l2.5 2.5 2.5-2.5"/></svg><span><strong>Copie di sicurezza</strong><small id="imp-stato-copie"></small></span></button>
+          <p class="imp-gruppo">Solo qui</p>
+          <button type="button" class="settings-tab-btn imp-voce" data-settings-tab="dispositivo"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg><span><strong>Questo dispositivo</strong><small id="imp-stato-dispositivo"></small></span></button>
+          <button type="button" class="settings-tab-btn imp-voce" data-settings-tab="assistenza"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.6"/><path d="m5.7 5.7 3.8 3.8M14.5 14.5l3.8 3.8M18.3 5.7l-3.8 3.8M9.5 14.5l-3.8 3.8"/></svg><span><strong>Assistenza</strong><small id="imp-stato-assistenza"></small></span></button>
+        </nav>
 
-        <div id="settings-status-strip" class="settings-status-strip" aria-label="Stato configurazione officina">
-          <span class="st-pill" id="st-pill-studio">Studio: base</span>
-          <span class="st-pill" id="st-pill-printers">Stampanti: 0</span>
-          <span class="st-pill" id="st-pill-drive">Drive: locale</span>
-          <span class="st-pill" id="st-pill-pin">Password: attiva</span>
-        </div>
+        <div class="settings-grid" id="imp-pagine">
+          <!-- RICERCA -->
+          <div id="imp-risultati" class="imp-pagina hidden" aria-live="polite"></div>
 
-        <section id="onboarding-banner" class="onboarding-banner hidden staff-only" aria-label="Configurazione rapida officina">
-          <div class="onboarding-head">
-            <div>
-              <strong>Configura l'officina in 3 passi</strong>
-              <span class="onboarding-sub" id="onboarding-progress-txt">0 / 3 completati</span>
-            </div>
-            <button type="button" id="btn-onboarding-dismiss" class="btn btn-xs btn-ghost">Nascondi</button>
-          </div>
-          <div class="onboarding-steps">
-            <button type="button" class="onboarding-step" id="onb-step-studio" data-onb-tab="general">
-              <span class="onb-check" aria-hidden="true">1</span>
-              <span><strong>Studio &amp; tariffe</strong><small>Nome azienda, €/kg e energia</small></span>
-            </button>
-            <button type="button" class="onboarding-step" id="onb-step-printer" data-onb-tab="printers">
-              <span class="onb-check" aria-hidden="true">2</span>
-              <span><strong>Stampante 3D</strong><small>Potenza W, usura e manutenzione</small></span>
-            </button>
-            <button type="button" class="onboarding-step" id="onb-step-drive" data-onb-tab="cloud">
-              <span class="onb-check" aria-hidden="true">3</span>
-              <span><strong>Sync Google Drive</strong><small>Backup cloud &amp; multi-dispositivo</small></span>
-            </button>
-          </div>
-        </section>
-
-        <div class="settings-tabs" id="settings-tabs" role="tablist" aria-label="Sezioni Impostazioni">
-          <button type="button" class="settings-tab-btn active" role="tab" aria-selected="true" data-settings-tab="general">Generale &amp; tariffe</button>
-          <button type="button" class="settings-tab-btn" role="tab" aria-selected="false" data-settings-tab="printers">Stampanti</button>
-          <button type="button" class="settings-tab-btn" role="tab" aria-selected="false" data-settings-tab="cloud">Cloud Drive &amp; Sheets</button>
-          <button type="button" class="settings-tab-btn" role="tab" aria-selected="false" data-settings-tab="security">Accesso, team e backup</button>
-        </div>
-
-        <div class="settings-grid">
-          <div class="studio-panel hidden" data-settings-panel="cloud" style="grid-column: 1 / -1;">
-            <div class="panel-heading">
-              <span class="panel-step"><span class="step-num">SYNC</span>Auto-Sync Google Drive via link cartella</span>
-              <span id="team-config-active-badge" class="micro-tag sync-ok hidden">Preconfigurato da team_config.js</span>
-            </div>
-
-            <div class="autosync-strip">
-              <div class="autosync-strip-left">
-                <span>Auto-Sync in background:</span>
-                <select id="s-autosync-enabled" class="select-pill">
-                  <option value="true">Attivo — salva &amp; elimina su Drive automaticamente</option>
-                  <option value="false">Solo manuale (su clic)</option>
-                </select>
+          <!-- OFFICINA -->
+          <div class="imp-pagina hidden" data-settings-panel="officina" data-comune>
+            <header class="imp-testata"><h2>Officina</h2><p>Vale per tutto il team.</p></header>
+            <p class="nota-ruolo hidden" data-solo-titolare>Queste voci le cambia un dispositivo Titolare. Qui le puoi solo leggere.</p>
+            <section class="imp-carta">
+              <h3>Nome e logo</h3>
+              <div class="imp-riga" data-cerca="azienda studio ragione sociale intestazione">
+                <div class="imp-testo"><label for="s-company">Nome dell'officina</label><p>Compare in alto, sui PDF, sulle etichette e in vetrina.</p></div>
+                <input id="s-company" class="form-control" type="text" placeholder="Officina 3D Rossi">
               </div>
-              <div class="autosync-strip-left">
-                <span>Controllo novità colleghi:</span>
-                <select id="s-poll-interval" class="select-pill">
-                  <option value="30">Ogni 30 secondi</option>
-                  <option value="60">Ogni 60 secondi (consigliato)</option>
-                  <option value="300">Ogni 5 minuti</option>
-                  <option value="0">Solo all'apertura e al rientro</option>
-                </select>
-              </div>
-            </div>
-
-            <div class="pv-setup-steps" aria-label="Configurazione rapida in 3 passi">
-              <span class="pv-step-pill"><b>1</b> Incolla cartella Drive</span>
-              <span class="pv-step-sep">→</span>
-              <span class="pv-step-pill"><b>2</b> Collega Bridge Apps Script</span>
-              <span class="pv-step-sep">→</span>
-              <span class="pv-step-pill"><b>3</b> Sincronizza</span>
-            </div>
-
-            <div class="form-group" style="margin-bottom:12px;">
-              <label for="s-drive-folder-url">Link della cartella Google Drive condivisa *</label>
-              <div class="input-row">
-                <input id="s-drive-folder-url" class="form-control" type="url" autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" placeholder="Incolla qui: https://drive.google.com/drive/folders/1AbCdEfGhIjKlMnOp...">
-                <button type="button" id="btn-open-drive-folder" class="btn btn-sm" title="Apri cartella su Google Drive">Apri su Drive &#8599;</button>
-              </div>
-              <div id="folder-url-validation" class="link-status-badge"></div>
-            </div>
-
-            <div class="toolbar" style="margin-bottom:10px;">
-              <div class="segmented" id="sync-engine-tabs">
-                <button type="button" class="seg-btn active" data-engine="bridge">Bridge Apps Script</button>
-              </div>
-              <div class="form-group" style="flex-direction:row; align-items:center; gap:8px;">
-                <label for="s-drive-sync-media" style="margin:0;">Media da sincronizzare:</label>
-                <select id="s-drive-sync-media" class="select-pill">
-                  <option value="all">Tutti (foto + 3D/CAD + doc)</option>
-                  <option value="photos">Solo foto (esclusi file 3D)</option>
-                  <option value="cover">Solo copertine (ideale mobile)</option>
-                  <option value="none">Solo DB &amp; CSV</option>
-                </select>
-              </div>
-            </div>
-
-            <div id="sync-panel-bridge">
-              <div class="form-grid">
-                <div class="form-group">
-                  <label for="s-bridge-url">URL Web App Google Apps Script</label>
-                  <input id="s-bridge-url" class="form-control" type="url" name="pv-bridge-endpoint" autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" placeholder="https://script.google.com/macros/s/.../exec">
-                </div>
-                <div class="form-group">
-                  <label for="s-bridge-secret">Chiave segreta (la stessa impostata nello script)</label>
-                  <input id="s-bridge-secret" class="form-control pv-secret-input" type="text" name="pv-bridge-secret" autocomplete="off" spellcheck="false" autocapitalize="off" autocorrect="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" placeholder="Es. ChiaveTeamStudio2026">
+              <div class="imp-riga" data-cerca="immagine marchio">
+                <div class="imp-testo"><strong>Logo</strong><p>Un'immagine quadrata va bene com'è: si adatta da sola.</p></div>
+                <div class="imp-comandi">
+                  <img id="s-logo-preview" class="studio-logo-preview" src="icons/icon48.png" alt="Il logo di adesso">
+                  <button type="button" id="btn-upload-logo" class="btn">Cambia</button>
+                  <button type="button" id="btn-reset-logo" class="btn hidden">Togli</button>
+                  <input id="s-logo-input" type="file" accept="image/*" class="hidden" aria-label="Scegli il logo">
                 </div>
               </div>
-              <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:11px;">
-                <button type="button" id="btn-run-bridge-sync" class="btn btn-sm btn-primary">Sincronizza ora</button>
-                <button type="button" id="btn-save-sync-config" class="btn btn-sm">Salva configurazione</button>
-                <button type="button" id="btn-test-bridge" class="btn btn-sm">Testa connessione</button>
-                <button type="button" id="btn-copy-apps-script" class="btn btn-sm">Copia script</button>
+            </section>
+            <section class="imp-carta">
+              <h3>Lavoro</h3>
+              <div class="imp-riga" data-cerca="ore apertura notte turni quando qualcuno cambiare piatto">
+                <div class="imp-testo"><label for="s-work-from">Orario di officina</label><p>Quando c'è qualcuno per cambiare il piatto. Serve a dire quando una stampa è pronta.</p></div>
+                <div class="ore-officina">
+                  <span>dalle</span><select id="s-work-from" class="form-control" aria-label="Dalle ore"></select>
+                  <span>alle</span><select id="s-work-to" class="form-control" aria-label="Alle ore"></select><small id="ore-giorno-dopo" class="hidden">del giorno dopo</small>
+                </div>
               </div>
+              <div class="imp-riga" data-cerca="codifica sigla numerazione articoli">
+                <div class="imp-testo"><label for="s-id-format">Codici dei progetti nuovi</label><p>Quelli che hai già non cambiano.</p></div>
+                <select id="s-id-format" class="form-control">
+                  <option value="dec-seq">In ordine: PAN-MON-001</option>
+                  <option value="alnum-rand">A caso: PAN-MON-A4F2</option>
+                </select>
+              </div>
+              <div class="imp-riga" data-cerca="qr stampante termica formato carta phomemo zebra brother dymo">
+                <div class="imp-testo"><label for="s-qr-label-format">Etichette</label><p>Il formato proposto quando ne stampi una.</p></div>
+                <select id="s-qr-label-format" class="form-control">
+                  <option value="50x30">50 × 30 mm (Phomemo, Zebra)</option>
+                  <option value="62x29">62 × 29 mm (Brother QL)</option>
+                  <option value="57x32">57 × 32 mm (Dymo)</option>
+                  <option value="a4">Foglio A4, due colonne</option>
+                </select>
+              </div>
+              <div class="imp-riga" data-cerca="ottimizza comprimi immagini dimensione qualità">
+                <div class="imp-testo"><label for="s-compress-photos">Foto leggere</label><p>Le foto nuove si salvano al massimo a 1600 punti: si vedono bene e occupano poco.</p></div>
+                <input id="s-compress-photos" class="interruttore" type="checkbox" role="switch">
+              </div>
+            </section>
+          </div>
 
-              <details class="pv-adv-drawer">
-                <summary>Avanzate: guida installazione, struttura cartelle Drive &amp; recupero revisioni</summary>
-                <div class="pv-adv-drawer-body">
-                  <div class="info-banner success" style="margin-bottom:10px;">
-                    <strong>Installazione Bridge (una volta sola):</strong> 1) Clicca <em>Copia script</em> &rarr; 2) Incollalo su <strong>script.google.com</strong> (imposta <code>SECRET_KEY</code>) &rarr; 3) <em>Deployment &rarr; app web</em> &rarr; 4) Incolla URL e chiave qui sopra.
-                  </div>
-                  <div class="drive-tree-preview">
-                    <div class="tree-box">
-                      <div class="tree-box-title">/Progetti/[Marca]/[Modello]/[Progetto]/</div>
-                      <span>Es. <code>/Progetti/Panatta/Monolith/PAN-MON-001_Boccola/</code> — foto, .3mf, .stl, .f3d e doc insieme</span>
-                    </div>
-                    <div class="tree-box">
-                      <div class="tree-box-title">/Progetti/[Marca]/Universale/[Progetto]/</div>
-                      <span>Progetti senza modello specifico (<code>[UNI]</code>) raggruppati per progetto</span>
-                    </div>
-                    <div class="tree-box">
-                      <div class="tree-box-title">/Asset/ (centrale)</div>
-                      <span>Database sincronizzato <code>partvault_catalog.json</code> e <code>catalogo_partvault.csv</code></span>
-                    </div>
-                  </div>
-                  <div class="rebuild-box">
-                    <div class="rebuild-text">
-                      <strong>Ricostruisci revisioni da Drive</strong>
-                      <span>Ricollega al catalogo i file 3D, le foto e i documenti presenti nella cartella di ogni progetto ma non più elencati, ognuno nella propria revisione. Non elimina nulla.</span>
-                      <span id="bridge-version-status" class="rebuild-status"></span>
-                      <label for="s-device-label" class="rebuild-device-label">Nome di questo dispositivo <span class="opt">(compare nello storico revisioni e negli avvisi)</span></label>
-                      <input id="s-device-label" class="form-control rebuild-device-input" type="text" maxlength="40" placeholder="Es. PC Officina, iPad Banco">
-                    </div>
-                    <div class="rebuild-actions">
-                      <button type="button" id="btn-rebuild-revisions" class="btn btn-sm">Ricostruisci revisioni</button>
-                      <button type="button" id="btn-show-relabels" class="btn btn-sm">Etichette da ristampare</button>
-                    </div>
-                  </div>
+          <!-- COSTI -->
+          <div class="imp-pagina hidden" data-settings-panel="costi" data-comune>
+            <header class="imp-testata"><h2>Costi</h2><p>Vale per tutto il team. Si usano quando la bobina o la stampante non hanno un valore loro.</p></header>
+            <p class="nota-ruolo hidden" data-solo-titolare>Queste voci le cambia un dispositivo Titolare. Qui le puoi solo leggere.</p>
+            <section class="imp-carta">
+              <div class="imp-riga" data-cerca="tariffa materiale prezzo bobina chilo">
+                <div class="imp-testo"><label for="s-default-rate">Filamento</label><p>Per le bobine senza prezzo d'acquisto.</p></div>
+                <span class="imp-unita"><input id="s-default-rate" class="form-control" type="number" inputmode="decimal" step="any" min="0" value="22"><span>€ al kg</span></span>
+              </div>
+              <div class="imp-riga" data-cerca="tariffa elettrica energia bolletta luce kwh">
+                <div class="imp-testo"><label for="s-energy-rate">Corrente</label><p>Il prezzo che trovi in bolletta.</p></div>
+                <span class="imp-unita"><input id="s-energy-rate" class="form-control" type="number" inputmode="decimal" step="any" min="0" value="0.30"><span>€ al kWh</span></span>
+              </div>
+              <div class="imp-riga" data-cerca="potenza watt energia consumi">
+                <div class="imp-testo"><label for="s-printer-watts">Consumo della stampante</label><p>La media mentre stampa.</p></div>
+                <span class="imp-unita"><input id="s-printer-watts" class="form-control" type="number" inputmode="numeric" step="any" min="0" value="150"><span>watt</span></span>
+              </div>
+              <div class="imp-riga" data-cerca="manutenzione ricambi ugello ammortamento">
+                <div class="imp-testo"><label for="s-printer-wear">Usura della stampante</label><p>Quanto metti da parte a ogni stampa per ugelli e ricambi.</p></div>
+                <span class="imp-unita"><input id="s-printer-wear" class="form-control" type="number" inputmode="decimal" step="any" min="0" value="1.20"><span>€ a stampa</span></span>
+              </div>
+              <p id="imp-esempio" class="imp-esempio" aria-live="polite"></p>
+            </section>
+            <p class="imp-nota">Consumo e usura di una macchina precisa si scrivono in <button type="button" class="link-testo" data-vai="printers" data-sempre>Stampanti</button>.</p>
+          </div>
+
+          <!-- STAMPANTI -->
+          <div class="imp-pagina hidden prn-fleet-panel" data-settings-panel="printers">
+            <header class="imp-testata con-azione"><div><h2>Stampanti</h2><p>Vale per tutto il team.</p></div><button type="button" id="btn-add-printer" class="btn btn-primary">Aggiungi</button></header>
+            <p class="nota-ruolo hidden" data-solo-titolare>Le stampanti le configura un dispositivo Titolare. Qui segni la manutenzione fatta.</p>
+            <div id="printers-fleet-summary" class="prn-fleet-summary" data-cerca="macchine bambu prusa ugello piatto manutenzione aggiungi" data-titolo="Le tue stampanti"></div>
+            <div id="printers-settings-list" class="prn-fleet-grid"></div>
+          </div>
+
+          <!-- VETRINA -->
+          <div class="imp-pagina hidden" data-settings-panel="vetrina" data-comune>
+            <header class="imp-testata"><h2>Vetrina</h2><p>Quello che vedono i clienti. Vale per tutto il team.</p></header>
+            <p class="nota-ruolo hidden" data-solo-titolare>Queste voci le cambia un dispositivo Titolare. Qui le puoi solo leggere.</p>
+            <section class="imp-carta">
+              <h3>Online</h3>
+              <p id="vetrina-stato" class="vetrina-stato" role="status"></p>
+              <div class="barra-sotto">
+                <button type="button" id="btn-vetrina-accendi" class="btn btn-primary">Attiva la vetrina online</button>
+                <button type="button" id="btn-vetrina-invia" class="btn" data-sempre>Invia a un cliente</button>
+                <button type="button" id="btn-vetrina-apri" class="btn" data-sempre>Apri la vetrina</button>
+              </div>
+              <div class="imp-riga largo" data-cerca="sito link github url pagina">
+                <div class="imp-testo"><label for="s-vetrina-indirizzo">Indirizzo del sito</label><p>Dove hai pubblicato PartVault. Aprendo questa pagina dal sito si compila da solo.</p></div>
+                <input id="s-vetrina-indirizzo" class="form-control" type="url" placeholder="https://nome.github.io/partvault/">
+              </div>
+              <details class="imp-piega" data-cerca="whatsapp anteprima immagine corto" data-titolo="Link corto">
+                <summary>Link corto con l'immagine</summary>
+                <p>Con due file in più il link diventa <code>…/vetrina.html?K7QX2MPA</code> e su WhatsApp compare con foto e nome dell'officina. Si caricano una volta sola su GitHub, accanto a <code>catalogo.html</code>, e gli aggiornamenti di PartVault non li toccano.</p>
+                <div class="barra-sotto">
+                  <button type="button" id="btn-vetrina-corto" class="btn">Scarica i due file</button>
+                  <button type="button" id="btn-vetrina-controlla" class="btn">Controlla</button>
                 </div>
               </details>
-            </div>
+              <details class="imp-piega" data-cerca="token chiave revoca blocca vecchi link" data-titolo="Permesso di lettura">
+                <summary>Permesso di lettura</summary>
+                <p>Si crea da solo quando attivi la vetrina. Se lo cambi, i link già mandati smettono di funzionare.</p>
+                <div class="input-row"><input id="s-public-catalog-token" class="form-control" type="text" autocomplete="off" aria-label="Permesso di lettura della vetrina"><button type="button" id="btn-export-catalogo-config" class="btn">Scarica catalogo_config.js</button></div>
+              </details>
+            </section>
+            <section class="imp-carta">
+              <h3>Chi siete</h3>
+              <div class="imp-riga largo" data-cerca="titolo sottotitolo testo benvenuto">
+                <div class="imp-testo"><label for="s-catalog-subtitle">Frase di apertura</label></div>
+                <input id="s-catalog-subtitle" class="form-control" type="text" maxlength="200" placeholder="Scegli marca e modello: ti mostriamo i ricambi che vanno bene.">
+              </div>
+              <div class="imp-riga largo" data-cerca="descrizione presentazione">
+                <div class="imp-testo"><label for="s-vetrina-chi">Presentazione</label></div>
+                <textarea id="s-vetrina-chi" class="form-control" rows="3" maxlength="600" placeholder="Due righe su di voi: chi risponde, in quanto tempo consegnate, dove si ritira."></textarea>
+              </div>
+              <div class="imp-riga" data-cerca="contatti numero cellulare">
+                <div class="imp-testo"><label for="s-whatsapp-number">WhatsApp</label></div>
+                <input id="s-whatsapp-number" class="form-control" type="tel" placeholder="+39 333 1234567">
+              </div>
+              <div class="imp-riga" data-cerca="contatti numero">
+                <div class="imp-testo"><label for="s-vetrina-telefono">Telefono</label></div>
+                <input id="s-vetrina-telefono" class="form-control" type="tel" maxlength="40">
+              </div>
+              <div class="imp-riga" data-cerca="contatti posta">
+                <div class="imp-testo"><label for="s-vetrina-email">Email</label></div>
+                <input id="s-vetrina-email" class="form-control" type="email" maxlength="120">
+              </div>
+              <div class="imp-riga" data-cerca="contatti via città dove siete">
+                <div class="imp-testo"><label for="s-vetrina-citta">Indirizzo</label></div>
+                <input id="s-vetrina-citta" class="form-control" type="text" maxlength="120" placeholder="Via Roma 12, Macerata">
+              </div>
+            </section>
+            <section class="imp-carta">
+              <h3>Cosa si vede</h3>
+              <div class="imp-riga" data-cerca="vista cliente nascondi bozze provvisori definitivi">
+                <div class="imp-testo"><label for="s-hide-wip-client">Nascondi i progetti "In revisione"</label><p>I clienti vedono solo quelli pronti, in vetrina e in Vista Cliente.</p></div>
+                <input id="s-hide-wip-client" class="interruttore" type="checkbox" role="switch">
+              </div>
+              <div class="imp-riga" data-cerca="foto giro 360 rotazione stl 3mf render">
+                <div class="imp-testo"><strong>Immagini dai file 3D</strong><p id="vetrina-immagini" aria-live="polite"></p></div>
+                <div class="imp-comandi">
+                  <button type="button" id="btn-vetrina-immagini" class="btn hidden" data-sempre>Crea le immagini</button>
+                  <button type="button" id="btn-vetrina-ferma" class="btn hidden" data-sempre>Fermati</button>
+                </div>
+              </div>
+            </section>
+            <section class="imp-carta">
+              <h3>Richieste dei clienti</h3>
+              <div class="imp-riga largo" data-cerca="notifiche posta mail avviso">
+                <div class="imp-testo"><label for="s-avvisi-email">Avvisami per email a</label><p id="avvisi-stato" role="status">Una email per ogni richiesta. I clienti non vedono l'indirizzo. Se sono più di uno, separali con una virgola.</p></div>
+                <div class="input-row"><input id="s-avvisi-email" class="form-control" type="text" inputmode="email" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="200" placeholder="nome@officina.it"><button type="button" id="btn-avvisi-prova" class="btn">Manda una prova</button></div>
+              </div>
+              <div class="imp-riga" data-cerca="cancella conserva privacy gdpr mesi">
+                <div class="imp-testo"><label for="s-richieste-mesi">Richieste già chiuse</label></div>
+                <select id="s-richieste-mesi" class="form-control">
+                  <option value="">Tienile sempre</option>
+                  <option value="6">Cancellale dopo 6 mesi</option>
+                  <option value="12">Cancellale dopo 12 mesi</option>
+                  <option value="24">Cancellale dopo 24 mesi</option>
+                </select>
+              </div>
+              <div class="imp-riga" data-cerca="titolare trattamento privacy gdpr partita iva">
+                <div class="imp-testo"><label for="s-vetrina-titolare">Chi tratta i dati</label><p>Compare nell'informativa privacy.</p></div>
+                <input id="s-vetrina-titolare" class="form-control" type="text" maxlength="200" placeholder="Ragione sociale, P. IVA">
+              </div>
+              <details class="imp-piega" data-cerca="gdpr consenso testo legale" data-titolo="Informativa privacy">
+                <summary>Informativa privacy</summary>
+                <p>Il cliente la apre accanto al pulsante con cui manda la richiesta. Questa è pronta, ma falla controllare a chi ti segue per la privacy.</p>
+                <div id="vetrina-informativa" class="vetrina-informativa"></div>
+                <label for="s-vetrina-privacy">Oppure scrivi la tua</label>
+                <textarea id="s-vetrina-privacy" class="form-control" rows="5" maxlength="6000" placeholder="Se scrivi qui, il cliente legge questo testo al posto di quello pronto."></textarea>
+              </details>
+            </section>
+          </div>
 
-            
+          <!-- GOOGLE DRIVE -->
+          <div class="imp-pagina hidden" data-settings-panel="drive">
+            <header class="imp-testata"><h2>Google Drive</h2><p>Gli stessi dati su tutti i dispositivi, e i file al sicuro nella tua cartella.</p></header>
+            <section class="imp-carta" id="drv-stato-carta">
+              <div class="imp-stato">
+                <i id="drv-luce" aria-hidden="true"></i>
+                <div><strong id="drv-stato">Non collegato</strong><p id="drive-progress"></p></div>
+                <div class="imp-comandi" id="drv-azioni">
+                  <button type="button" id="btn-open-drive-folder" class="btn">Apri la cartella</button>
+                  <button type="button" id="btn-run-bridge-sync" class="btn btn-primary">Sincronizza ora</button>
+                </div>
+              </div>
+              <div id="sync-progress-wrap" class="sync-progress-wrap hidden">
+                <div class="sync-progress-track"><div id="sync-progress-fill" class="sync-progress-fill"></div></div>
+              </div>
+              <div class="imp-riga" id="drv-script" data-cerca="apps script bridge versione aggiorna pubblica">
+                <div class="imp-testo"><strong>Script Google</strong><p id="bridge-version-status"></p></div>
+                <button type="button" id="btn-script-nuovo" class="btn hidden">Copia lo script nuovo</button>
+              </div>
+            </section>
 
-            <div id="sync-progress-wrap" class="sync-progress-wrap hidden">
-              <div class="sync-progress-track"><div id="sync-progress-fill" class="sync-progress-fill"></div></div>
-            </div>
-            <div id="drive-progress" style="margin-top:8px; font-size:12px; color:var(--text-muted);"></div>
+            <section class="imp-carta" id="drv-invito" data-cerca="collega entra team collega dispositivo nuovo PVTEAM" data-titolo="Entra con un codice invito">
+              <h3>Il tuo team usa già PartVault?</h3>
+              <p class="imp-sotto">Incolla il codice invito che ti ha mandato un collega, poi scrivi la password del team. Non serve altro.</p>
+              <div class="input-row">
+                <input id="s-invite-code-input" class="form-control" type="text" placeholder="PVTEAM-1-…" aria-label="Codice invito" autocomplete="off" spellcheck="false">
+                <button type="button" id="btn-apply-invite" class="btn btn-primary">Entra</button>
+              </div>
+            </section>
+
+            <section class="imp-carta" id="drv-come">
+              <h3>Come sincronizza <small>solo qui</small></h3>
+              <div class="imp-riga" data-cerca="auto sync background automatico manuale">
+                <div class="imp-testo"><label for="s-autosync-enabled">Sincronizza da solo</label><p>Manda le modifiche appena le fai e scarica quelle dei colleghi.</p></div>
+                <input id="s-autosync-enabled" class="interruttore" type="checkbox" role="switch">
+              </div>
+              <div class="imp-riga" id="drv-ogni" data-cerca="frequenza colleghi novità intervallo">
+                <div class="imp-testo"><label for="s-poll-interval">Cerca le novità dei colleghi</label></div>
+                <select id="s-poll-interval" class="form-control">
+                  <option value="30">Ogni 30 secondi</option>
+                  <option value="60">Ogni minuto</option>
+                  <option value="300">Ogni 5 minuti</option>
+                  <option value="0">Solo quando apro l'app</option>
+                </select>
+              </div>
+              <div class="imp-riga" data-cerca="media foto 3d scarica spazio copertine memoria">
+                <div class="imp-testo"><label for="s-drive-sync-media">File da tenere qui</label><p>Gli altri restano su Drive. Sul telefono conviene tenere solo le copertine.</p></div>
+                <select id="s-drive-sync-media" class="form-control">
+                  <option value="all">Tutti</option>
+                  <option value="photos">Solo le foto</option>
+                  <option value="cover">Solo le copertine</option>
+                  <option value="none">Nessuno, solo i dati</option>
+                </select>
+              </div>
+            </section>
+
+            <details class="imp-carta imp-piega" id="drv-collegamento" data-cerca="cartella link script chiave segreta SECRET_KEY url web app deployment apps" data-titolo="Collegamento con Google Drive">
+              <summary><h3 id="drv-collegamento-titolo">Collega Google Drive per la prima volta</h3></summary>
+              <ol class="imp-passi">
+                <li>
+                  <strong>La cartella</strong>
+                  <p>Crea una cartella vuota su Google Drive e incolla qui il suo link.</p>
+                  <input id="s-drive-folder-url" class="form-control" type="url" aria-label="Link della cartella di Google Drive" autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" placeholder="https://drive.google.com/drive/folders/…">
+                  <div id="folder-url-validation" class="link-status-badge"></div>
+                </li>
+                <li>
+                  <strong>Lo script</strong>
+                  <p>È il tramite fra PartVault e la tua cartella. Si pubblica una volta sola, con il tuo account Google.</p>
+                  <button type="button" id="btn-copy-apps-script" class="btn">Copia lo script</button>
+                  <details class="imp-piega dentro">
+                    <summary>Come si pubblica</summary>
+                    <ol>
+                      <li>Apri <strong>script.google.com</strong>, crea un progetto e incolla lo script.</li>
+                      <li>In cima scrivi la tua <code>SECRET_KEY</code>: una frase lunga, che conosci solo tu.</li>
+                      <li>Esegui una volta <code>autorizzaEmail</code> e accetta il permesso.</li>
+                      <li><em>Deployment, Nuovo deployment, App web</em>. Esegui come: Me. Accesso: Chiunque.</li>
+                    </ol>
+                    <p><strong>Per aggiornarlo:</strong> incolla lo script nuovo, salva, poi <em>Gestisci deployment, Modifica, Nuova versione</em>. La chiave resta quella.</p>
+                  </details>
+                </li>
+                <li>
+                  <strong>Indirizzo e chiave</strong>
+                  <p>L'indirizzo te lo dà Google alla fine della pubblicazione. La chiave è la tua <code>SECRET_KEY</code>.</p>
+                  <input id="s-bridge-url" class="form-control" type="url" name="pv-bridge-endpoint" aria-label="Indirizzo dello script" autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" placeholder="https://script.google.com/macros/s/…/exec">
+                  <input id="s-bridge-secret" class="form-control pv-secret-input" type="text" name="pv-bridge-secret" aria-label="Chiave dello script" autocomplete="off" spellcheck="false" autocapitalize="off" autocorrect="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" placeholder="La tua chiave">
+                  <button type="button" id="btn-test-bridge" class="btn btn-primary">Collega</button>
+                </li>
+              </ol>
+              <p class="imp-nota">Su Drive ogni progetto ha la sua cartella, in <code>Progetti / Marca / Modello</code>. I dati stanno in <code>Asset</code>.</p>
+            </details>
+            <p id="team-config-active-badge" class="imp-nota hidden">Questo dispositivo è già configurato dal sito, con <code>team_config.js</code>.</p>
           </div>
 
           <!-- ACCESSO -->
-          <div class="studio-panel hidden" data-settings-panel="security" style="grid-column: 1 / -1;">
-            <div class="panel-heading"><span class="panel-step"><span class="step-num">PWD</span>Accesso</span></div>
-            <div class="acc-riga">
-              <div>
-                <strong>Password</strong>
-                <p id="acc-stato" class="form-hint"></p>
+          <div class="imp-pagina hidden" data-settings-panel="accesso">
+            <header class="imp-testata"><h2>Accesso</h2><p>La password e i dispositivi che possono entrare.</p></header>
+            <section class="imp-carta">
+              <h3>Password</h3>
+              <div class="imp-riga" data-cerca="pin accesso cambia crea">
+                <div class="imp-testo"><strong>Password del team</strong><p id="acc-stato"></p></div>
+                <button type="button" id="btn-password" class="btn btn-primary">Crea password</button>
               </div>
-              <button type="button" id="btn-password" class="btn btn-primary">Crea password</button>
-            </div>
-            <div class="acc-riga">
-              <div>
-                <label for="s-chiedi-password"><strong>Chiedi la password</strong></label>
-                <p class="form-hint">Vale per questo dispositivo. Mentre lavori non ti interrompe. Il pulsante Blocca e l'uscita dalla Vista Cliente la chiedono sempre.</p>
+              <div id="rec-riga" class="imp-riga hidden" data-cerca="dimenticata recupero codici riserva email">
+                <div class="imp-testo"><strong>Se la dimentichi</strong><p id="rec-stato"></p></div>
+                <button type="button" id="btn-recupero" class="btn">Imposta</button>
               </div>
-              <select id="s-chiedi-password" class="form-control">
-                <option value="0">A ogni apertura</option>
-                <option value="5">Dopo 5 minuti che non lo uso</option>
-                <option value="15">Dopo 15 minuti che non lo uso</option>
-                <option value="30">Dopo 30 minuti che non lo uso</option>
-                <option value="60">Dopo 1 ora che non lo uso</option>
-                <option value="240">Dopo 4 ore che non lo uso</option>
-                <option value="480">Dopo 8 ore che non lo uso</option>
-                <option value="1440">Dopo 1 giorno che non lo uso</option>
-                <option value="10080">Dopo 7 giorni che non lo uso</option>
-                <option value="43200">Dopo 30 giorni che non lo uso</option>
-                <option value="-1">Mai su questo dispositivo</option>
-              </select>
-            </div>
-            <div id="acc-dispositivi" class="acc-dispositivi hidden">
-              <strong>Dispositivi collegati</strong>
-              <ul id="acc-lista"></ul>
-              <p id="acc-nota" class="form-hint"></p>
-              <button type="button" id="btn-scollega-altri" class="btn btn-sm hidden">Scollega tutti gli altri</button>
-            </div>
-          </div>
-
-          <!-- TEAM ZERO-SETUP -->
-          <div class="studio-panel hidden" data-settings-panel="security" style="grid-column: 1 / -1;">
-            <div class="panel-heading"><span class="panel-step"><span class="step-num">TEAM</span>Distribuzione team &amp; inviti zero-setup</span></div>
-            <div class="team-setup-box" style="margin-top:0; border-top:none; padding-top:0;">
-              <div class="team-subcard">
-                <div class="team-subcard-title">Distribuisci al team (zero-setup)</div>
-                <p>Esporta <strong><code>team_config.js</code> (senza segreti)</strong> sul tuo sito e i colleghi entrano scrivendo <strong>solo la password del team</strong>. In alternativa manda un codice invito.</p>
-                <div style="display:flex; gap:7px; flex-wrap:wrap;">
-                  <button type="button" id="btn-copy-invite" class="btn btn-xs btn-primary">Copia codice invito team</button>
-                  <button type="button" id="btn-export-team-config" class="btn btn-xs" title="Scarica team_config.js senza chiavi segrete: caricalo sul sito: i colleghi entrano con la password del team">Esporta team_config.js</button>
-                </div>
-              </div>
-              <div class="team-subcard">
-                <div class="team-subcard-title">Hai ricevuto un codice invito team?</div>
-                <p>Incolla il codice <code>PVTEAM-1-...</code> qui sotto, poi scrivi la password del team.</p>
-                <div class="input-row">
-                  <input id="s-invite-code-input" class="form-control" type="text" placeholder="PVTEAM-1-...">
-                  <button type="button" id="btn-apply-invite" class="btn btn-xs btn-primary">Applica &amp; sync</button>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <!-- GENERAL & PRODUCTION RATES -->
-          <div class="studio-panel" data-settings-panel="general" style="grid-column: 1 / -1;">
-            <div class="panel-heading"><span class="panel-step"><span class="step-num">LAB</span>Generale &amp; tariffe produzione</span></div>
-            <div class="form-grid">
-              <div class="form-group">
-                <label for="s-company">Nome azienda / studio (PDF &amp; QR)</label>
-                <input id="s-company" class="form-control" type="text" placeholder="Es. Officina 3D Studio">
-              </div>
-              <div class="form-group">
-                <label for="s-operator">Nome operatore (log &amp; revisioni)</label>
-                <input id="s-operator" class="form-control" type="text" placeholder="Es. Marco / Laboratorio">
-              </div>
-              <div class="form-group full">
-                <label for="s-logo-input">Logo azienda / studio <span class="opt">(testata, accesso, side panel e PDF clienti)</span></label>
-                <div class="studio-logo-picker">
-                  <img id="s-logo-preview" class="studio-logo-preview" src="icons/icon48.png" alt="Anteprima logo studio">
-                  <div class="studio-logo-actions">
-                    <button type="button" id="btn-upload-logo" class="btn btn-xs btn-primary">Carica logo PNG/JPG</button>
-                    <button type="button" id="btn-reset-logo" class="btn btn-xs hidden">Ripristina predefinito</button>
-                    <input id="s-logo-input" type="file" accept="image/*" class="hidden">
-                    <span class="studio-logo-hint">Ottimizzato automaticamente a 160×160 px.</span>
-                  </div>
-                </div>
-              </div>
-              <div class="form-group full">
-                <label for="s-id-format">Formato codifica articoli ([MARCA]-[MODELLO]-...)</label>
-                <select id="s-id-format" class="form-control">
-                  <option value="dec-seq">Progressivo leggibile (es. PAN-MON-001, PAN-UNI-002)</option>
-                  <option value="alnum-rand">Alfanumerico anti-collisione (es. PAN-MON-A4F2)</option>
+              <div class="imp-riga" data-cerca="blocco automatico minuti scadenza richiedi ogni quanto">
+                <div class="imp-testo"><label for="s-chiedi-password">Quando chiederla <small>solo qui</small></label><p>Mentre lavori non ti interrompe. Il pulsante Blocca e l'uscita dalla Vista Cliente la chiedono sempre.</p></div>
+                <select id="s-chiedi-password" class="form-control">
+                  <option value="0">A ogni apertura</option>
+                  <option value="5">Dopo 5 minuti che non lo uso</option>
+                  <option value="15">Dopo 15 minuti che non lo uso</option>
+                  <option value="30">Dopo 30 minuti che non lo uso</option>
+                  <option value="60">Dopo 1 ora che non lo uso</option>
+                  <option value="240">Dopo 4 ore che non lo uso</option>
+                  <option value="480">Dopo 8 ore che non lo uso</option>
+                  <option value="1440">Dopo 1 giorno che non lo uso</option>
+                  <option value="10080">Dopo 7 giorni che non lo uso</option>
+                  <option value="43200">Dopo 30 giorni che non lo uso</option>
+                  <option value="-1">Mai su questo dispositivo</option>
                 </select>
               </div>
-              <div class="form-group">
-                <label for="s-default-rate">Tariffa filamento base (€/kg)</label>
-                <input id="s-default-rate" class="form-control" type="number" inputmode="decimal" step="0.5" min="0" value="22">
+              <div class="imp-riga" data-cerca="biometria face id touch windows hello dito sblocco">
+                <div class="imp-testo"><strong>Impronta o volto <small>solo qui</small></strong><p id="bio-status-text">Entri con impronta, Face ID o Windows Hello. La password resta valida.</p></div>
+                <div class="imp-comandi"><span id="bio-status-badge" class="pill-mini">Verifica…</span><button type="button" id="btn-bio-toggle" class="btn" disabled>Attiva</button></div>
               </div>
-              <div class="form-group">
-                <label for="s-printer-wear">Usura stampante fissa (€/stampa)</label>
-                <input id="s-printer-wear" class="form-control" type="number" inputmode="decimal" step="0.05" min="0" value="1.20">
+            </section>
+            <section class="imp-carta">
+              <h3>Dispositivi</h3>
+              <div id="acc-dispositivi" class="acc-dispositivi hidden" data-cerca="collegati scollega titolare collaboratore ruolo telefono perso rubato" data-titolo="Dispositivi collegati">
+                <ul id="acc-lista"></ul>
+                <p id="acc-nota" class="form-hint"></p>
+                <button type="button" id="btn-scollega-altri" class="btn hidden">Scollega tutti gli altri</button>
               </div>
-              <div class="form-group">
-                <label for="s-printer-watts">Potenza media stampante (watt)</label>
-                <input id="s-printer-watts" class="form-control" type="number" inputmode="numeric" step="10" min="0" value="150">
+              <div class="imp-riga" data-cerca="collega invita persona nuovo telefono computer codice PVTEAM">
+                <div class="imp-testo"><strong>Aggiungi un dispositivo</strong><p>Copia il codice e mandalo. Chi lo riceve lo incolla in Impostazioni, Google Drive, e scrive la password del team.</p></div>
+                <button type="button" id="btn-copy-invite" class="btn">Copia il codice invito</button>
               </div>
-              <div class="form-group">
-                <label for="s-energy-rate">Tariffa corrente elettrica (€/kWh)</label>
-                <input id="s-energy-rate" class="form-control" type="number" inputmode="decimal" step="0.01" min="0" value="0.30">
+              <details class="imp-piega" data-cerca="sito github zero setup team_config password" data-titolo="Entrare dal sito senza codice">
+                <summary>Entrare dal sito senza codice</summary>
+                <p>Scarica <code>team_config.js</code> e caricalo sul tuo sito al posto di quello che c'è. Da lì chiunque abbia la password del team entra subito. Il file non contiene chiavi.</p>
+                <button type="button" id="btn-export-team-config" class="btn">Scarica team_config.js</button>
+              </details>
+            </section>
+          </div>
+
+          <!-- COPIE DI SICUREZZA -->
+          <div class="imp-pagina hidden" data-settings-panel="copie">
+            <header class="imp-testata"><h2>Copie di sicurezza</h2><p>Per tornare indietro se qualcosa va storto.</p></header>
+            <section id="copie-box" class="imp-carta copie-box">
+              <div class="imp-riga" data-cerca="backup automatico settimanale ripristina torna indietro">
+                <div class="imp-testo"><label for="copie-attive">Copie automatiche</label><p id="copie-dove"></p></div>
+                <input type="checkbox" id="copie-attive" class="interruttore" role="switch">
               </div>
-              <div class="form-group">
-                <label for="s-work-from">Qualcuno in officina <span class="opt">(per cambiare piatto)</span></label>
-                <div class="ore-officina">
-                  <span>dalle</span><select id="s-work-from" class="form-control" aria-label="Dalle ore"></select>
-                  <span>alle</span><select id="s-work-to" class="form-control" aria-label="Alle ore"></select>
-                </div>
+              <ul id="copie-lista" class="copie-lista"></ul>
+              <p id="copie-vuote" class="form-hint">Ancora nessuna copia. La prima parte da sola nei prossimi minuti.</p>
+              <button type="button" id="btn-copia-ora" class="btn">Fai una copia adesso</button>
+              <p class="form-hint">Contengono progetti, ordini, bobine, stampanti, kit e impostazioni. Foto e file 3D non ci sono: stanno già su Drive, uno per uno.</p>
+            </section>
+            <section id="copia-pc" class="imp-carta copie-box hidden">
+              <div class="imp-riga" data-cerca="documenti cartella disco pc locale">
+                <div class="imp-testo"><label for="copia-pc-attiva">Copia completa su questo computer</label><p id="copia-pc-stato" aria-live="polite"></p></div>
+                <input type="checkbox" id="copia-pc-attiva" class="interruttore" role="switch">
               </div>
-              <div class="form-group">
-                <label for="s-theme">Tema interfaccia</label>
+              <div class="barra-sotto">
+                <button type="button" id="btn-copia-pc" class="btn">Aggiorna adesso</button>
+                <button type="button" id="btn-copia-pc-apri" class="btn">Apri la cartella</button>
+              </div>
+              <p class="form-hint">Una cartella per progetto con file 3D, foto, allegati e scheda. Si aggiorna da sola e non cancella mai: quello che elimini in PartVault o su Drive qui resta.</p>
+            </section>
+            <section class="imp-carta">
+              <h3>In un file</h3>
+              <div class="imp-riga" data-cerca="backup esporta zip salva tutto">
+                <div class="imp-testo"><strong>Scarica tutto</strong><p>Un file .zip con dati, foto e file 3D di questo dispositivo.</p></div>
+                <button type="button" id="btn-export-json" class="btn">Scarica il backup</button>
+              </div>
+              <div class="imp-riga" data-cerca="importa carica ripristina unisci">
+                <div class="imp-testo"><strong>Aggiungi da un backup</strong><p>Unisce il contenuto del file a quello che hai già.</p></div>
+                <button type="button" id="btn-import-merge" class="btn">Scegli il file</button>
+              </div>
+              <div class="imp-riga" data-cerca="importa ripristina sovrascrivi">
+                <div class="imp-testo"><strong>Sostituisci con un backup</strong><p>Toglie quello che c'è adesso e mette il contenuto del file.</p></div>
+                <button type="button" id="btn-import-replace" class="btn btn-danger">Sostituisci tutto</button>
+              </div>
+              <input id="import-file-input" type="file" accept=".zip,.json,application/zip,application/json" class="hidden" aria-label="File di backup">
+            </section>
+          </div>
+
+          <!-- QUESTO DISPOSITIVO -->
+          <div class="imp-pagina hidden" data-settings-panel="dispositivo">
+            <header class="imp-testata"><h2>Questo dispositivo</h2><p>Quello che cambi qui resta qui.</p></header>
+            <section class="imp-carta">
+              <h3>Chi lo usa</h3>
+              <div class="imp-riga" data-cerca="operatore firma revisioni utente">
+                <div class="imp-testo"><label for="s-operator">Il tuo nome</label><p>Firma revisioni e movimenti.</p></div>
+                <input id="s-operator" class="form-control" type="text" placeholder="Marco">
+              </div>
+              <div class="imp-riga" data-cerca="etichetta pc ipad telefono">
+                <div class="imp-testo"><label for="s-device-label">Nome del dispositivo</label><p>Per riconoscerlo nell'elenco e nello storico.</p></div>
+                <input id="s-device-label" class="form-control" type="text" maxlength="40" placeholder="PC Officina">
+              </div>
+            </section>
+            <section class="imp-carta">
+              <h3>Aspetto e suoni</h3>
+              <div class="imp-riga" data-cerca="scuro chiaro notte dark colori interfaccia">
+                <div class="imp-testo"><label for="s-theme">Tema</label></div>
                 <select id="s-theme" class="form-control">
-                  <option value="auto">Automatico, segue il dispositivo (consigliato)</option>
+                  <option value="auto">Come il dispositivo</option>
                   <option value="light">Chiaro</option>
                   <option value="dark">Scuro</option>
                 </select>
               </div>
-              <div class="form-group">
-                <label for="s-animazioni">Animazioni <span class="opt">(solo su questo dispositivo)</span></label>
+              <div class="imp-riga" data-cerca="movimento effetti veloce lento">
+                <div class="imp-testo"><label for="s-animazioni">Animazioni</label></div>
                 <select id="s-animazioni" class="form-control" autocomplete="off">
                   <option value="complete">Complete</option>
-                  <option value="essenziali">Essenziali: solo passaggi tra schermate</option>
+                  <option value="essenziali">Solo tra una schermata e l'altra</option>
                   <option value="spente">Spente</option>
                 </select>
               </div>
-              <div class="form-group">
-                <label for="s-qr-label-format">Formato etichette QR predefinito</label>
-                <select id="s-qr-label-format" class="form-control">
-                  <option value="50x30">Termica 50 × 30 mm (Phomemo / Zebra)</option>
-                  <option value="62x29">Termica 62 × 29 mm (Brother QL)</option>
-                  <option value="57x32">Termica 57 × 32 mm (Dymo)</option>
-                  <option value="a4">Foglio A4 (griglia 2 colonne)</option>
-                </select>
+              <div class="imp-riga" data-cerca="bip audio vibrazione scansione giacenza conferma">
+                <div class="imp-testo"><label for="s-sound-feedback">Suono di conferma</label><p>Un bip quando scansioni o cambi una giacenza. La vibrazione resta.</p></div>
+                <input id="s-sound-feedback" class="interruttore" type="checkbox" role="switch">
               </div>
-              <div class="form-group">
-                <label for="s-compress-photos">Ottimizza foto (max 1600px)</label>
-                <select id="s-compress-photos" class="form-control">
-                  <option value="true">Attivo (consigliato)</option>
-                  <option value="false">Disattivo (originale)</option>
-                </select>
+              <div class="imp-riga" data-cerca="notifiche avvisi allarmi manutenzione scorte">
+                <div class="imp-testo"><strong>Notifiche</strong><p id="notif-status-text">Per manutenzioni, bobine quasi finite, scorte basse ed etichette da ristampare.</p></div>
+                <div class="imp-comandi"><span id="notif-status-badge" class="pill-mini">Spente</span><button type="button" id="btn-notif-test" class="btn hidden">Prova</button><button type="button" id="btn-notif-toggle" class="btn">Attiva</button></div>
               </div>
-              <div class="form-group">
-                <label for="s-hide-wip-client">Vista Cliente: nascondi progetti "In revisione"</label>
-                <select id="s-hide-wip-client" class="form-control">
-                  <option value="true">Sì (consigliato)</option>
-                  <option value="false">No</option>
-                </select>
+            </section>
+            <section class="imp-carta">
+              <h3>File e memoria</h3>
+              <div class="imp-riga hidden" id="local-folder-box" data-cerca="cartella locale bambu studio cad salva 3d">
+                <div class="imp-testo"><strong>Cartella di lavoro</strong><p id="local-folder-status-text"></p></div>
+                <div class="imp-comandi"><span id="local-folder-status-badge" class="pill-mini">Nessuna</span><button type="button" id="btn-local-folder-clear" class="btn hidden">Scollega</button><button type="button" id="btn-local-folder-pick" class="btn">Scegli</button></div>
               </div>
-              <div class="form-group">
-                <label for="s-sound-feedback">Suono conferma in officina (scansioni &amp; giacenza)</label>
-                <select id="s-sound-feedback" class="form-control">
-                  <option value="true">Attivo (bip discreto + vibrazione)</option>
-                  <option value="false">Solo vibrazione</option>
-                </select>
+              <div class="imp-riga" data-cerca="spazio cache memoria libera occupato svuota">
+                <div class="imp-testo"><strong>Spazio occupato</strong><p><span id="settings-storage-quota" aria-live="polite"></span> Puoi togliere da qui i file che sono già su Drive.</p></div>
+                <button type="button" id="btn-clear-media-cache" class="btn">Libera spazio</button>
               </div>
-              <div class="form-group full" style="margin-top:8px; padding-top:12px; border-top:1px solid var(--border);">
-                <label for="s-gemini-api-key">Lettura etichette con Gemini <span class="opt">(facoltativa)</span></label>
-                <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
-                  <input id="s-gemini-api-key" class="form-control pv-secret-input" type="text" name="pv-gemini-key" autocomplete="off" spellcheck="false" autocapitalize="off" autocorrect="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" placeholder="Chiave API per questo dispositivo" style="flex:1 1 260px;">
-                  <button type="button" id="btn-test-gemini" class="btn btn-sm btn-copper">Prova la chiave</button>
+            </section>
+            <section class="imp-carta">
+              <h3>Riconosci bobina</h3>
+              <div class="imp-riga largo" data-cerca="gemini intelligenza artificiale ai api chiave etichetta lettura">
+                <div class="imp-testo"><label for="s-gemini-api-key">Chiave Gemini <small>facoltativa</small></label><p id="s-gemini-status">Le etichette si leggono anche senza. Con Gemini riesce anche con foto mosse o etichette rovinate.</p></div>
+                <div class="input-row">
+                  <input id="s-gemini-api-key" class="form-control pv-secret-input" type="text" name="pv-gemini-key" autocomplete="off" spellcheck="false" autocapitalize="off" autocorrect="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" placeholder="Chiave per questo dispositivo">
+                  <button type="button" id="btn-test-gemini" class="btn">Prova la chiave</button>
                 </div>
-                <small class="form-hint" id="s-gemini-status">"Riconosci bobina" legge le etichette sul telefono anche senza chiave. Con Gemini riesce a leggere anche foto mosse o etichette rovinate. Per attivarlo a tutto il team metti la chiave una volta sola in <code>GEMINI_API_KEY</code>, nelle proprietà dello script Google, e pubblica lo script v9.4.0.</small>
               </div>
-              <div class="form-group full" style="margin-top:8px; padding-top:12px; border-top:1px solid var(--border);">
-                <label><span>Vetrina pubblica per i clienti (<code>catalogo.html</code>) e WhatsApp</span> <span class="opt">(link separato dall'app operativa · sola lettura)</span></label>
-                <div class="form-grid" style="margin-top:6px;">
-                  <div class="form-group">
-                    <label for="s-whatsapp-number">Numero WhatsApp officina <span class="opt">(con prefisso, es. +39 333 1234567)</span></label>
-                    <input id="s-whatsapp-number" class="form-control" type="tel" placeholder="+39 333 1234567">
-                  </div>
-                  <div class="form-group">
-                    <label for="s-public-catalog-token">Token Vetrina Pubblica <span class="opt">(sola lettura · diverso da SECRET_KEY)</span></label>
-                    <div class="input-row">
-                      <input id="s-public-catalog-token" class="form-control" type="text" autocomplete="off" placeholder="Es. VETRINA-2026-XYZ">
-                      <button type="button" id="btn-gen-public-token" class="btn btn-xs">Genera</button>
-                    </div>
-                  </div>
-                  <div class="form-group full">
-                    <label for="s-catalog-subtitle">Sottotitolo Vetrina Clienti <span class="opt">(opzionale)</span></label>
-                    <input id="s-catalog-subtitle" class="form-control" type="text" placeholder="Es. Ricambi e componenti progettati e stampati in 3D su misura.">
-                  </div>
-                </div>
-                <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:10px;">
-                  <button type="button" id="btn-copy-public-catalog-url" class="btn btn-sm btn-copper">Copia link Vetrina Clienti</button>
-                  <button type="button" id="btn-open-public-catalog" class="btn btn-sm">Apri Vetrina &#8599;</button>
-                  <button type="button" id="btn-export-catalogo-config" class="btn btn-sm" title="Scarica catalogo_config.js da caricare accanto a catalogo.html per avere un link pulito senza parametri">Esporta catalogo_config.js</button>
-                </div>
-                <small class="form-hint" id="s-public-catalog-hint">Imposta lo stesso <code>PUBLIC_CATALOG_TOKEN</code> nello script <strong>script Google</strong> e pubblica una nuova versione: i clienti vedranno solo <code>catalogo.html</code> (foto, marca, modello, dimensioni, prezzo e richiesta WhatsApp), senza mai accedere all'officina né a codici, materiale, peso, costi o PIN.</small>
-              </div>
-            </div>
-            <div style="margin-top:12px;">
-              <button type="button" id="btn-save-general" class="btn btn-primary btn-sm">Salva preferenze</button>
-            </div>
+              <details class="imp-piega">
+                <summary>Attivarlo per tutto il team</summary>
+                <p>Su script.google.com apri <em>Impostazioni progetto, Proprietà script</em> e aggiungi <code>GEMINI_API_KEY</code> con la chiave. Basta una volta, e la chiave non passa dai dispositivi.</p>
+              </details>
+            </section>
           </div>
 
-          <!-- SECURITY & BACKUP -->
-          <div class="studio-panel hidden" data-settings-panel="security" style="grid-column: 1 / -1;">
-            <div class="panel-heading"><span class="panel-step"><span class="step-num">SEC</span>Questo dispositivo e backup</span></div>
-            <div class="device-feature-grid">
-              <div class="device-feature-box">
-                <div class="device-feature-head">
-                  <strong>Sblocco biometrico (questo dispositivo)</strong>
-                  <span id="bio-status-badge" class="pill-mini">Verifica…</span>
-                </div>
-                <p id="bio-status-text" class="form-hint" style="margin:4px 0 10px;">Entra con impronta, Face ID o Windows Hello. La password resta valida.</p>
-                <div style="display:flex; gap:7px; flex-wrap:wrap;">
-                  <button type="button" id="btn-bio-toggle" class="btn btn-sm" disabled>Attiva biometria</button>
-                </div>
+          <!-- ASSISTENZA -->
+          <div class="imp-pagina hidden" data-settings-panel="assistenza">
+            <header class="imp-testata"><h2>Assistenza</h2><p>Versione, problemi e pulizie.</p></header>
+            <section class="imp-carta" id="imp-versione">
+              <div class="imp-riga" data-cerca="aggiorna interfaccia cache versione ricarica">
+                <div class="imp-testo"><strong id="imp-versione-app">PartVault Studio</strong><p>Se vedi ancora la versione di prima, scarica di nuovo l'app. I dati non si toccano.</p></div>
+                <button type="button" id="btn-force-pwa-refresh" class="btn">Scarica di nuovo</button>
               </div>
-              <div class="device-feature-box">
-                <div class="device-feature-head">
-                  <strong>Notifiche di sistema (questo dispositivo)</strong>
-                  <span id="notif-status-badge" class="pill-mini">Disattive</span>
-                </div>
-                <p id="notif-status-text" class="form-hint" style="margin:4px 0 10px;">Avvisi nativi per manutenzioni stampante, bobine in esaurimento, scorte basse ed etichette QR da ristampare.</p>
-                <div style="display:flex; gap:7px; flex-wrap:wrap;">
-                  <button type="button" id="btn-notif-toggle" class="btn btn-sm">Attiva notifiche</button>
-                  <button type="button" id="btn-notif-test" class="btn btn-sm hidden">Invia test</button>
-                </div>
+            </section>
+            <section class="imp-carta">
+              <h3>Se qualcosa non torna</h3>
+              <div class="imp-riga" data-cerca="ricostruisci revisioni file mancanti spariti drive recupera">
+                <div class="imp-testo"><strong>Ritrova i file su Drive</strong><p>Ricollega ai progetti foto, file 3D e documenti che sono nella cartella ma non compaiono più. Non elimina nulla.</p></div>
+                <button type="button" id="btn-rebuild-revisions" class="btn">Cerca i file</button>
               </div>
-              <div class="device-feature-box hidden" id="local-folder-box">
-                <div class="device-feature-head">
-                  <strong>Cartella di lavoro locale (PC · Bambu / CAD)</strong>
-                  <span id="local-folder-status-badge" class="pill-mini">Non collegata</span>
-                </div>
-                <p id="local-folder-status-text" class="form-hint" style="margin:4px 0 10px;">Collega una cartella del PC (es. progetti Bambu Studio o backup) per salvare file 3D e backup .zip con un clic senza passare da Download.</p>
-                <div style="display:flex; gap:7px; flex-wrap:wrap;">
-                  <button type="button" id="btn-local-folder-pick" class="btn btn-sm">Scegli cartella</button>
-                  <button type="button" id="btn-local-folder-clear" class="btn btn-sm hidden">Scollega</button>
-                </div>
+              <div class="imp-riga" data-cerca="qr revisione rinumerata ristampa">
+                <div class="imp-testo"><strong>Etichette da ristampare</strong><p>Quelle dei progetti che hanno cambiato revisione dopo una sincronizzazione.</p></div>
+                <button type="button" id="btn-show-relabels" class="btn">Mostra</button>
               </div>
-            </div>
-            <div id="copie-box" class="copie-box">
-              <div class="copie-testa">
-                <div>
-                  <strong>Copie automatiche</strong>
-                  <p id="copie-dove" class="form-hint"></p>
-                </div>
-                <label class="copie-interruttore"><input type="checkbox" id="copie-attive"> <span>Attive</span></label>
-              </div>
-              <ul id="copie-lista" class="copie-lista"></ul>
-              <p id="copie-vuote" class="form-hint">Ancora nessuna copia. La prima parte da sola nei prossimi minuti.</p>
-              <button type="button" id="btn-copia-ora" class="btn btn-sm">Fai una copia adesso</button>
-              <p class="form-hint">Contengono progetti, ordini, bobine, stampanti, Kit e impostazioni. Foto e file 3D sono già su Drive uno per uno: per averli in un file solo usa <em>Esporta backup</em>.</p>
-            </div>
-            <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
-              <button type="button" id="btn-export-json" class="btn btn-sm btn-primary">Esporta backup (.zip)</button>
-              <button type="button" id="btn-import-merge" class="btn btn-sm">Importa e unisci</button>
-              <input id="import-file-input" type="file" accept=".zip,.json,application/zip,application/json" class="hidden">
-            </div>
-            <details id="registro" class="pv-adv-drawer" style="margin-top:10px;">
-              <summary>Registro dei problemi <span id="registro-conta"></span></summary>
-              <div class="pv-adv-drawer-body">
+              <details id="registro" class="imp-piega" data-cerca="errori log diagnosi" data-titolo="Registro dei problemi">
+                <summary>Registro dei problemi <span id="registro-conta"></span></summary>
                 <p id="registro-vuoto" class="form-hint">Nessun problema registrato.</p>
                 <pre id="registro-lista" class="registro-lista hidden" tabindex="0"></pre>
-                <div style="display:flex; gap:8px; flex-wrap:wrap;">
-                  <button type="button" id="btn-registro-copia" class="btn btn-sm">Copia</button>
-                  <button type="button" id="btn-registro-svuota" class="btn btn-sm">Svuota</button>
+                <div class="barra-sotto">
+                  <button type="button" id="btn-registro-copia" class="btn">Copia</button>
+                  <button type="button" id="btn-registro-svuota" class="btn">Svuota</button>
                 </div>
                 <p class="form-hint">Resta su questo dispositivo. Password e chiavi sono coperte.</p>
+              </details>
+            </section>
+            <details class="imp-carta imp-piega" id="imp-cancella">
+              <summary><h3>Cancellare</h3></summary>
+              <div class="imp-riga" data-cerca="reset marche modelli panatta elenco">
+                <div class="imp-testo"><strong>Azzera l'elenco delle marche</strong><p>Nei menu resta solo Panatta. I progetti non si toccano.</p></div>
+                <button type="button" id="btn-reset-panatta-only" class="btn">Azzera</button>
+              </div>
+              <div class="imp-riga" data-cerca="svuota cancella tutto elimina archivio wipe">
+                <div class="imp-testo"><strong>Svuota questo dispositivo</strong><p>Toglie da qui progetti, foto, ordini, bobine e stampanti. Quello che è su Drive resta.</p></div>
+                <button type="button" id="btn-wipe-all" class="btn btn-danger">Svuota</button>
               </div>
             </details>
-            <details class="pv-adv-drawer" style="margin-top:10px;">
-              <summary>Manutenzione cache interfaccia &amp; ripristino distruttivo</summary>
-              <div class="pv-adv-drawer-body" style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
-                <button type="button" id="btn-force-pwa-refresh" class="btn btn-sm" title="Scarica subito l'ultima versione dell'interfaccia senza perdere i tuoi dati">Aggiorna interfaccia (cache)</button>
-                <button type="button" id="btn-import-replace" class="btn btn-sm btn-danger">Sostituisci tutto da backup</button>
-              </div>
-            </details>
-            <div id="settings-storage-quota" class="storage-quota-note hidden" aria-live="polite"></div>
-            <div style="display:flex; gap:7px; flex-wrap:wrap; margin-top:8px;">
-              <button type="button" id="btn-reset-panatta-only" class="btn btn-xs">Reset marche (solo Panatta [PAN])</button>
-              <button type="button" id="btn-clear-media-cache" class="btn btn-xs" title="Elimina solo foto/file già sincronizzati su Drive per liberare spazio su questo dispositivo">Svuota cache media</button>
-              <button type="button" id="btn-wipe-all" class="btn btn-xs btn-danger">Svuota archivio locale</button>
-            </div>
           </div>
-
-          <!-- MULTI-PRINTER PROFILES -->
-          <div class="studio-panel hidden prn-fleet-panel" data-settings-panel="printers" style="grid-column: 1 / -1;">
-            <div class="prn-fleet-head">
-              <div>
-                <div class="panel-heading" style="margin-bottom:4px;">
-                  <span class="panel-step"><span class="step-num">PRN</span>Parco Macchine &amp; Stampanti</span>
-                </div>
-                <p class="prn-fleet-sub">Gestisci profili macchina, piatto di stampa, diametro ugello, manutenzione e telemetria live Bambu Lab LAN.</p>
-              </div>
-              <div class="prn-fleet-actions">
-                <button type="button" id="btn-add-printer" class="btn btn-primary btn-sm">+ Aggiungi stampante</button>
-              </div>
-            </div>
-
-            <div id="printers-fleet-summary" class="prn-fleet-summary"></div>
-            <div id="printers-settings-list" class="prn-fleet-grid"></div>
-          </div>
-
         </div>
       </section>
     </div>
@@ -1105,6 +1158,7 @@
     <span class="quote-dock-count" id="quote-dock-label">0 selezionati</span>
     <button type="button" id="btn-open-quote-builder" class="btn btn-sm btn-primary">Preventivo (qty &amp; sconto)</button>
     <button type="button" id="btn-print-qr-batch" class="btn btn-sm btn-copper staff-only">Stampa etichette QR</button>
+    <button type="button" id="btn-invia-scelti" class="btn btn-sm staff-only">Invia al cliente</button>
     <button type="button" id="btn-quote-clear" class="btn btn-xs btn-ghost" style="color:#cbd2dc;">Deseleziona</button>
   </div>
 
@@ -1174,7 +1228,7 @@
                   <label for="f-brand">Marca * <span class="opt">(aggiungi o elimina × dal menu)</span></label>
                   <div class="combobox">
                     <div class="combobox-input-wrap">
-                      <input id="f-brand" class="form-control" type="text" placeholder="Seleziona Panatta o digita nuova..." required>
+                      <input id="f-brand" class="form-control" type="text" placeholder="Scegli la marca o scrivine una nuova" required>
                       <button type="button" id="f-brand-toggle" class="combobox-toggle" aria-label="Menu marche">
                         <svg class="ico ico-sm" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>
                       </button>
@@ -1268,7 +1322,7 @@
 
                 <div class="form-group">
                   <label for="f-weight">Peso (g)</label>
-                  <input id="f-weight" class="form-control" type="number" inputmode="decimal" step="0.1" min="0" placeholder="Es. 85">
+                  <input id="f-weight" class="form-control" type="number" inputmode="decimal" step="any" min="0" placeholder="Es. 85">
                 </div>
 
                 <div class="form-group">
@@ -1303,7 +1357,7 @@
 
               <div class="form-group" style="margin-top:8px;">
                 <label for="f-filament-id">
-                  <span>Filamento da libreria <span class="opt">(colore · modello · codice · ubicazione)</span></span>
+                  <span>Filamento</span>
                   <span id="editor-filament-badge" class="filament-chip hidden"></span>
                 </label>
                 <div id="editor-fil-color-bar" class="fil-color-filter-bar hidden" aria-label="Filtra filamenti per colore"></div>
@@ -1355,23 +1409,23 @@
               <div class="form-grid-costs-5" data-editor-adv="1">
                 <div class="form-group">
                   <label for="f-cost">Materiale (€)</label>
-                  <input id="f-cost" class="form-control cost-input-mat" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0.00">
+                  <input id="f-cost" class="form-control cost-input-mat" type="number" inputmode="decimal" step="any" min="0" placeholder="0.00">
                 </div>
                 <div class="form-group">
                   <label for="f-power-cost">Corrente (€)</label>
-                  <input id="f-power-cost" class="form-control cost-input-pow" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0.00">
+                  <input id="f-power-cost" class="form-control cost-input-pow" type="number" inputmode="decimal" step="any" min="0" placeholder="0.00">
                 </div>
                 <div class="form-group">
                   <label for="f-wear-cost">Usura (€) <span class="opt">1,20</span></label>
-                  <input id="f-wear-cost" class="form-control cost-input-wear" type="number" inputmode="decimal" step="0.01" min="0" placeholder="1.20">
+                  <input id="f-wear-cost" class="form-control cost-input-wear" type="number" inputmode="decimal" step="any" min="0" placeholder="1.20">
                 </div>
                 <div class="form-group">
                   <label for="f-hardware-cost">Ferramenta (€)</label>
-                  <input id="f-hardware-cost" class="form-control cost-input-hw" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0.00">
+                  <input id="f-hardware-cost" class="form-control cost-input-hw" type="number" inputmode="decimal" step="any" min="0" placeholder="0.00">
                 </div>
                 <div class="form-group">
                   <label for="f-labor-cost">Manodopera (€)</label>
-                  <input id="f-labor-cost" class="form-control cost-input-lab" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0.00">
+                  <input id="f-labor-cost" class="form-control cost-input-lab" type="number" inputmode="decimal" step="any" min="0" placeholder="0.00">
                 </div>
               </div>
 
@@ -1379,7 +1433,7 @@
                 <div class="energy-strip-left">
                   <label for="f-power-kwh" style="font-weight:800; color:var(--text); margin:0;">Corrente utilizzata:</label>
                   <div class="kwh-input-group">
-                    <input id="f-power-kwh" class="form-control kwh-mini" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0.00">
+                    <input id="f-power-kwh" class="form-control kwh-mini" type="number" inputmode="decimal" step="any" min="0" placeholder="0.00">
                     <span class="kwh-unit-badge">kWh</span>
                   </div>
                   <button type="button" id="btn-calc-cost" class="btn btn-xs btn-primary" title="Calcola Materiale da Peso (g) e Corrente (kWh/€) da Tempo di stampa">Calcola mat. + corrente</button>
@@ -1389,11 +1443,11 @@
 
               <div id="filament-calc-box" class="inline-calc-box hidden">
                 <span>Filamento €/kg:</span>
-                <input id="f-filament-rate" class="form-control" type="number" inputmode="decimal" step="0.5" min="0" value="22">
+                <input id="f-filament-rate" class="form-control" type="number" inputmode="decimal" step="any" min="0" value="22">
                 <span>Potenza (W):</span>
-                <input id="f-printer-watts" class="form-control" type="number" inputmode="numeric" step="10" min="0" value="150">
+                <input id="f-printer-watts" class="form-control" type="number" inputmode="numeric" step="any" min="0" value="150">
                 <span>Corrente €/kWh:</span>
-                <input id="f-energy-rate" class="form-control" type="number" inputmode="decimal" step="0.01" min="0" value="0.30">
+                <input id="f-energy-rate" class="form-control" type="number" inputmode="decimal" step="any" min="0" value="0.30">
                 <button type="button" id="btn-reset-wear-default" class="btn btn-xs">Ripristina usura</button>
               </div>
 
@@ -1407,7 +1461,7 @@
                       <button type="button" class="mult-chip" data-mult="6">×6</button>
                     </span>
                   </label>
-                  <input id="f-price" class="form-control" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0.00">
+                  <input id="f-price" class="form-control" type="number" inputmode="decimal" step="any" min="0" placeholder="0.00">
                 </div>
                 <div class="econ-bottom-row" style="margin-top:0;">
                   <span id="editor-total-cost-display" class="total-cost-pill">Tot. prod: —</span>
@@ -1415,6 +1469,7 @@
                   <span id="editor-hourly-display" class="hourly-pill hidden"></span>
                 </div>
               </div>
+              <p id="editor-conto" class="editor-conto hidden" aria-live="polite"></p>
 
               <div id="cost-breakdown-wrap" class="cost-breakdown-wrap hidden" data-editor-adv="1">
                 <div class="cost-breakdown-bar">
@@ -1476,7 +1531,7 @@
 
               <details class="ed-accordion" id="acc-revisions">
                 <summary class="ed-acc-summary" id="tab-btn-revisions" data-ntab="revisions">
-                  <span class="ed-acc-left"><span class="note-dot"></span>Storico revisioni (<span id="rev-tab-badge">Rev. A</span>)</span>
+                  <span class="ed-acc-left"><span class="note-dot"></span>Storico revisioni <span id="rev-tab-badge" class="opt">Rev. A</span></span>
                   <span class="ed-acc-caret">▾</span>
                 </summary>
                 <div class="ed-acc-body" id="f-revisions-panel">
@@ -1500,6 +1555,12 @@
                   </div>
                 </div>
               </details>
+            </div>
+
+            <!-- Telefono, progetto nuovo: foto, nome e marca bastano (telefono.css) -->
+            <div class="ed-breve-fine">
+              <p>Bastano una foto, il nome e la marca: il codice lo mette l'app. Il progetto resta <strong>In revisione</strong>, quindi i clienti non lo vedono finché non lo segni <strong>Definitivo</strong>.</p>
+              <button type="button" id="btn-ed-intera" class="btn">Aggiungi altro adesso</button>
             </div>
 
             <div id="editor-quick-hint" class="editor-quick-hint hidden">
@@ -1540,16 +1601,17 @@
               <div id="mpanel-photo" class="media-panel">
                 <div class="drive-dest-pill">
                   <span>Drive: <strong id="editor-drive-path-photo">/Panatta/Universale/PAN-UNI-001/</strong></span>
-                  <span>Ctrl+V screenshot</span>
+                  <span class="solo-largo">Ctrl+V screenshot</span>
                 </div>
                 <div id="photo-dropzone" class="dropzone">
                   <svg class="ico ico-lg" style="color:var(--primary);" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
                   <div>Trascina foto qui o <strong>clicca per selezionare</strong></div>
-                  <div class="dropzone-hint">Rinomina auto: <code>[CODICE]_[Nome]_foto01</code></div>
+                  <div class="dropzone-hint"><span class="solo-largo">Oppure Ctrl+V per incollare uno screenshot</span></div>
                   <input id="photo-input" type="file" accept="image/*" multiple class="hidden">
                 </div>
                 <div class="editor-camera-bar">
-                  <button type="button" id="btn-editor-camera" class="btn btn-sm btn-primary" style="width:100%;">Scatta foto con fotocamera</button>
+                  <button type="button" id="btn-editor-camera" class="btn btn-primary">Scatta una foto</button>
+                  <button type="button" id="btn-editor-galleria" class="btn">Dalla galleria</button>
                   <input id="photo-camera-input" type="file" accept="image/*" capture="environment" class="hidden">
                 </div>
                 <div id="editor-photo-list" class="photo-list"></div>
@@ -1563,7 +1625,8 @@
                 </div>
                 <div id="attach-dropzone" class="dropzone">
                   <svg class="ico ico-lg" style="color:var(--copper);" viewBox="0 0 24 24"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>
-                  <div>Trascina <strong>.3mf / .stl / .f3d / .step</strong> qui</div>
+                  <div class="solo-largo">Trascina <strong>.3mf / .stl / .f3d / .step</strong> qui</div>
+                  <div class="solo-stretto">Scegli un file <strong>.3mf, .stl, .f3d o .step</strong></div>
                   <div class="dropzone-hint">I <code>.3mf</code> estraggono peso, tempo, materiale e 3D; i <code>.f3d</code> estraggono nome e anteprima Fusion.</div>
                   <input id="attach-input" type="file" multiple class="hidden">
                 </div>
@@ -1587,7 +1650,8 @@
                 </div>
                 <div id="asset-dropzone" class="dropzone">
                   <svg class="ico ico-lg" style="color:var(--success);" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
-                  <div>Trascina <strong>Documenti &amp; extra</strong> qui</div>
+                  <div class="solo-largo">Trascina <strong>Documenti &amp; extra</strong> qui</div>
+                  <div class="solo-stretto">Scegli un <strong>documento o un file</strong></div>
                   <div class="dropzone-hint">Riferimenti interni (nascosti ai clienti): <code>_asset01.ext</code></div>
                   <input id="asset-input" type="file" multiple class="hidden">
                 </div>
@@ -1809,13 +1873,13 @@
       <div class="modal-body">
         <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
           <div>
-            <div id="bm-brand-model" style="font-size:12px; font-weight:800; color:var(--copper); text-transform:uppercase; letter-spacing:0.04em;"></div>
+            <div id="bm-brand-model" style="font-size:15px; font-weight:600;"></div>
             <div id="bm-summary" style="font-size:12px; color:var(--text-muted); margin-top:2px;"></div>
           </div>
           <div class="segmented" id="bundle-modal-tabs">
-            <button type="button" class="seg-btn active" data-bmtab="photo">Foto (<span id="bm-cnt-photo">0</span>)</button>
-            <button type="button" class="seg-btn" data-bmtab="attachment">File 3D (<span id="bm-cnt-file">0</span>)</button>
-            <button type="button" class="seg-btn" data-bmtab="asset">Doc / extra (<span id="bm-cnt-asset">0</span>)</button>
+            <button type="button" class="seg-btn active" data-bmtab="photo">Foto <span id="bm-cnt-photo" class="seg-n">0</span></button>
+            <button type="button" class="seg-btn" data-bmtab="attachment">File 3D <span id="bm-cnt-file" class="seg-n">0</span></button>
+            <button type="button" class="seg-btn" data-bmtab="asset">Documenti <span id="bm-cnt-asset" class="seg-n">0</span></button>
           </div>
         </div>
 
@@ -1926,7 +1990,7 @@
               <div class="pv-popover-caption">Stampa &amp; Condivisione</div>
               <button type="button" id="btn-psm-qr" class="pv-popover-item" role="menuitem">Stampa etichetta QR</button>
               <button type="button" id="btn-psm-client" class="pv-popover-item" role="menuitem">Scheda cliente &amp; PDF</button>
-              <button type="button" id="btn-psm-publink" class="pv-popover-item" role="menuitem" title="Copia il link diretto di questo prodotto nella Vetrina Clienti (catalogo.html)">Copia link Vetrina</button>
+              <button type="button" id="btn-psm-publink" class="pv-popover-item" role="menuitem">Invia al cliente</button>
               <div class="pv-popover-sep"></div>
               <div class="pv-popover-caption">Strumenti</div>
               <button type="button" id="btn-psm-save-local" class="pv-popover-item hidden" role="menuitem" title="Salva il file 3D principale direttamente nella cartella locale configurata">Salva 3D in cartella locale</button>
@@ -2004,7 +2068,7 @@
       <div class="modal-footer">
         <span style="font-size:12px; color:var(--text-muted);">Codici interni, materiale, peso, costi, stock e note officina sono sempre nascosti.</span>
         <div style="display:flex; gap:8px; flex-wrap:wrap;">
-          <button type="button" id="btn-cm-publink" class="btn btn-sm" title="Copia il link diretto di questo prodotto nella Vetrina Pubblica (catalogo.html)">Copia link cliente</button>
+          <button type="button" id="btn-cm-publink" class="btn btn-sm">Invia al cliente</button>
           <button type="button" id="btn-send-whatsapp-card" class="btn btn-sm pv-wa-send-btn" title="Genera la Scheda Grafica Cliente HD e inviala su WhatsApp">Invia su WhatsApp</button>
           <button type="button" id="btn-copy-whatsapp" class="btn btn-sm" title="Copia riepilogo formattato per WhatsApp o Email">Copia riepilogo</button>
           <button type="button" id="btn-print-pdf" class="btn btn-sm btn-primary">Stampa / salva PDF</button>
@@ -2202,22 +2266,22 @@
               <div class="form-group">
                 <label for="fil-remaining-g">Grammi residui (g)</label>
                 <div class="input-row">
-                  <input id="fil-remaining-g" class="form-control" type="number" inputmode="numeric" step="1" min="0" placeholder="1000">
+                  <input id="fil-remaining-g" class="form-control" type="number" inputmode="numeric" step="any" min="0" placeholder="1000">
                   <button type="button" id="btn-fil-open-weigh" class="btn btn-xs btn-copper" title="Calcola i grammi residui pesando la bobina sulla bilancia">Pesa</button>
                   <button type="button" id="btn-fil-refill" class="btn btn-xs" title="Ricarica bobina al peso iniziale (nuova bobina)">100%</button>
                 </div>
               </div>
               <div class="form-group">
                 <label for="fil-tare-g">Tara bobina vuota (g) <span class="opt">(per bilancia)</span></label>
-                <input id="fil-tare-g" class="form-control" type="number" inputmode="numeric" step="1" min="0" placeholder="Es. 250 (Bambu) / 135 (Sunlu)">
+                <input id="fil-tare-g" class="form-control" type="number" inputmode="numeric" step="any" min="0" placeholder="Es. 250 (Bambu) / 135 (Sunlu)">
               </div>
               <div class="form-group">
                 <label for="fil-initial-g">Peso netto iniziale (g)</label>
-                <input id="fil-initial-g" class="form-control" type="number" inputmode="numeric" step="50" min="50" value="1000" placeholder="1000">
+                <input id="fil-initial-g" class="form-control" type="number" inputmode="numeric" step="any" min="50" value="1000" placeholder="1000">
               </div>
               <div class="form-group">
                 <label for="fil-low-threshold-g">Soglia esaurimento (g)</label>
-                <input id="fil-low-threshold-g" class="form-control" type="number" inputmode="numeric" step="10" min="0" value="150" placeholder="150">
+                <input id="fil-low-threshold-g" class="form-control" type="number" inputmode="numeric" step="any" min="0" value="150" placeholder="150">
               </div>
             </div>
           </div>
@@ -2228,7 +2292,7 @@
           </div>
           <div class="form-group">
             <label for="fil-price-kg">Costo (€/kg) <span class="opt">(opz. — calcolato dal prezzo pagato)</span></label>
-            <input id="fil-price-kg" class="form-control" type="number" inputmode="decimal" step="0.01" min="0" placeholder="22.00">
+            <input id="fil-price-kg" class="form-control" type="number" inputmode="decimal" step="any" min="0" placeholder="22.00">
           </div>
 
           <div class="form-group full fil-buy-head">
@@ -2245,7 +2309,7 @@
           </div>
           <div class="form-group">
             <label for="fil-price-paid">Prezzo pagato per bobina (€)</label>
-            <input id="fil-price-paid" class="form-control" type="number" inputmode="decimal" step="0.01" min="0" placeholder="Es. 24.90">
+            <input id="fil-price-paid" class="form-control" type="number" inputmode="decimal" step="any" min="0" placeholder="Es. 24.90">
             <small id="fil-price-paid-hint" class="fil-field-hint"></small>
           </div>
           <div class="form-group" id="fil-qty-group">
@@ -2295,6 +2359,20 @@
   <!-- =========================================================
        WEIGH SPOOL CALCULATOR MODAL (Pesa Bobina con Tara — v4.1)
   ========================================================== -->
+  <!-- Dopo aver inquadrato un'etichetta (inquadra.js): sta sopra la fotocamera e sotto le altre finestre -->
+  <div id="rapida-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="rapida-titolo" style="z-index:145;">
+    <div class="modal modal-sm rapida" tabindex="-1">
+      <div class="modal-header">
+        <div id="rapida-testa" class="rapida-testa"></div>
+        <button type="button" class="btn btn-sm" data-close-modal="rapida-modal">Chiudi</button>
+      </div>
+      <div class="modal-body" id="rapida-corpo"></div>
+      <div class="modal-footer">
+        <button type="button" id="rapida-fatto" class="btn">Fatto</button>
+        <button type="button" id="rapida-prossimo" class="btn btn-primary">Inquadra il prossimo</button>
+      </div>
+    </div>
+  </div>
   <div id="weigh-spool-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Pesa Bobina">
     <div class="modal modal-sm" style="max-width:480px;">
       <div class="modal-header">
@@ -2319,11 +2397,11 @@
         <div class="form-grid">
           <div class="form-group">
             <label for="ws-gross-g">Peso sulla bilancia (g) *</label>
-            <input id="ws-gross-g" class="form-control" type="number" inputmode="numeric" step="1" min="0" placeholder="Es. 640" required>
+            <input id="ws-gross-g" class="form-control" type="number" inputmode="numeric" step="any" min="0" placeholder="Es. 640" required>
           </div>
           <div class="form-group">
             <label for="ws-tare-g">Bobina vuota (g) *</label>
-            <input id="ws-tare-g" class="form-control" type="number" inputmode="numeric" step="1" min="0" value="250" placeholder="250" required>
+            <input id="ws-tare-g" class="form-control" type="number" inputmode="numeric" step="any" min="0" value="250" placeholder="250" required>
           </div>
           <div class="form-group full">
             <span class="ws-tipi">Tipo di bobina vuota</span>
@@ -2476,7 +2554,7 @@
         </div>
         <div class="form-group">
           <label for="fal-g">Filamento buttato (grammi)</label>
-          <input id="fal-g" class="form-control" type="number" inputmode="decimal" min="0" step="0.1" aria-describedby="fal-bobina">
+          <input id="fal-g" class="form-control" type="number" inputmode="decimal" min="0" step="any" aria-describedby="fal-bobina">
           <p class="fal-sotto" id="fal-bobina"></p>
         </div>
         <div class="form-group">
@@ -2698,7 +2776,7 @@
       <div class="modal-header">
         <h3 class="modal-title">
           <span id="prnm-title">Configura Stampante</span>
-          <span id="prnm-default-pill" class="micro-tag sync-ok hidden">PREDEFINITA</span>
+          <span id="prnm-default-pill" class="micro-tag sync-ok hidden">Predefinita</span>
         </h3>
         <button type="button" class="btn btn-sm" data-close-modal="printer-modal">Chiudi</button>
       </div>
@@ -2739,12 +2817,12 @@
 
             <div class="form-group">
               <label for="pm-watts">Potenza media (W) *</label>
-              <input id="pm-watts" class="form-control" type="number" inputmode="numeric" step="5" min="0" value="150" required>
+              <input id="pm-watts" class="form-control" type="number" inputmode="numeric" step="any" min="0" value="150" required>
             </div>
 
             <div class="form-group">
               <label for="pm-wear">Usura / ammortamento (€/stampa) *</label>
-              <input id="pm-wear" class="form-control" type="number" inputmode="decimal" step="0.05" min="0" value="1.20" required>
+              <input id="pm-wear" class="form-control" type="number" inputmode="decimal" step="any" min="0" value="1.20" required>
             </div>
 
             <div class="form-group" style="display:flex; align-items:flex-end;">
@@ -2758,15 +2836,15 @@
               <div class="prnm-bed-grid">
                 <div>
                   <span class="prnm-axis-lbl">X (Largh.)</span>
-                  <input id="pm-bed-x" class="form-control" type="number" inputmode="numeric" min="50" max="1500" step="1" value="256">
+                  <input id="pm-bed-x" class="form-control" type="number" inputmode="numeric" min="50" max="1500" step="any" value="256">
                 </div>
                 <div>
                   <span class="prnm-axis-lbl">Y (Prof.)</span>
-                  <input id="pm-bed-y" class="form-control" type="number" inputmode="numeric" min="50" max="1500" step="1" value="256">
+                  <input id="pm-bed-y" class="form-control" type="number" inputmode="numeric" min="50" max="1500" step="any" value="256">
                 </div>
                 <div>
                   <span class="prnm-axis-lbl">Z (Alt.)</span>
-                  <input id="pm-bed-z" class="form-control" type="number" inputmode="numeric" min="50" max="1500" step="1" value="256">
+                  <input id="pm-bed-z" class="form-control" type="number" inputmode="numeric" min="50" max="1500" step="any" value="256">
                 </div>
               </div>
             </div>
@@ -2797,7 +2875,7 @@
           <div class="form-grid qm-form-grid" style="margin-top:12px;">
             <div class="form-group">
               <label for="pm-maint-interval">Promemoria ogni (ore) <span class="opt">0 = off</span></label>
-              <input id="pm-maint-interval" class="form-control" type="number" inputmode="numeric" step="10" min="0" value="300">
+              <input id="pm-maint-interval" class="form-control" type="number" inputmode="numeric" step="any" min="0" value="300">
               <div class="qm-due-chips" id="pm-maint-presets" style="margin-top:6px;">
                 <button type="button" class="btn btn-xs" data-mhours="150">150 h</button>
                 <button type="button" class="btn btn-xs" data-mhours="300">300 h</button>
@@ -2808,7 +2886,7 @@
 
             <div class="form-group">
               <label for="pm-maint-since">Ore dal reset <span class="opt">(modificabile)</span></label>
-              <input id="pm-maint-since" class="form-control" type="number" inputmode="decimal" step="1" min="0" value="0">
+              <input id="pm-maint-since" class="form-control" type="number" inputmode="decimal" step="any" min="0" value="0">
             </div>
 
             <div class="form-group full">
@@ -2905,7 +2983,7 @@
               <div class="ord-date" id="ord-date">
                 <button type="button" class="btn btn-sm" data-tra="1">Domani</button>
                 <button type="button" class="btn btn-sm" data-tra="7">Tra una settimana</button>
-                <button type="button" class="btn btn-sm btn-ghost" data-tra="" title="Senza data" aria-label="Senza data">×</button>
+                <button type="button" class="btn btn-sm btn-ghost tasto-x" data-tra="" title="Senza data" aria-label="Senza data">×</button>
               </div>
             </div>
           </div>
@@ -2992,7 +3070,7 @@
           <div class="form-group">
             <label for="cpdf-layout">Impaginazione PDF</label>
             <select id="cpdf-layout" class="form-control">
-              <option value="grid">Schede fotografiche (2 colonne per pagina)</option>
+              <option value="grid">Schede con foto, su 2 colonne</option>
               <option value="table">Listino tabellare compatto con miniatura</option>
             </select>
           </div>
@@ -3019,7 +3097,7 @@
           <div class="form-group">
             <label for="cpdf-show-specs">Dettagli tecnici mostrati</label>
             <select id="cpdf-show-specs" class="form-control">
-              <option value="full">Materiale, misure &amp; descrizione cliente</option>
+              <option value="full">Materiale, misure e testo</option>
               <option value="compact">Solo codice, nome, foto &amp; prezzo</option>
             </select>
           </div>
@@ -3093,6 +3171,7 @@
             </div>
             <label id="pwd-altri-box" class="pwd-altri"><input type="checkbox" id="pwd-altri"> <span>Scollega gli altri dispositivi: per rientrare serve la password nuova</span></label>
           </div>
+          <label id="pwd-cancella-box" class="pwd-altri hidden"><input type="checkbox" id="pwd-cancella" checked> <span>Cancella anche i dati già scaricati lì: succede da solo la prossima volta che apre PartVault con internet</span></label>
           <p id="pwd-errore" class="pwd-errore" role="alert"></p>
         </div>
         <div class="modal-footer" style="justify-content:flex-end;">
@@ -3100,6 +3179,164 @@
           <button type="submit" id="pwd-salva" class="btn btn-primary">Crea password</button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- Password dimenticata: email e codici di riserva (recupero.js) -->
+  <div id="rec-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="rec-titolo">
+    <div class="modal modal-sm" style="max-width:470px;">
+      <form id="rec-form" novalidate>
+        <div class="modal-header"><h3 class="modal-title" id="rec-titolo">Se dimentichi la password</h3></div>
+        <div class="modal-body">
+          <div id="rec-scelte">
+            <div class="form-group" id="rec-email-box">
+              <label for="rec-email">Email di recupero</label>
+              <input id="rec-email" class="form-control" type="email" inputmode="email" autocomplete="email" autocapitalize="off" spellcheck="false" maxlength="120">
+              <small class="form-hint" id="rec-email-ora"></small>
+              <small class="form-hint">Usa una casella che legge solo il titolare: chi ha il codice può cambiare la password di tutti.</small>
+            </div>
+            <label class="pwd-altri"><input type="checkbox" id="rec-codici"> <span id="rec-codici-testo"></span></label>
+            <div class="form-group" id="rec-pwd-box">
+              <label for="rec-pwd">La tua password</label>
+              <div class="pwd-campo">
+                <input id="rec-pwd" class="form-control" type="password" name="password" maxlength="200" autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false">
+                <button type="button" class="pwd-occhio" data-mostra-password="rec-pwd" aria-pressed="false" aria-label="Mostra la password"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></svg></button>
+              </div>
+            </div>
+          </div>
+          <div id="rec-fatto" class="hidden" aria-live="polite">
+            <p id="rec-esito" class="pwd-testo"></p>
+            <div id="rec-foglio">
+              <p class="pwd-testo">I codici di riserva valgono una volta ciascuno. Li vedi solo adesso: stampali o salvali, lontano da questo dispositivo.</p>
+              <ol id="rec-lista" class="rec-lista"></ol>
+              <div class="barra-sotto">
+                <button type="button" id="rec-stampa" class="btn btn-sm">Stampa</button>
+                <button type="button" id="rec-scarica" class="btn btn-sm">Salva</button>
+                <button type="button" id="rec-copia" class="btn btn-sm">Copia</button>
+              </div>
+            </div>
+          </div>
+          <p id="rec-errore" class="pwd-errore" role="alert"></p>
+        </div>
+        <div class="modal-footer" style="justify-content:flex-end;">
+          <button type="button" id="rec-dopo" class="btn">Più tardi</button>
+          <button type="submit" id="rec-salva" class="btn btn-primary">Salva</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="eliminati-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="eliminati-titolo">
+    <div class="modal" style="max-width:720px;">
+      <div class="modal-header"><h3 class="modal-title" id="eliminati-titolo">Progetti eliminati</h3><button type="button" class="modal-close" data-close-modal="eliminati-modal" aria-label="Chiudi">×</button></div>
+      <div class="modal-body">
+        <p class="form-hint">Non si cancellano da soli. Per toglierli per sempre si elimina la cartella a mano, su Drive.</p>
+        <ul id="eliminati-lista" class="elim-lista"></ul>
+        <p id="eliminati-nota" class="elim-nota" aria-live="polite"></p>
+      </div>
+    </div>
+  </div>
+
+  <div id="richiesta-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="richiesta-titolo">
+    <div class="modal" style="max-width:620px;">
+      <div class="modal-header"><div><h3 class="modal-title" id="richiesta-titolo"></h3><p class="form-hint" id="richiesta-sotto"></p></div><button type="button" class="modal-close" data-close-modal="richiesta-modal" aria-label="Chiudi">×</button></div>
+      <div class="modal-body" id="richiesta-corpo"></div>
+      <div class="modal-footer">
+        <button type="button" id="btn-ric-chiudi" class="btn btn-ghost">Chiudi la richiesta</button>
+        <button type="button" id="btn-ric-progetto" class="btn btn-primary">Crea il progetto</button>
+        <button type="button" id="btn-ric-ordine" class="btn btn-primary">Crea ordine</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="invia-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="invia-titolo">
+    <div class="modal" style="max-width:640px;">
+      <form id="invia-form" autocomplete="off">
+        <div class="modal-header"><h3 class="modal-title" id="invia-titolo">Invia al cliente</h3><button type="button" class="modal-close" data-close-modal="invia-modal" aria-label="Chiudi">×</button></div>
+        <div class="modal-body">
+          <div id="inv-uno" class="invio">
+            <div class="segmented" id="inv-cosa" role="radiogroup" aria-label="Cosa mandare">
+              <button type="button" class="seg-btn" role="radio" data-cosa="tutto">Tutta la vetrina</button>
+              <button type="button" class="seg-btn" role="radio" data-cosa="macchina">Una macchina</button>
+              <button type="button" class="seg-btn" role="radio" data-cosa="pezzi">Pezzi scelti</button>
+            </div>
+            <div id="inv-macchina" class="invio-due hidden">
+              <div class="form-group"><label for="inv-marca">Marca</label><select id="inv-marca" class="form-control"></select></div>
+              <div class="form-group"><label for="inv-modello">Modello</label><select id="inv-modello" class="form-control"></select></div>
+            </div>
+            <div id="inv-scelti" class="hidden">
+              <ul id="inv-pezzi" class="inv-pezzi"></ul>
+              <div class="inv-cerca">
+                <input id="inv-cerca" class="form-control" type="search" placeholder="Aggiungi un pezzo: nome, codice o macchina" aria-label="Aggiungi un pezzo">
+                <div id="inv-trovati" class="inv-trovati hidden"></div>
+              </div>
+            </div>
+            <p id="inv-conto" class="form-hint" aria-live="polite"></p>
+            <div class="invio-due">
+              <div class="form-group"><label for="inv-nome">Cliente <span class="opt">(facoltativo)</span></label><input id="inv-nome" class="form-control" type="text" list="inv-clienti" maxlength="80"><datalist id="inv-clienti"></datalist></div>
+              <div class="form-group"><label for="inv-contatto">Numero o email <span class="opt">(facoltativo)</span></label><input id="inv-contatto" class="form-control" type="text" maxlength="120"></div>
+            </div>
+            <div class="form-group"><label for="inv-testo">Messaggio</label><textarea id="inv-testo" class="form-control" rows="2" maxlength="400"></textarea></div>
+            <div class="form-group hidden" id="inv-sito-box"><label for="inv-sito">Indirizzo in cui hai pubblicato PartVault</label><input id="inv-sito" class="form-control" type="url" placeholder="https://nome.github.io/partvault/"></div>
+            <p id="inv-errore" class="pwd-errore" role="alert"></p>
+            <details id="inv-mandati" class="inv-mandati hidden"><summary></summary><ul></ul></details>
+          </div>
+          <div id="inv-due" class="invio-fatto hidden">
+            <div id="inv-cartolina" class="inv-cartolina"></div>
+            <div class="inv-modi">
+              <p class="inv-url" id="inv-url"></p>
+              <button type="button" id="btn-inv-wa" class="btn btn-primary">Manda su WhatsApp</button>
+              <button type="button" id="btn-inv-condividi" class="btn">Condividi la cartolina</button>
+              <button type="button" id="btn-inv-copia" class="btn">Copia il link</button>
+              <button type="button" id="btn-inv-mail" class="btn">Email</button>
+              <button type="button" id="btn-inv-salva" class="btn">Scarica la cartolina</button>
+              <p class="form-hint" id="inv-corto">Il link è lungo e arriva senza immagine. <button type="button" id="btn-inv-corto" class="link-testo">Attiva il link corto</button></p>
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" id="btn-inv-indietro" class="btn btn-ghost hidden">Indietro</button>
+          <button type="submit" id="btn-inv-crea" class="btn btn-primary">Crea il link</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="freno-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="freno-titolo">
+    <div class="modal modal-sm" style="max-width:460px;">
+      <form id="freno-form">
+        <div class="modal-header"><h3 class="modal-title" id="freno-titolo">Molti progetti eliminati insieme</h3></div>
+        <div class="modal-body">
+          <p id="freno-testo"></p>
+          <ul id="freno-lista" class="freno-lista"></ul>
+          <div class="form-group" id="freno-password-box">
+            <label for="freno-password">Per eliminarli scrivi la password</label>
+            <input id="freno-password" class="form-control" type="password" autocomplete="current-password">
+          </div>
+          <p id="freno-errore" class="pwd-errore" role="alert"></p>
+        </div>
+        <div class="modal-footer" style="justify-content:flex-end;">
+          <button type="button" id="freno-elimina" class="btn btn-danger">Eliminali</button>
+          <button type="button" id="freno-annulla" class="btn btn-primary">Rimettili al loro posto</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Prezzi calcolati su un costo senza filamento (v11.6.1) -->
+  <div id="prezzi-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="prezzi-titolo">
+    <div class="modal modal-sm">
+      <div class="modal-header">
+        <h3 class="modal-title" id="prezzi-titolo">Prezzi senza il filamento</h3>
+      </div>
+      <div class="modal-body">
+        <p class="imp-sotto">Questi prezzi sono nati da un costo che non contava il filamento. Il costo ora è giusto. Scegli quali prezzi aggiornare: gli ordini già fatti non cambiano.</p>
+        <div id="prezzi-lista"></div>
+      </div>
+      <div class="modal-footer" style="justify-content:flex-end;">
+        <button type="button" id="btn-prezzi-annulla" class="btn">Dopo</button>
+        <button type="button" id="btn-prezzi-ok" class="btn btn-primary">Correggi</button>
+      </div>
     </div>
   </div>
 
@@ -3139,52 +3376,68 @@
   <div id="toast-container" class="toast-container"></div>
 
   <!-- External MV3 Scripts -->
-  <script src="registro.js?v=10.0.0"></script>
-  <script src="platform.js?v=10.0.0"></script>
-  <script src="db.js?v=10.0.0"></script>
-  <script src="combobox.js?v=10.0.0"></script>
-  <script src="parser3mf.js?v=10.0.0"></script>
-  <script src="viewer3d.js?v=10.0.0"></script>
-  <script src="qrcode.js?v=10.0.0"></script>
-  <script src="fuzzy_search.js?v=10.0.0"></script>
-  <script src="movimenti.js?v=10.0.0"></script>
-  <script src="sigle.js?v=10.0.0"></script>
-  <script src="conti_ordini.js?v=10.0.0"></script>
-  <script src="attrezzi.js?v=10.0.0"></script>
-  <script src="pezzi_ricette.js?v=10.0.0"></script>
-  <script src="piatti.js?v=10.0.0"></script>
-  <script src="sync_merge.js?v=10.0.0"></script>
-  <script src="drive_sync.js?v=10.0.0"></script>
-  <script src="spool_codes.js?v=10.0.0"></script>
-  <script src="spoolmandb.js?v=10.0.0"></script>
-  <script src="team_config.js?v=10.0.0"></script>
-  <script src="accesso.js?v=10.0.0"></script>
-  <script src="base.js?v=10.0.0"></script>
-  <script src="stampanti.js?v=10.0.0"></script>
-  <script src="studio3d.js?v=10.0.0"></script>
-  <script src="documenti.js?v=10.0.0"></script>
-  <script src="ricambi.js?v=10.0.0"></script>
-  <script src="ordini.js?v=10.0.0"></script>
-  <script src="ordini_vista.js?v=10.0.0"></script>
-  <script src="ordine_modulo.js?v=10.0.0"></script>
-  <script src="filamenti.js?v=10.0.0"></script>
-  <script src="magazzino_vista.js?v=10.0.0"></script>
-  <script src="archivio.js?v=10.0.0"></script>
-  <script src="scheda.js?v=10.0.0"></script>
-  <script src="comandi.js?v=10.0.0"></script>
-  <script src="impostazioni.js?v=10.0.0"></script>
-  <script src="app.js?v=10.0.0"></script>
-  <script src="magazzino.js?v=10.0.0"></script>
-  <script src="pezzi.js?v=10.0.0"></script>
-  <script src="copie.js?v=10.0.0"></script>
+  <script defer src="registro.js?v=11.6.1"></script>
+  <script defer src="platform.js?v=11.6.1"></script>
+  <script defer src="db.js?v=11.6.1"></script>
+  <script defer src="combobox.js?v=11.6.1"></script>
+  <script defer src="parser3mf.js?v=11.6.1"></script>
+  <script defer src="viewer3d.js?v=11.6.1"></script>
+  <script defer src="giro.js?v=11.6.1"></script>
+  <script defer src="resa3d.js?v=11.6.1"></script>
+  <script defer src="qrcode.js?v=11.6.1"></script>
+  <script defer src="fuzzy_search.js?v=11.6.1"></script>
+  <script defer src="movimenti.js?v=11.6.1"></script>
+  <script defer src="sigle.js?v=11.6.1"></script>
+  <script defer src="conti_ordini.js?v=11.6.1"></script>
+  <script defer src="attrezzi.js?v=11.6.1"></script>
+  <script defer src="pezzi_ricette.js?v=11.6.1"></script>
+  <script defer src="piatti.js?v=11.6.1"></script>
+  <script defer src="sync_merge.js?v=11.6.1"></script>
+  <script defer src="drive_sync.js?v=11.6.1"></script>
+  <script defer src="drive_archivio.js?v=11.6.1"></script>
+  <script defer src="spool_codes.js?v=11.6.1"></script>
+  <script defer src="spoolmandb.js?v=11.6.1"></script>
+  <script defer src="team_config.js?v=11.6.1"></script>
+  <script defer src="accesso.js?v=11.6.1"></script>
+  <script defer src="moto.js?v=11.6.1"></script>
+  <script defer src="base.js?v=11.6.1"></script>
+  <script defer src="stampanti.js?v=11.6.1"></script>
+  <script defer src="studio3d.js?v=11.6.1"></script>
+  <script defer src="documenti.js?v=11.6.1"></script>
+  <script defer src="ricambi.js?v=11.6.1"></script>
+  <script defer src="ordini.js?v=11.6.1"></script>
+  <script defer src="ordini_vista.js?v=11.6.1"></script>
+  <script defer src="ordine_modulo.js?v=11.6.1"></script>
+  <script defer src="filamenti.js?v=11.6.1"></script>
+  <script defer src="magazzino_vista.js?v=11.6.1"></script>
+  <script defer src="archivio.js?v=11.6.1"></script>
+  <script defer src="scheda.js?v=11.6.1"></script>
+  <script defer src="comandi.js?v=11.6.1"></script>
+  <script defer src="eliminati.js?v=11.6.1"></script>
+  <script defer src="richieste.js?v=11.6.1"></script>
+  <script defer src="invio.js?v=11.6.1"></script>
+  <script defer src="costi.js?v=11.6.1"></script>
+  <script defer src="allinea.js?v=11.6.1"></script>
+  <script defer src="recupero.js?v=11.6.1"></script>
+  <script defer src="inquadra.js?v=11.6.1"></script>
+  <script defer src="impostazioni.js?v=11.6.1"></script>
+  <script defer src="impostazioni_vista.js?v=11.6.1"></script>
+  <script defer src="app.js?v=11.6.1"></script>
+  <script defer src="magazzino.js?v=11.6.1"></script>
+  <script defer src="pezzi.js?v=11.6.1"></script>
+  <script defer src="copie.js?v=11.6.1"></script>
+  <script defer src="copia_pc.js?v=11.6.1"></script>
   <!-- v9.3.13 Instant App: qr_decoder, barcode1d, color_matcher, spool_recognizer, client_card_share caricati on-demand da PVLazy -->
-  <script src="indietro.js?v=10.0.0"></script>
-  <script src="pwa.js?v=10.0.0"></script>
-  <script src="layout_v8.js?v=10.0.0"></script>
-  <script src="bambu_bridge.js?v=10.0.0"></script>
-  <script src="updater.js?v=10.0.0"></script>
-  <script src="dashboard.js?v=10.0.0"></script>
-  <script src="showroom.js?v=10.0.0"></script>
-  <script src="motion.js?v=10.0.0"></script>
+  <script defer src="indietro.js?v=11.6.1"></script>
+  <script defer src="pwa.js?v=11.6.1"></script>
+  <script defer src="layout_v8.js?v=11.6.1"></script>
+  <script defer src="bambu_bridge.js?v=11.6.1"></script>
+  <script defer src="updater.js?v=11.6.1"></script>
+  <script defer src="dashboard.js?v=11.6.1"></script>
+  <script defer src="immagini.js?v=11.6.1"></script>
+  <script defer src="vetrina.js?v=11.6.1"></script>
+  <script defer src="showroom.js?v=11.6.1"></script>
+  <script defer src="motion.js?v=11.6.1"></script>
+  <script defer src="computer.js?v=11.6.1"></script>
 </body>
 </html>

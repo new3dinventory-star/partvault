@@ -1,4 +1,4 @@
-// PartVault Studio v10.0.0 — Desktop App (Tauri v2), Orders Redesign & Instant PWA
+// PartVault Studio v11.6.1 — Desktop App (Tauri v2), Orders Redesign & Instant PWA
 // Non modifica app.js: mantiene 100% compatibilità con l'estensione Chrome.
 // Novità v4.3.7-app:
 //  - Condivisione nativa Foto + Scheda su WhatsApp (navigator.share con File)
@@ -259,7 +259,23 @@
     if (cm && !cm.classList.contains('hidden')) return true;
     const sr = $('pv-spool-rec');
     if (sr && !sr.classList.contains('hidden')) return true;
-    return !!document.querySelector('.pv-sheet-backdrop.pv-open');
+    if (document.querySelector('.pv-sheet-backdrop.pv-open')) return true;
+    // Un campo in cui si sta scrivendo, in qualunque sezione (v11.6.1)
+    const campo = document.activeElement;
+    if (campo && campo.matches('input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), textarea') && !campo.readOnly && campo.value) return true;
+    return !!(window.PVApp && window.PVApp.impostazioni && window.PVApp.impostazioni.daSalvare());
+  }
+
+  // Chi ha già cominciato a usare l'app non se la vede ricaricare sotto le mani: gli si chiede
+  let usata = false;
+  ['pointerdown', 'keydown'].forEach((ev) => window.addEventListener(ev, () => { usata = true; }, { capture: true, once: true }));
+
+  /** Ricaricando per un aggiornamento si torna nella sezione di prima, non in Dashboard. */
+  function ricorda() {
+    const a = window.PVApp;
+    const view = a && a.state && !a.state.clientMode && a.state.activeView;
+    if (!view || view === 'dashboard' || sessionStorage.getItem(PENDING_ACTION)) return;
+    try { sessionStorage.setItem(PENDING_ACTION, JSON.stringify({ view, pagina: view === 'settings' ? a.impostazioni.aperta() : '' })); } catch { /* ignore */ }
   }
 
   let waitingSwWorker = null;
@@ -268,6 +284,7 @@
   function applyWaitingUpdate() {
     if (swReloading) return;
     swReloading = true;
+    ricorda();
     const bar = $('pwa-update');
     if (bar) bar.remove();
     if (waitingSwWorker && waitingSwWorker.state === 'installed') {
@@ -303,7 +320,7 @@
     if (!worker || worker.state !== 'installed') return;
     if (!navigator.serviceWorker.controller || worker === navigator.serviceWorker.controller) return;
     waitingSwWorker = worker;
-    if (performance.now() < 12000 && !hasWorkInProgress()) {
+    if (performance.now() < 12000 && !usata && !hasWorkInProgress()) {
       applyWaitingUpdate();
     } else {
       showUpdateBanner(worker);
@@ -322,6 +339,7 @@
       if (!hadController || reloadedOnCtrl) return;
       if (swReloading || !hasWorkInProgress()) {
         reloadedOnCtrl = true;
+        if (!swReloading) ricorda();
         swReloading = true;
         location.reload();
         return;
@@ -357,7 +375,7 @@
     try { sessionStorage.removeItem(PENDING_INVITE); } catch { /* ignore */ }
     goView('settings');
     await waitUntil(() => !$('view-settings').classList.contains('hidden') && !!$('s-invite-code-input'), 2500, 40);
-    const secTab = document.querySelector('#settings-tabs [data-settings-tab="security"]');
+    const secTab = document.querySelector('#settings-tabs [data-settings-tab="drive"]');
     if (secTab) secTab.click();
     setField('s-invite-code-input', code);
     const btn = $('btn-apply-invite');
@@ -376,6 +394,7 @@
       window.PVApp.nuovoProgetto();
     } else if (act.view && ['dashboard', 'catalog', 'queue', 'magazzino', 'filaments', 'assets', 'settings'].includes(act.view)) {
       goView(act.view);
+      if (act.view === 'settings' && act.pagina) window.PVApp.impostazioni.apri(act.pagina);
     }
   }
 
@@ -595,7 +614,7 @@
         <video id="pwa-scan-video" playsinline muted autoplay></video>
         <div class="pwa-scan-frame" aria-hidden="true"><span class="pwa-scan-laser"></span></div>
         <div id="pwa-scan-engine" class="pwa-scan-engine hidden"></div>
-        <div id="pwa-scan-msg" class="pwa-scan-msg hidden"></div>
+        <div id="pwa-scan-msg" class="pwa-scan-msg hidden" role="status"><span></span><button type="button" class="btn btn-sm hidden" id="pwa-scan-riprova">Riprova</button></div>
       </div>
       <form id="pwa-scan-form" class="pwa-scan-form" autocomplete="off">
         <label for="pwa-scan-code">Oppure scrivi il codice</label>
@@ -619,24 +638,49 @@
       });
     });
     $('pwa-scan-torch').addEventListener('click', toggleScanTorch);
+    document.addEventListener('pv:bloccato', () => { if (!$('pwa-scan').classList.contains('hidden')) closeScanner(); });
     $('pwa-scan-form').addEventListener('submit', (e) => {
       e.preventDefault();
       const v = $('pwa-scan-code').value;
-      closeScanner();
+      $('pwa-scan-code').value = '';
+      $('pwa-scan-code').blur();
       openCode(v);
     });
+    $('pwa-scan-riprova').addEventListener('click', openScanner);
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && !$('pwa-scan').classList.contains('hidden')) {
+      if (e.key === 'Escape' && inquadraInCima()) {
         e.stopPropagation();
         closeScanner();
       }
     }, true);
   }
 
-  function scanMsg(text) {
+  // Senza fotocamera il messaggio prende il posto del riquadro: in fondo c'è il campo per scrivere il codice
+  function scanMsg(text, riprova = false) {
     const el = $('pwa-scan-msg');
-    el.textContent = text || '';
+    el.firstElementChild.textContent = text || '';
     el.classList.toggle('hidden', !text);
+    $('pwa-scan-riprova').classList.toggle('hidden', !riprova);
+    $('pwa-scan').classList.toggle('senza-camera', !!text);
+  }
+
+  // Sopra la fotocamera salgono la scheda del pezzo e le finestre che apre (Pesa, Nuovo ordine): finché ci sono non si legge
+  const sopra = () => !!document.querySelector('.modal-backdrop:not(.hidden)');
+  const inquadraInCima = () => !!$('pwa-scan') && !$('pwa-scan').classList.contains('hidden') && !sopra();
+  // Chiusa la scheda, l'etichetta è ancora davanti: lo stesso codice vale di nuovo solo dopo che è uscito dall'inquadratura
+  const ultimo = { codice: '', visto: 0 };
+  function eNuovo(codice) {
+    const ora = Date.now();
+    const nuovo = codice !== ultimo.codice || ora - ultimo.visto > 1500;
+    ultimo.codice = codice;
+    ultimo.visto = ora;
+    return nuovo;
+  }
+  function letto(codice) {
+    buzz([15, 35, 25]);
+    const frm = document.querySelector('#pwa-scan .pwa-scan-frame');
+    if (frm) { frm.classList.add('pv-scan-ok'); setTimeout(() => frm.classList.remove('pv-scan-ok'), 420); }
+    setTimeout(() => openCode(codice), 160);
   }
 
   async function toggleScanTorch() {
@@ -672,6 +716,7 @@
     const engEl = $('pwa-scan-engine');
     if (engEl) engEl.classList.add('hidden');
     scanMsg('');
+    ultimo.codice = '';
     updateModalState();
 
     let useNativeDetector = false;
@@ -698,7 +743,7 @@
       return;
     }
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      scanMsg('Fotocamera non disponibile (verifica connessione HTTPS). Scrivi il codice qui sotto.');
+      scanMsg('La fotocamera qui non si può usare. Scrivi il codice qui sotto.');
       return;
     }
     let stream;
@@ -713,7 +758,7 @@
       });
     } catch {
       if (mySession === scanSessionId) {
-        scanMsg('Permesso fotocamera negato. Consentilo dalle impostazioni del browser, oppure scrivi il codice qui sotto.');
+        scanMsg('Manca il permesso per la fotocamera. Consentilo nelle impostazioni del browser e premi Riprova, oppure scrivi il codice qui sotto.', true);
       }
       return;
     }
@@ -746,20 +791,11 @@
       const tickNative = async () => {
         if (!scanStream) return;
         try {
-          if (video.readyState >= 2) {
+          if (sopra()) ultimo.visto = Date.now();
+          else if (video.readyState >= 2) {
             const codes = await detector.detect(video);
-            if (codes && codes[0] && codes[0].rawValue) {
-              buzz([15, 35, 25]);
-              const val = codes[0].rawValue;
-              const frm = document.querySelector('#pwa-scan .pwa-scan-frame');
-              if (frm) frm.classList.add('pv-scan-ok');
-              setTimeout(() => {
-                if (frm) frm.classList.remove('pv-scan-ok');
-                closeScanner();
-                openCode(val);
-              }, 180);
-              return;
-            }
+            const val = codes && codes[0] && codes[0].rawValue;
+            if (val && eNuovo(val)) letto(val);
           }
         } catch { /* fotogramma non leggibile */ }
         scanTimer = setTimeout(tickNative, 190);
@@ -775,7 +811,8 @@
       const tickJs = () => {
         if (!scanStream) return;
         try {
-          if (video.readyState >= 2 && video.videoWidth > 0 && video.videoHeight > 0 && scanCtx) {
+          if (sopra()) ultimo.visto = Date.now();
+          else if (video.readyState >= 2 && video.videoWidth > 0 && video.videoHeight > 0 && scanCtx) {
             const vw = video.videoWidth;
             const vh = video.videoHeight;
             const side = Math.floor(Math.min(vw, vh) * 0.78);
@@ -784,17 +821,7 @@
             scanCtx.drawImage(video, sx, sy, side, side, 0, 0, 360, 360);
             const img = scanCtx.getImageData(0, 0, 360, 360);
             const decoded = window.QRCodeDecoder.decode(img.data, 360, 360);
-            if (decoded) {
-              buzz([15, 35, 25]);
-              const frm = document.querySelector('#pwa-scan .pwa-scan-frame');
-              if (frm) frm.classList.add('pv-scan-ok');
-              setTimeout(() => {
-                if (frm) frm.classList.remove('pv-scan-ok');
-                closeScanner();
-                openCode(decoded);
-              }, 180);
-              return;
-            }
+            if (decoded && eNuovo(decoded)) letto(decoded);
           }
         } catch { /* ignore frame error */ }
         scanTimer = setTimeout(tickJs, 210);
@@ -827,32 +854,13 @@
     const code = String(raw || '').trim();
     if (!code) return;
     if (window.PVWorkshopFeedback) window.PVWorkshopFeedback.beep('ok');
-    if (window.PVApp.codiceInventario(code)) return;
-    let isFilament = false;
-    let isKnownBarcode = false;
-    try {
-      const fils = (await Platform.getStorage('filaments_v1', [])) || [];
-      const low = code.toLowerCase();
-      isFilament = fils.some((f) => f && !f.deleted && [f.code, f.codicePrima].some((c) => String(c || '').toLowerCase() === low));
-      isKnownBarcode = fils.some((f) => f && !f.deleted && String(f.barcode || '').trim().toLowerCase() === low);
-    } catch { /* ignore */ }
-
-    if ((isKnownBarcode || /^[0-9]{8,14}$/.test(code)) && typeof window.PartVaultBarcodeLookup === 'function') {
-      await window.PartVaultBarcodeLookup(code, { openModalIfNew: true });
-      return;
-    }
-
-    const targetView = isFilament ? 'filaments' : 'catalog';
-    goView(targetView);
-    await waitUntil(() => !$('view-' + targetView).classList.contains('hidden'), 2000, 35);
-    const input = $('search-input');
-    input.readOnly = false;
-    input.dataset.pvAllowSearchProgrammatic = '1';
-    input.value = code;
-    input.dispatchEvent(new Event('input', { bubbles: true }));
-    setTimeout(() => { delete input.dataset.pvAllowSearchProgrammatic; }, 300);
-    await new Promise((r) => setTimeout(r, 140));
-    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    // Durante l'inventario il codice porta alla sua riga
+    if (window.PVApp.codiceInventario(code)) { closeScanner(); return; }
+    // Pezzi e bobine: la scheda breve, con la fotocamera ancora accesa sotto (inquadra.js)
+    if (await window.PVApp.schedaRapida(code)) return;
+    // Il codice a barre di una bobina mai vista: si cerca e si apre il modulo già compilato
+    closeScanner();
+    if (typeof window.PartVaultBarcodeLookup === 'function') await window.PartVaultBarcodeLookup(code, { openModalIfNew: true });
   }
 
   // ---------------------------------------------------------------------------
@@ -886,10 +894,10 @@
   };
 
   const VIEWS = {
-    dashboard: { title: 'Dashboard' },
-    catalog: { title: 'Progetti', fab: true },
-    queue: { title: 'Ordini', fab: true },
-    magazzino: { title: 'Magazzino', fab: true },
+    dashboard: { title: 'Dashboard', nuovo: true },
+    catalog: { title: 'Progetti', nuovo: true },
+    queue: { title: 'Ordini', nuovo: true },
+    magazzino: { title: 'Magazzino', nuovo: true },
     assets: { title: 'Archivio' },
     settings: { title: 'Impostazioni' }
   };
@@ -971,7 +979,7 @@
     const el = $('catalog-detail-panel');
     return !!el && !el.classList.contains('hidden') && getComputedStyle(el).position === 'fixed';
   };
-  const quantiAperti = () => document.querySelectorAll(APERTI).length + (pannelloRapido() ? 1 : 0);
+  const quantiAperti = () => document.querySelectorAll(APERTI).length + (pannelloRapido() ? 1 : 0) + (window.PVApp.impostazioni.aperta() ? 1 : 0) + (window.PVShowroom ? window.PVShowroom.aperti() : 0);
   const aggiornaIndietro = () => window.PVIndietro.aggiorna();
 
   function closeTopmostOverlay() {
@@ -979,7 +987,7 @@
     if (window.PVSpoolRecognizer && window.PVSpoolRecognizer.isOpen()) { window.PVSpoolRecognizer.close(); return true; }
     if (window.PVColorMatcher && window.PVColorMatcher.isOpen()) { window.PVColorMatcher.close(); return true; }
     if ($('pv-incoming-files-modal') && !$('pv-incoming-files-modal').classList.contains('hidden')) { closeIncomingFilesModal(); return true; }
-    if ($('pwa-scan') && !$('pwa-scan').classList.contains('hidden')) { closeScanner(); return true; }
+    if (inquadraInCima()) { closeScanner(); return true; }
     if ($('pv-card-sheet') && $('pv-card-sheet').classList.contains('pv-open')) { closeCardSheet(); return true; }
     if ($('pv-filters-sheet') && $('pv-filters-sheet').classList.contains('pv-open')) { closeFiltersSheet(); return true; }
     if ($('pv-menu') && $('pv-menu').classList.contains('pv-open')) { closeMenu(); return true; }
@@ -991,6 +999,8 @@
       if (window.PVApp && window.PVApp.closeQuickPanel) window.PVApp.closeQuickPanel();
       return true;
     }
+    if (window.PVShowroom && window.PVShowroom.chiudi()) return true;
+    if (window.PVApp.impostazioni.aperta()) { window.PVApp.impostazioni.apri(''); return true; } // dalla pagina all'elenco
     return false;
   }
 
@@ -1003,9 +1013,11 @@
       ? brandImgEl.getAttribute('src')
       : 'icons/icon-192.png';
     bar.innerHTML = `
+      <button type="button" class="pv-icon-btn hidden" id="pv-act-back" aria-label="Torna alle Impostazioni">${SVG('<path d="m15 5-7 7 7 7"/>')}</button>
       <img class="pv-logo" src="${initLogoSrc}" alt="">
       <div class="pv-bar-title" id="pv-bar-title" role="heading" aria-level="1">Progetti</div>
       <button type="button" class="pv-icon-btn" id="pv-act-sync" aria-label="Sincronizza con Google Drive">${ICON.sync}<span class="pv-dot"></span></button>
+      <button type="button" class="pv-icon-btn" id="pv-act-new">${ICON.plus}</button>
       <button type="button" class="pv-icon-btn" id="pv-act-more" aria-label="Altre azioni" aria-haspopup="dialog">${ICON.more}</button>
       <button type="button" class="pv-icon-btn" id="pv-act-exit">Esci</button>`;
     document.body.appendChild(bar);
@@ -1016,13 +1028,6 @@
     const stage = document.querySelector('.main-stage');
     const cmd = document.querySelector('.command-bar');
     if (stage) stage.insertBefore(hero, cmd || stage.firstChild);
-
-    const fab = document.createElement('button');
-    fab.type = 'button';
-    fab.id = 'pv-fab';
-    fab.className = 'hidden';
-    fab.innerHTML = `${ICON.plus}<span class="pv-fab-label"></span>`;
-    document.body.appendChild(fab);
 
     const ptr = document.createElement('div');
     ptr.id = 'pv-ptr';
@@ -1039,9 +1044,7 @@
     back.innerHTML = `
       <div class="pv-sheet">
         <div class="pv-sheet-head"><img src="icons/icon-192.png" alt=""><div><strong id="pv-menu-company"></strong><small id="pv-menu-meta"></small></div></div>
-        <button type="button" class="pv-sheet-item" data-pv="scan">${ICON.scan}<span>Scansiona etichetta QR</span></button>
-        <button type="button" class="pv-sheet-item" data-pv="colormatch">${ICON.pipette}<span>Campiona colore</span></button>
-        <button type="button" class="pv-sheet-item" data-pv="spoolrec">${ICON.spool}<span>Riconosci bobina</span></button>
+        <div id="pv-menu-sezione" class="pv-menu-sezione" role="group" aria-label="In questa sezione"></div>
         <button type="button" class="pv-sheet-item" data-pv="assets">${ICON.db}<span>Archivio file e media</span></button>
         <button type="button" class="pv-sheet-item" data-pv="settings">${ICON.theme}<span>Impostazioni</span></button>
         <button type="button" class="pv-sheet-item" data-pv="gloves">${ICON.gloves}<span>Modalità guanti</span><small id="pv-menu-gloves">Spenta</small></button>
@@ -1123,21 +1126,16 @@
         location.reload();
       });
     }
-    fab.addEventListener('click', () => {
+    $('pv-act-new').addEventListener('click', () => {
       buzz(10);
-      // Negli Ordini il "+" apre due scelte (ordine o kit); altrove crea subito.
-      const b = $('btn-new-part'); // crea quello che serve nella sezione aperta (app.js, cosaNuovo)
-      if (b) b.click();
+      $('btn-new-part').click(); // crea quello che serve nella sezione aperta (app.js, cosaNuovo)
     });
     back.addEventListener('click', (e) => { if (e.target === back) closeMenu(); });
     back.querySelectorAll('[data-pv]').forEach((item) => item.addEventListener('click', () => {
       const act = item.dataset.pv;
       closeMenu();
       setTimeout(() => {
-        if (act === 'scan') openScanner();
-        else if (act === 'colormatch') openColorMatcher({ mode: 'match' });
-        else if (act === 'spoolrec') { if (window.PVSpoolRecognizer) window.PVSpoolRecognizer.open({ tab: 'local', onClose: updateModalState }); updateModalState(); }
-        else if (act === 'assets') { const b = document.querySelector('#main-nav-tabs [data-view="assets"]'); if (b) b.click(); }
+        if (act === 'assets') { const b = document.querySelector('#main-nav-tabs [data-view="assets"]'); if (b) b.click(); }
         else if (act === 'settings') { const b = document.querySelector('#main-nav-tabs [data-view="settings"]'); if (b) b.click(); }
         else if (act === 'gloves') { if (window.PVGloves) window.PVGloves.toggle(); }
         else if (act === 'client') $('btn-showroom-enter') && $('btn-showroom-enter').click();
@@ -1171,7 +1169,7 @@
       else if (activeFilterSlot) {
         activeFilterSlot.selects.forEach((s) => {
           if (s.id === 'sort-select' || s.id === 'fil-sort-select') return;
-          if (s.value !== '') { s.value = ''; s.dispatchEvent(new Event('change', { bubbles: true })); }
+          if (s.value !== s.options[0].value) { s.value = s.options[0].value; s.dispatchEvent(new Event('change', { bubbles: true })); }
         });
       }
       setTimeout(updateAllFilterBadges, 40);
@@ -1235,9 +1233,6 @@
       });
     }
     new MutationObserver(updateView).observe($('btn-new-part'), { attributes: true, attributeFilter: ['aria-label'] });
-    if ($('queue-empty')) {
-      new MutationObserver(updateView).observe($('queue-empty'), { attributes: true, attributeFilter: ['class'] });
-    }
     // La vista cambia solo quando cambia la voce attiva: le altre classi dentro il menu non contano
     if (nav) new MutationObserver(() => { if (currentView() !== document.body.dataset.pvView) updateView(); }).observe(nav, { subtree: true, attributes: true, attributeFilter: ['class'] });
 
@@ -1264,7 +1259,6 @@
 
     window.addEventListener('scroll', onScroll, { passive: true });
     setupPullToRefresh();
-    setupSheetDrag();
     setupEditorBarAndTabs();
     setupCatalogCardsEnhancer();
     setupQueueSwipeAdvance();
@@ -1272,6 +1266,8 @@
     updateView();
     updateSync();
     refreshMenu();
+    $('pv-act-back').addEventListener('click', () => window.PVApp.impostazioni.apri(''));
+    document.addEventListener('pv:pagina-impostazioni', () => { updateView(); aggiornaIndietro(); });
   }
 
   function currentView() {
@@ -1291,18 +1287,18 @@
       const savedY = scrollByView[view] || 0;
       requestAnimationFrame(() => window.scrollTo(0, savedY));
     }
-    const title = client ? (textOf('client-brand-display') || 'Catalogo') : meta.title;
+    const pagina = !client && view === 'settings' ? window.PVApp.impostazioni.titolo() : '';
+    const title = client ? (textOf('client-brand-display') || 'Catalogo') : pagina || meta.title;
+    if ($('pv-act-back')) $('pv-act-back').classList.toggle('hidden', !pagina);
     if ($('pv-bar-title')) $('pv-bar-title').textContent = title;
     if ($('pv-hero-title')) $('pv-hero-title').textContent = meta.title;
-    const fab = $('pv-fab');
-    if (fab) {
-      // Mentre si conta o si guardano i movimenti non c'è niente da creare
-      const conPiu = meta.fab && !(view === 'magazzino' && ['movimenti', 'inventario'].includes(window.PVApp.state.magScheda));
-      const nome = conPiu ? $('btn-new-part').getAttribute('aria-label') || 'Nuovo' : '';
-      const isQueueEmpty = view === 'queue' && $('queue-empty') && !$('queue-empty').classList.contains('hidden');
-      fab.classList.toggle('hidden', !conPiu || isQueueEmpty);
-      fab.querySelector('.pv-fab-label').textContent = nome;
-      fab.setAttribute('aria-label', nome);
+    // Il "+" sta nella testata, uguale in ogni sezione: in fondo allo schermo copriva i pulsanti delle righe
+    const piu = $('pv-act-new');
+    if (piu) {
+      const scheda = window.PVApp.state.magScheda;
+      const conPiu = meta.nuovo && !(view === 'magazzino' && ['movimenti', 'inventario'].includes(scheda));
+      piu.classList.toggle('hidden', !conPiu);
+      piu.setAttribute('aria-label', $('btn-new-part').getAttribute('aria-label') || 'Nuovo');
     }
     updateAllFilterBadges();
   }
@@ -1327,14 +1323,9 @@
     if (typeof syncDynamicThemeColor === 'function') syncDynamicThemeColor();
   }
 
-  let lastY = 0;
-  let fondoScorso = 0;
   function onScroll() {
     const y = window.scrollY || 0;
     document.body.classList.toggle('pv-scrolled', y > 28);
-    // Il "+" copre un angolo delle schede: sparisce appena si scorre in giù, torna risalendo
-    if (y > 16 && y > lastY + 2) { document.body.classList.add('pv-fab-mini'); fondoScorso = y; } else if (y <= 16 || y < fondoScorso - 32) document.body.classList.remove('pv-fab-mini');
-    lastY = y;
   }
 
   function refreshMenu() {
@@ -1354,6 +1345,17 @@
     $('pv-menu-meta').textContent = [op, ver].filter(Boolean).join(' · ');
     const dark = document.documentElement.getAttribute('data-theme') === 'dark';
     $('pv-menu-theme').textContent = dark ? 'Scuro' : 'Chiaro';
+    // Sul telefono le azioni della sezione ("Altro" nella barra del computer) stanno qui: un solo menu per schermata
+    const voci = mqPhone.matches ? window.PVApp.vociSezione().filter(Boolean) : [];
+    $('pv-menu-sezione').replaceChildren(...voci.map((v) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = v.label;
+      b.addEventListener('click', () => { closeMenu(); setTimeout(v.run, 130); });
+      return b;
+    }));
+    document.querySelector('#pv-menu [data-pv="client"]').classList.toggle('hidden', voci.some((v) => v.label === 'Vista Cliente'));
+    $('pv-menu').querySelector('.pv-sheet').scrollTop = 0;
     $('pv-menu').classList.add('pv-open');
     updateModalState();
   }
@@ -1554,14 +1556,16 @@
     for (const s of selects) {
       if (!s || s.classList.contains('hidden')) continue;
       if (/sort-select$/.test(s.id)) continue; // l'ordinamento non è un filtro
-      if (s.value && s.value !== '') cnt++;
+      if (s.options.length && s.value !== s.options[0].value) cnt++; // la prima voce è "tutti"
     }
     return cnt;
   }
 
+  // In Magazzino i filtri sono delle bobine
+  const vistaFiltri = () => (currentView() === 'magazzino' && window.PVApp && window.PVApp.state.magScheda === 'bobine' ? 'filaments' : currentView());
   function updateAllFilterBadges() {
     let curViewActiveFilters = 0;
-    const activeV = currentView() === 'magazzino' && window.PVApp && window.PVApp.state.magScheda === 'bobine' ? 'filaments' : currentView();
+    const activeV = vistaFiltri();
     for (const slot of filterSlots) {
       const n = countActiveSelects(slot.selects);
       slot.badge.textContent = String(n);
@@ -1656,7 +1660,8 @@
   function setupMobileFilterSheets() {
     const configs = [
       { viewId: 'view-catalog', title: 'Filtri Progetti', selectIds: ['brand-filter', 'model-filter', 'sort-select'] },
-      { viewId: 'view-filaments', title: 'Filtri bobine', selectIds: ['fil-type-filter', 'fil-model-filter', 'fil-color-filter', 'fil-grade-filter', 'fil-location-filter', 'fil-sort-select'] }
+      { viewId: 'view-filaments', title: 'Filtri bobine', selectIds: ['fil-type-filter', 'fil-model-filter', 'fil-color-filter', 'fil-grade-filter', 'fil-location-filter', 'fil-sort-select'] },
+      { viewId: 'view-assets', title: 'Filtri archivio', selectIds: ['asset-type-filter', 'asset-brand-filter', 'asset-sync-filter'] }
     ];
 
     const right = document.querySelector('.command-bar-right');
@@ -1666,7 +1671,7 @@
       b.id = 'pv-cmd-filter';
       b.innerHTML = `${ICON.filter}<b aria-hidden="true"></b>`;
       b.addEventListener('click', () => {
-        const slot = filterSlots.find((s) => s.viewId === 'view-' + currentView());
+        const slot = filterSlots.find((s) => s.viewId === 'view-' + vistaFiltri());
         if (slot) openFiltersSheet(slot);
       });
       right.appendChild(b);
@@ -1768,59 +1773,6 @@
       pull = null;
       setPtr(0, 'pv-release');
     }, { passive: true });
-  }
-
-  function setupSheetDrag() {
-    let drag = null;
-    document.addEventListener('touchstart', (e) => {
-      if (!mqPhone.matches || e.touches.length !== 1) return;
-      const head = e.target.closest('.modal-header');
-      if (!head || e.target.closest('button, input, select, textarea, a')) return;
-      const modal = head.closest('.modal');
-      const backdrop = modal && modal.closest('.modal-backdrop');
-      // v9.3.9: drag-to-dismiss attivo anche su Scheda Articolo su smartphone (mqPhone)
-      const close = modal && modal.querySelector('.modal-header [data-close-modal], .modal-header #btn-close-v3d');
-      if (!close) return;
-      drag = { modal, backdrop, close, y0: e.touches[0].clientY, dy: 0 };
-      modal.classList.remove('pv-snap');
-      modal.classList.add('pv-dragging');
-      if (backdrop) backdrop.style.transition = 'none';
-    }, { passive: true });
-    document.addEventListener('touchmove', (e) => {
-      if (!drag) return;
-      const rawDy = Math.max(0, e.touches[0].clientY - drag.y0);
-      drag.dy = rawDy;
-      drag.modal.style.transform = `translateY(${drag.dy}px)`;
-      if (drag.backdrop) {
-        const alpha = Math.max(0.12, 0.62 * (1 - drag.dy / 360));
-        drag.backdrop.style.backgroundColor = `rgba(12, 14, 18, ${alpha.toFixed(3)})`;
-      }
-    }, { passive: true });
-    const end = () => {
-      if (!drag) return;
-      const { modal, backdrop, close, dy } = drag;
-      drag = null;
-      modal.classList.remove('pv-dragging');
-      modal.classList.add('pv-snap');
-      if (backdrop) backdrop.style.transition = '';
-      if (dy > 110) {
-        modal.style.transform = 'translateY(100%)';
-        if (backdrop) backdrop.style.backgroundColor = 'rgba(12, 14, 18, 0)';
-        buzz(8);
-        setTimeout(() => {
-          close.click();
-          modal.style.transform = '';
-          modal.classList.remove('pv-snap');
-          if (backdrop) backdrop.style.backgroundColor = '';
-        }, 210);
-      } else {
-        modal.style.transform = '';
-        if (backdrop) backdrop.style.backgroundColor = '';
-        setTimeout(() => modal.classList.remove('pv-snap'), 260);
-      }
-    };
-    document.addEventListener('touchend', end, { passive: true });
-    document.addEventListener('touchcancel', end, { passive: true });
   }
 
   function setupEditorBarAndTabs() {
@@ -1932,7 +1884,7 @@
       <rect class="pv-mark-plate" x="13" y="52.4" width="38" height="1.6" rx="0.8" fill="#4B6172"/>${layers}</svg>`;
   }
   window.PVMark = { svg: pvMarkSvg };
-  window.PVScanActions = { qr: () => openScanner(), color: () => openColorMatcher({ mode: 'match' }), spool: () => { if (window.PVSpoolRecognizer) window.PVSpoolRecognizer.open({ tab: 'local', onClose: updateModalState }); updateModalState(); } };
+  window.PVScanActions = { chiudi: () => closeScanner(), qr: () => openScanner(), color: () => openColorMatcher({ mode: 'match' }), spool: () => { if (window.PVSpoolRecognizer) window.PVSpoolRecognizer.open({ tab: 'local', onClose: updateModalState }); updateModalState(); } };
 
   function showSplash() {
     if (!isStandaloneMode()) return;
@@ -2112,30 +2064,30 @@
       lockBtn.classList.toggle('hidden', !valid || !window.PVAccesso.improntaValida());
     }
     if (statusBadge && toggleBtn && statusText) {
+      toggleBtn.classList.remove('hidden');
       if (!_bioSupported) {
-        statusBadge.textContent = 'Non supportato';
+        statusBadge.textContent = 'Non c\'è';
         statusBadge.className = 'pill-mini';
-        statusText.textContent = 'Questo browser o dispositivo non espone un sensore biometrico locale su HTTPS.';
-        toggleBtn.disabled = true;
-        toggleBtn.textContent = 'Non disponibile';
+        statusText.textContent = 'Qui non c\'è un sensore che l\'app possa usare.';
+        toggleBtn.classList.add('hidden');
       } else if (valid) {
         statusBadge.textContent = 'Attivo';
         statusBadge.className = 'pill-mini pill-ok';
         statusText.textContent = 'Attivo su questo dispositivo. La password resta valida.';
         toggleBtn.disabled = false;
-        toggleBtn.textContent = 'Disattiva biometria';
+        toggleBtn.textContent = 'Spegni';
       } else if (invalidated) {
         statusBadge.textContent = 'Da riattivare';
         statusBadge.className = 'pill-mini pill-warn';
         statusText.textContent = 'La password è cambiata: riattivala per usarla con quella nuova.';
         toggleBtn.disabled = false;
-        toggleBtn.textContent = 'Riattiva biometria';
+        toggleBtn.textContent = 'Riattiva';
       } else {
-        statusBadge.textContent = 'Disattivo';
+        statusBadge.textContent = 'Spento';
         statusBadge.className = 'pill-mini';
-        statusText.textContent = 'Entra con impronta, Face ID o Windows Hello. La password resta valida.';
+        statusText.textContent = 'Entri con impronta, Face ID o Windows Hello. La password resta valida.';
         toggleBtn.disabled = false;
-        toggleBtn.textContent = 'Attiva biometria';
+        toggleBtn.textContent = 'Attiva';
       }
     }
   }
@@ -2262,6 +2214,20 @@
       }).observe(lockEl, { attributes: true, attributeFilter: ['class'] });
     }
   }
+
+  // Chi entra con la password e ha un sensore lo può attivare da lì: due inviti in tutto, a un mese di distanza
+  const BIO_INVITI = 'pv_bio_inviti_v1';
+  window.PVImpronta = {
+    proponi() {
+      const rec = loadBioRecord();
+      if (!_bioSupported || !window.PVAccesso.protetto() || (rec && isBioValida())) return;
+      let v = { n: 0, at: 0 };
+      try { v = Object.assign(v, JSON.parse(localStorage.getItem(BIO_INVITI) || '{}')); } catch { /* si parte da zero */ }
+      if (!rec && (v.n >= 2 || Date.now() - v.at < 30 * 864e5)) return;
+      try { localStorage.setItem(BIO_INVITI, JSON.stringify({ n: v.n + 1, at: Date.now() })); } catch { /* si ripropone */ }
+      window.PVApp.toast(rec ? 'La password è cambiata: riattiva l\'impronta o il volto.' : 'La prossima volta entra con l\'impronta o il volto.', 'info', { label: 'Attiva', onClick: () => enrollBiometric() });
+    }
+  };
 
   // --- 2) FILE IN INGRESSO (Share Target con file + File Handlers .stl/.3mf/.obj) ---
   let _queuedIncomingFiles = null;
@@ -2547,11 +2513,11 @@
     const testBtn = $('btn-notif-test');
     if (!badge || !toggleBtn || !text) return;
     if (typeof Notification === 'undefined') {
-      badge.textContent = 'Non supportate';
+      badge.textContent = 'Non ci sono';
       badge.className = 'pill-mini';
-      text.textContent = 'Questo browser non supporta le notifiche di sistema (su iPhone installa prima la PWA sulla Home).';
+      text.textContent = 'Questo browser non le ha. Su iPhone aggiungi prima PartVault alla schermata Home.';
       toggleBtn.disabled = true;
-      toggleBtn.textContent = 'Non disponibili';
+      toggleBtn.textContent = 'Attiva';
       if (testBtn) testBtn.classList.add('hidden');
       return;
     }
@@ -2560,23 +2526,23 @@
     if (perm === 'denied') {
       badge.textContent = 'Bloccate';
       badge.className = 'pill-mini pill-warn';
-      text.textContent = 'Le notifiche sono bloccate nelle impostazioni del browser per questo sito.';
+      text.textContent = 'Le blocca il browser: permettile a questo sito, poi riprova.';
       toggleBtn.disabled = false;
-      toggleBtn.textContent = 'Riprova permesso';
+      toggleBtn.textContent = 'Riprova';
       if (testBtn) testBtn.classList.add('hidden');
     } else if (enabled) {
       badge.textContent = 'Attive';
       badge.className = 'pill-mini pill-ok';
-      text.textContent = 'Avvisi attivi per manutenzioni stampante, bobine in esaurimento, scorte basse ed etichette da ristampare.';
+      text.textContent = 'Per manutenzioni, bobine quasi finite, scorte basse ed etichette da ristampare. Arrivano con l\'app aperta.';
       toggleBtn.disabled = false;
-      toggleBtn.textContent = 'Disattiva notifiche';
+      toggleBtn.textContent = 'Spegni';
       if (testBtn) testBtn.classList.remove('hidden');
     } else {
-      badge.textContent = 'Disattive';
+      badge.textContent = 'Spente';
       badge.className = 'pill-mini';
-      text.textContent = 'Avvisi nativi per manutenzioni stampante, bobine in esaurimento, scorte basse ed etichette QR da ristampare.';
+      text.textContent = 'Per manutenzioni, bobine quasi finite, scorte basse ed etichette da ristampare. Arrivano con l\'app aperta.';
       toggleBtn.disabled = false;
-      toggleBtn.textContent = 'Attiva notifiche';
+      toggleBtn.textContent = 'Attiva';
       if (testBtn) testBtn.classList.add('hidden');
     }
   }
@@ -3006,13 +2972,13 @@
 
     if (localDirHandle) {
       if (badge) { badge.textContent = localDirHandle.name || 'Collegata'; badge.classList.add('pill-ok'); }
-      if (txt) txt.textContent = `Cartella attiva: "${localDirHandle.name}". I backup .zip e il tasto "Salva 3D in cartella" scrivono direttamente qui.`;
-      if (pickBtn) pickBtn.textContent = 'Cambia cartella';
+      if (txt) txt.textContent = 'I backup e il pulsante "Salva 3D in cartella" scrivono direttamente qui.';
+      if (pickBtn) pickBtn.textContent = 'Cambia';
       if (clearBtn) clearBtn.classList.remove('hidden');
     } else {
-      if (badge) { badge.textContent = 'Non collegata'; badge.classList.remove('pill-ok'); }
-      if (txt) txt.textContent = 'Collega una cartella del PC (es. progetti Bambu Studio o backup) per salvare file 3D e backup .zip con un clic senza passare da Download.';
-      if (pickBtn) pickBtn.textContent = 'Scegli cartella';
+      if (badge) { badge.textContent = 'Nessuna'; badge.classList.remove('pill-ok'); }
+      if (txt) txt.textContent = 'Per salvare file 3D e backup con un clic in una cartella tua, invece che in Download.';
+      if (pickBtn) pickBtn.textContent = 'Scegli';
       if (clearBtn) clearBtn.classList.add('hidden');
     }
     syncPsmSaveLocalButton();
@@ -3202,47 +3168,10 @@
       const t = e.target;
       if (!t || !t.closest) return;
       if (t.closest('input, textarea, [contenteditable="true"], .psm-notes-box, .client-notes, .pv-selectable')) return;
-      if (t.closest('#pv-nav, #pv-appbar, .sidebar, .command-bar, button, .btn, .part-card, .queue-card, .fil-card, .pv-dash-tile, .lightbox, .modal-header, .pv-sheet, .pv-fab')) {
+      if (t.closest('#pv-nav, #pv-appbar, .sidebar, .command-bar, button, .btn, .part-card, .queue-card, .fil-card, .pv-dash-tile, .lightbox, .modal-header, .pv-sheet')) {
         e.preventDefault();
       }
     });
-  }
-
-  // 9c. Left-edge swipe back gesture on mobile (iOS/Android native feel)
-  function setupEdgeSwipeBack() {
-    let edge = null;
-    document.addEventListener('touchstart', (e) => {
-      if (!mqPhone.matches || e.touches.length !== 1) return;
-      if (!anyModalOpen()) return;
-      const t0 = e.touches[0];
-      if (t0.clientX > 26) return;
-      // Do not hijack 3D viewport, camera overlays, lightbox (has its own swipe), or inputs
-      if (e.target.closest('#viewer3d-stage, #viewer3d-canvas, #lightbox, #pwa-scan, #pv-spool-rec, #pv-color-matcher, input, textarea, select')) return;
-      edge = { x0: t0.clientX, y0: t0.clientY, dx: 0, active: false };
-    }, { passive: true });
-
-    document.addEventListener('touchmove', (e) => {
-      if (!edge || e.touches.length !== 1) { edge = null; return; }
-      const dx = e.touches[0].clientX - edge.x0;
-      const dy = Math.abs(e.touches[0].clientY - edge.y0);
-      if (!edge.active) {
-        if (dy > 24 && dy > dx) { edge = null; return; }
-        if (dx > 16 && dx > dy * 1.3) edge.active = true;
-      }
-      if (edge.active) edge.dx = Math.max(0, dx);
-    }, { passive: true });
-
-    const finishEdge = () => {
-      if (!edge) return;
-      const triggered = edge.active && edge.dx > 76;
-      edge = null;
-      if (triggered && anyModalOpen()) {
-        buzz(8);
-        closeTopmostOverlay();
-      }
-    };
-    document.addEventListener('touchend', finishEdge, { passive: true });
-    document.addEventListener('touchcancel', () => { edge = null; }, { passive: true });
   }
 
   // 9d. Native Gesture Lightbox (pinch-to-zoom, pan, double-tap, gallery swipe, vertical swipe-down)
@@ -3585,7 +3514,6 @@
     setupVoiceDictation();
     setupLocalWorkshopFolder();
     setupNativeLightbox();
-    setupEdgeSwipeBack();
     setupNativeContextMenuGuard();
     setupDynamicThemeColorObserver();
     setupNetworkStatusBanner();

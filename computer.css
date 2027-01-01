@@ -1,0 +1,277 @@
+/* PartVault Studio: il computer (dalla 11.5.0).
+   Quello che cambia quando c'è spazio, un mouse e una tastiera. Sul telefono di questo file non vale niente:
+   le regole comuni stanno in look.css e sezioni.css, quelle del telefono in telefono.css. */
+
+/* ------------------------------------------------------------------ segni disegnati, non scritti
+   "⋯", "×", "−" e "+" con i caratteri cadevano ognuno a un'altezza diversa. Il testo resta, per chi legge lo schermo. */
+:root{
+  --i-altro:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Ccircle cx='4' cy='10' r='1.7'/%3E%3Ccircle cx='10' cy='10' r='1.7'/%3E%3Ccircle cx='16' cy='10' r='1.7'/%3E%3C/svg%3E");
+  --i-chiudi:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%23000' stroke-width='1.9' stroke-linecap='round'%3E%3Cpath d='M5 5l10 10M15 5L5 15'/%3E%3C/svg%3E");
+  --i-giu:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5.5 8l4.5 4.5L14.5 8'/%3E%3C/svg%3E");
+}
+.tasto-altro,.pv-more-trigger,.tasto-x{font-size:0!important}
+.tasto-altro::before,.pv-more-trigger::before,.tasto-x::before{content:"";width:20px;height:20px;flex:none;margin:auto;background:currentColor;-webkit-mask:var(--i-altro) center/contain no-repeat;mask:var(--i-altro) center/contain no-repeat}
+.tasto-x::before{width:18px;height:18px;-webkit-mask-image:var(--i-chiudi);mask-image:var(--i-chiudi)}
+.lato-chiudi.tasto-x,.fd-close.tasto-x{display:grid;place-content:center}
+.pv-more-trigger .solo-largo,.pv-more-trigger .solo-stretto{font-size:14px}
+.pv-fil-menu-item.is-danger{color:var(--danger)}
+.pv-fil-menu-item.is-danger:hover,.pv-fil-menu-item.is-danger:focus-visible{background:var(--danger-soft)}
+
+@media (min-width:761px){
+  /* ---------------------------------------------------------------- elenchi: un foglio solo, righe divise da un filo chiaro */
+  .ord-riga,.mov-registro > .mov-voce-r{border:1px solid var(--border);border-block:0;box-shadow:none;background-clip:padding-box}
+  .ord-riga + .ord-riga,.mov-registro > .mov-voce-r + .mov-voce-r{margin-top:0;border-top:1px solid var(--riga)}
+  .ord-sez + .ord-riga,.mov-registro > .ord-sez + .mov-voce-r{border-top:1px solid var(--border)}
+  .ord-riga:not(:has(+ .ord-riga)),.mov-registro > .mov-voce-r:not(:has(+ .mov-voce-r)){border-bottom:1px solid var(--border)}
+  .btn.st-rio{background:var(--surface);border-color:var(--border-strong);box-shadow:var(--luce);min-height:34px}
+  .lavoro-testo > strong .segno,.ord-chi > strong .segno{margin-left:6px}
+
+  /* il numero sta in mezzo ai due segni */
+  .conta-t{display:grid;place-items:center;line-height:0;padding:0 0 2px}
+}
+
+@media (min-width:1181px){
+  /* ---------------------------------------------------------------- testata: la ricerca non si sposta cambiando sezione */
+  #topbar-view-label{min-width:188px}
+  .command-bar .btn.pv-more-trigger{width:46px;padding:0}
+
+  /* le schede stanno alla stessa altezza in ogni sezione */
+  .barra-sez{min-height:42px;margin:6px 0 16px}
+  /* i filtri si leggono come filtri: solo le schede della sezione hanno la vasca */
+  .filtri .segmented,.famiglie.segmented{padding:0;background:transparent;box-shadow:none}
+  .filtri .segmented .pv-cursore,.famiglie.segmented .pv-cursore{background:var(--surface);box-shadow:var(--luce),0 0 0 1px var(--border-strong)}
+  .filtri .segmented .pv-cursore::after,.famiglie.segmented .pv-cursore::after{display:none}
+  .filtri{gap:10px 22px}
+  .filtri .segmented + .segmented{position:relative}
+  .filtri .segmented + .segmented::before{content:"";position:absolute;left:-11px;top:9px;bottom:9px;width:1px;background:var(--border-strong)}
+
+  /* ---------------------------------------------------------------- la riga scelta: lo stesso filo d'oro del menu */
+  .ord-riga,.tavola tr > td:first-child{position:relative}
+  .ord-riga.is-aperta{background:linear-gradient(var(--row-current),var(--row-current)),var(--surface)}
+  html[data-theme="dark"]{--row-current:rgba(255,217,140,.08)}
+  .ord-riga.is-aperta::before,.tavola tr.is-aperta:not(.ft-riga) > td:first-child::before{content:"";position:absolute;left:4px;top:calc(50% - 15px);width:3px;height:30px;border-radius:3px;background:var(--oro);pointer-events:none}
+
+  /* ---------------------------------------------------------------- Dashboard */
+  .pv-poi .pv-righe{flex:1;display:flex;flex-direction:column}
+  .pv-poi .pv-riga{min-height:62px}
+  .pv-poi .pv-dash-more{margin-top:0;padding:13px 0 0}
+  .pv-poi{padding-bottom:18px}
+  .pv-scena[data-n="3"] .pv-righe,.pv-scena[data-n="4"] .pv-righe{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0 24px}
+  /* con tre o quattro stampe insieme, o su un portatile, il tempo finiva sotto i pulsanti */
+  .pv-scena:not([data-n="1"]) .pv-piatto{container-type:inline-size}
+  @container (max-width:405px){.pv-piatto-info{grid-template-columns:minmax(0,1fr)}.pv-piatto-azioni .btn{flex:1}}
+  .pv-scade small.is-err{color:var(--danger)}
+  .pv-scade small.is-warn{color:var(--warning)}
+  .pv-bars{gap:2px;margin-bottom:4px}
+  .pv-bars li{grid-template-columns:minmax(0,34%) minmax(0,1fr) auto;gap:16px;min-height:34px;margin:0 -10px;padding:0 10px;border-radius:10px;transition:background-color var(--t1) ease}
+  .pv-bars li:hover{background:var(--row-hover)}
+  .pv-bar-track{height:8px;border-radius:8px}
+  .pv-bar-fill{border-radius:8px;background:linear-gradient(90deg,color-mix(in srgb,var(--oro) 78%,var(--oro-scuro)),var(--oro))}
+  .pv-bar-lbl{font-size:14px}
+  .pv-bar-val{font-size:14px}
+  .pv-tl{gap:6px}
+  .pv-tl-axis,.pv-tl-lane{grid-template-columns:148px minmax(0,1fr);gap:16px}
+  .pv-tl-track:not(.pv-tl-ticks){height:44px;border-radius:12px;overflow:clip}
+  html body.is-pwa .pv-tl-lane .pv-tl-track::before{display:none}
+  .pv-tl-ticks{overflow:visible;background:none}
+  .pv-tl-tick{border-left-color:var(--border-strong)}
+  .pv-tl-notte{position:absolute;inset-block:0;background:repeating-linear-gradient(135deg,var(--border) 0 1.5px,transparent 1.5px 7px)}
+  .pv-tl-seg{container-type:inline-size;top:5px;bottom:5px;padding:0;min-width:0;border-radius:9px;font-stretch:94%}
+  .pv-tl-seg span{flex:1;padding:0 9px;text-align:left}
+  @container (max-width:46px){.pv-tl-seg span{visibility:hidden}} /* una lettera sola non dice niente: il nome è al passaggio */
+  .pv-tl-seg:hover{z-index:2;filter:none;transform:translateY(-1px);box-shadow:inset 0 0 0 1.5px var(--azzurro),0 6px 14px -6px rgba(16,38,60,.5)}
+  .pv-tl-seg.is-printing:hover{box-shadow:inset 0 0 0 1.5px var(--oro-scuro),0 6px 14px -6px rgba(16,38,60,.5)}
+  .pv-tl-legend{padding-left:164px;margin-top:4px}
+  .pv-tl-legend > span.solo-largo{display:inline-flex!important}
+  .pv-tl-legend i.is-notte{width:16px;height:10px;background:repeating-linear-gradient(135deg,var(--text-muted) 0 1px,transparent 1px 4px);opacity:.7}
+
+  /* ---------------------------------------------------------------- Progetti: il codice sulla foto, il nome dell'attrezzo per intero */
+  #catalog-grid.parts-grid-v2 .part-card{container-type:inline-size}
+  #catalog-grid.parts-grid-v2 .card-brand-row{grid-column:1/-1}
+  #catalog-grid.parts-grid-v2 .id-pill{position:absolute;left:10px;top:calc(76cqw - 35px);z-index:1;padding:4px 9px;border-radius:9px;background:rgba(255,255,255,.88);color:#24384A;font-size:12.5px;font-weight:600;line-height:17px;box-shadow:0 1px 3px rgba(12,28,46,.16);transition:background-color var(--t1) ease,color var(--t1) ease}
+  #catalog-grid.parts-grid-v2 .id-pill:hover{background:var(--oro);color:var(--su-oro)}
+  #catalog-grid.parts-grid-v2 .cat-stock-pill{justify-self:end}
+
+  /* ---------------------------------------------------------------- Ordini */
+  .queue-card.lavoro{grid-template-columns:auto minmax(0,1.15fr) minmax(0,1fr) 170px}
+  .lavoro-per{flex-wrap:nowrap}
+  .lavoro-per > .lavoro-cliente{flex:0 1 auto;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+  .lavoro-per > span{flex:0 2 auto;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+  .lavoro-per > .btn{flex:none}
+  .lavoro-per .btn{min-height:30px;color:var(--text-secondary)}
+  .stampa-carta .stampa-corso{margin-top:12px}
+  .stampa-griglia{grid-template-columns:repeat(auto-fill,minmax(330px,1fr))}
+
+  /* ---------------------------------------------------------------- Magazzino */
+  .mov-registro > .mov-voce-r{grid-template-columns:minmax(0,1.35fr) minmax(0,1fr) minmax(0,.95fr) 90px 104px;gap:18px;padding-inline:14px 18px}
+  .mov-registro .mov-che{display:contents}
+  .mov-registro .mov-quanto{grid-column:4;grid-row:1}
+  .mov-registro .mov-nome{grid-column:1;grid-row:1}
+  .mov-registro .mov-perche{grid-column:2;grid-row:1}
+  .mov-registro .mov-chi{grid-column:3;grid-row:1}
+  .mov-registro .mov-resta{grid-column:5;grid-row:1;color:var(--text-secondary);font-size:14px;white-space:nowrap}
+  .mov-registro .mov-resta small{color:var(--text-muted);font-size:13px}
+  .inv-griglia{grid-template-columns:repeat(auto-fill,minmax(232px,1fr));gap:14px}
+  .inv-posto{grid-template-columns:minmax(0,1fr) auto;gap:3px 12px;padding:18px 18px 17px}
+  .inv-posto strong{grid-column:1/-1;font-size:18px;letter-spacing:-.012em}
+  .inv-posto small{align-self:end;text-align:right}
+  .inv-posto:hover,.fs-card:hover{transform:translateY(-2px)}
+
+  .ft-colore,.ft-quanto,.ft-apri{vertical-align:middle}
+  .ft-colore i{flex:none}
+  #fil-detail .fd-spool{grid-template-columns:auto minmax(0,1fr) 150px}
+  #fil-detail .fd-spool-meta .quando{display:none} /* sta già in "Acquisti", qui sotto */
+  #fil-detail .fd-spool.is-esaurita{grid-template-columns:auto minmax(0,1fr) 42px}
+
+  /* ---------------------------------------------------------------- Archivio: due righe invece di quattro, le foto libere */
+  #view-assets .spazio{float:left;max-width:calc(100% - 640px);min-height:42px;margin:0 0 16px;gap:4px 18px}
+  #view-assets .spazio .storage-track{flex:0 0 150px;height:6px}
+  #view-assets > .toolbar{min-height:42px;margin:0 0 16px;padding:0}
+  #view-assets > :is(#assets-files-wrap,#assets-db-wrap){clear:both}
+  .bundle-card .card-overlay-top{inset:auto 10px 10px;padding:0;justify-content:space-between}
+  .bundle-card .card-overlay-top .id-pill{padding:4px 9px;border-radius:9px;background:rgba(255,255,255,.88);color:#24384A;font-size:12.5px;line-height:17px;box-shadow:0 1px 3px rgba(12,28,46,.16)}
+  .bundle-card .card-overlay-top .micro-tag{padding:4px 9px;border-radius:9px;font-size:12px;line-height:17px;background:rgba(9,19,30,.62);color:#F4F8FB}
+  .bundle-card .bundle-mini-strip{bottom:auto;top:10px}
+  .bundle-counters .b-cnt:not(.has-items) .b-cnt-val{color:var(--text-muted);font-weight:480}
+  .bundle-counters .b-cnt.has-items .b-cnt-val{color:var(--text)}
+
+  /* le due tabelle dell'Archivio parlano la lingua delle altre: niente oro su ogni riga */
+  #view-assets .table-wrap{border-radius:18px;background:var(--surface);box-shadow:var(--luce),0 0 0 1px var(--border),var(--ombra-1)}
+  #view-assets .data-table tbody tr,#view-assets .data-table tbody tr:nth-child(even){background:transparent}
+  #view-assets .data-table tbody tr:hover{background:var(--row-hover)}
+  #view-assets .data-table :is(th,td){padding-inline:10px;font-size:14px;white-space:nowrap}
+  #view-assets .data-table :is(th,td):first-child{padding-left:16px}
+  #view-assets .data-table th{height:42px;font-size:13px}
+  #view-assets .data-table td{height:52px;padding-block:5px}
+  #view-assets .data-table .id-chip,#view-assets .data-table .id-pill{padding:0;background:none;border:0;color:var(--text-secondary);font-weight:560;font-size:13.5px}
+  #view-assets .data-table .btn,#view-assets .data-table .btn-primary{min-height:34px;padding:0 12px;border-color:var(--border-strong);background:var(--surface);color:var(--text);box-shadow:var(--luce)}
+  #view-assets .data-table .btn-primary:hover{background:var(--surface-2)}
+  #view-assets .data-table .micro-tag{padding:0;border:0;background:none;font-size:13.5px;font-weight:480;color:var(--text-secondary)}
+  #view-assets .data-table .micro-tag + .micro-tag{margin-left:12px}
+
+  /* ---------------------------------------------------------------- schede delle stampanti */
+  .prn-fleet-grid{gap:14px}
+  .prn-card,.prn-card.is-default{gap:14px;padding:18px;border:0;border-radius:18px;background:var(--surface);box-shadow:var(--luce),0 0 0 1px var(--border),var(--ombra-1);transition:box-shadow var(--t2) ease,transform var(--t3) var(--molla)}
+  .prn-card:hover{box-shadow:var(--luce),0 0 0 1px var(--border-strong),var(--ombra-2);transform:translateY(-2px)}
+  .prn-card.is-popover-open,.prn-card.is-popover-open:hover{transform:none}
+  .prn-card-name{font-size:16.5px;font-weight:660;letter-spacing:-.01em}
+  .prn-card-maint{padding:0;border:0;background:none;gap:7px}
+  .prn-maint-lbl{font-size:13.5px;font-weight:540}
+  .prn-card-foot{padding-top:14px;border-top-color:var(--riga)}
+  .prn-sum-pill{padding:0;border:0;background:none;font-size:14px}
+  .prn-fleet-summary{gap:18px;margin-bottom:18px}
+
+  /* ---------------------------------------------------------------- scheda del progetto: testata, schede e piede in colonna con i campi */
+  #editor-modal{--colonna:max(24px,calc((100vw - 1240px)/2))}
+  #editor-modal .drawer-header,#editor-modal .drawer-footer{padding-inline:var(--colonna)}
+  #editor-modal .ed-tabs-bar{margin-inline:var(--colonna)}
+  #editor-modal .drawer-body{max-width:none;margin:0;padding-inline:var(--colonna)}
+  #editor-modal .editor-quick-hint{display:none!important} /* lo stesso pulsante è già in alto */
+  #editor-modal .ed-acc-summary{padding-inline:28px}
+  #editor-modal .ed-acc-body{padding:0 28px 24px}
+  #editor-modal .status-footer-panel{padding-left:28px}
+  #mpanel-photo > .drive-dest-pill{display:none} /* la cartella è scritta sotto le foto */
+
+  /* stampa e costi: meno scatole una dentro l'altra, il risultato in evidenza */
+  #part-form .form-grid-4,#part-form .form-grid-costs-5{gap:14px}
+  #part-form .piatto-riga{margin-top:18px}
+  #part-form .panel-heading-sub code{font:inherit;background:none;padding:0}
+  .bed-fit-badge:not(.hidden){margin:10px 0 18px;padding:0;border:0;background:none;color:var(--text-muted);font-size:13.5px;font-weight:480}
+  .energy-strip{margin-top:18px;padding:14px 16px;border:0;border-radius:16px;background:var(--incavo);gap:10px 16px}
+  .energy-strip label{font-size:13.5px;font-weight:560!important;color:var(--text-secondary)!important}
+  .energy-strip .btn-primary{background:var(--surface);border-color:var(--border-strong);color:var(--text);box-shadow:var(--luce)}
+  .energy-strip .kwh-unit-badge{background:none;color:var(--text-muted);font:500 13px var(--font);border:0}
+  .energy-strip .wear-default-tag{padding:0;border:0;background:none;color:var(--text-muted);font:480 13px var(--font)}
+  .inline-calc-box:not(.hidden){margin-top:10px;padding:14px 16px;border:0;border-radius:16px;background:var(--incavo);gap:10px 12px;font-size:13.5px}
+  .inline-calc-box input{width:84px;min-height:38px;background:var(--surface)}
+  .mult-chips{gap:4px}
+  .mult-chip{padding:4px 10px;border:0;border-radius:8px;background:var(--incavo);font:600 13px/18px var(--font)}
+  .mult-chip:hover{background:var(--primary-soft);color:var(--primary)}
+  #part-form .econ-bottom-row{align-self:end;min-height:46px;padding:0;border:0;background:none;gap:2px 20px;justify-content:flex-start;font-size:15px}
+  #part-form .econ-bottom-row > *{padding:0;border:0;background:none;font:560 14.5px var(--font)}
+  #part-form .econ-bottom-row .total-cost-pill{color:var(--text-secondary)}
+  #part-form .econ-bottom-row .margin-val{font-size:17px;font-weight:640}
+  #part-form .econ-bottom-row .hourly-pill{color:var(--text-muted)}
+  .fil-color-filter-bar:not(.hidden){gap:6px;margin-bottom:10px}
+  .fil-color-filter-bar > *{min-height:32px;padding:0 11px;font-size:13px}
+
+  /* ---------------------------------------------------------------- finestre */
+  .ord-finestra{height:min(760px,calc(100dvh - 40px))}
+  .modal .info-banner{padding:14px 16px;border:0;border-radius:14px;background:var(--incavo);color:var(--text-secondary);font-size:14px}
+  .modal-footer > span:first-child:not([class]){margin-right:auto}
+  .ord-data{flex-wrap:nowrap}
+  .ord-data > input{flex:1 1 130px}
+  .ord-date .btn{padding-inline:11px;white-space:nowrap}
+  .ord-date .tasto-x{padding-inline:5px}
+  .ord-vuoto{display:grid;place-items:center;min-height:148px;margin-top:14px;padding:20px 40px;border-radius:18px;background:var(--incavo);text-align:center;text-wrap:balance}
+  .ord-altro summary{display:flex;align-items:center;gap:8px;list-style:none}
+  .ord-altro summary::-webkit-details-marker{display:none}
+  .ord-altro summary::before{content:"";width:16px;height:16px;background:currentColor;-webkit-mask:var(--i-giu) center/contain no-repeat;mask:var(--i-giu) center/contain no-repeat;rotate:-90deg;transition:rotate var(--t2) var(--esce)}
+  .ord-altro[open] summary::before{rotate:0deg}
+  input[list]{padding-right:12px;background-image:none}
+  input[list]::-webkit-calendar-picker-indicator{opacity:.55;width:20px;height:20px;padding:0;background:currentColor;-webkit-mask:var(--i-giu) center/contain no-repeat;mask:var(--i-giu) center/contain no-repeat;cursor:pointer}
+  input[list]:hover::-webkit-calendar-picker-indicator{opacity:.9}
+}
+
+/* ------------------------------------------------------------------ portatili: 1280 di larghezza, spesso 720 di altezza */
+@media (min-width:1181px) and (max-width:1399px){
+  .barra-sez{gap:12px 12px}
+  .numeri{gap:0}
+  .numero{padding:0 9px;font-size:13.5px}
+  .numero b{font-size:19px}
+  #view-assets .spazio .storage-track{display:none}
+}
+@media (min-width:1181px) and (max-height:800px){
+  .sidebar,body.sidebar-collapsed .sidebar{padding:12px 0 8px}
+  .btn-cta-new,body.sidebar-collapsed .btn-cta-new{width:48px;height:48px;margin:6px 0 10px}
+  .sidebar-nav{gap:0}
+  .sidebar-nav .nav-item,body.sidebar-collapsed .sidebar-nav .nav-item{height:58px}
+  .sidebar-nav .nav-badge{top:4px}
+  .sidebar-footer{padding-top:6px}
+  .sidebar-footer .btn,.sidebar-footer .showroom-trigger{min-height:38px;height:38px}
+}
+
+/* ------------------------------------------------------------------ schermi larghi: chi e cosa in due colonne, non una riga vuota */
+@media (min-width:1600px){
+  .banco:not(.con-lato) .ord-riga:not(.riga-storico){grid-template-columns:auto minmax(200px,.8fr) minmax(0,1.5fr) 260px 150px 100px 140px;gap:20px}
+  .banco:not(.con-lato) .ord-riga:not(.riga-storico) > .ord-chi{display:contents}
+  .banco:not(.con-lato) .ord-riga:not(.riga-storico) > .ord-chi > small{align-self:center;margin:0;font-size:14px}
+  .banco.con-lato{grid-template-columns:minmax(0,1fr) 460px}
+  #catalog-grid.parts-grid-v2{grid-template-columns:repeat(auto-fill,minmax(220px,1fr))}
+}
+
+/* ================================================================== movimento (computer.js, moto.js) */
+.pv-uscente{transition:none!important}
+/* i menu a comparsa: crescono dal pulsante, le voci arrivano una dopo l'altra */
+.pv-fil-menu{transition:transform .3s var(--molla),opacity .14s ease}
+@starting-style{.pv-fil-menu{opacity:0;transform:scale(.9)}}
+html[data-anim="complete"] .pv-fil-menu:not(.pv-uscente) > .pv-fil-menu-item{animation:pv-voce .26s var(--esce) both;animation-delay:calc((sibling-index() - 1)*18ms)}
+@keyframes pv-voce{from{opacity:0;translate:0 -6px}}
+
+@media (min-width:1181px){
+  /* lo sfondo che segue il mouse */
+  .ord-elenco,.corsia-righe,.mov-registro,.foglio{position:relative}
+  .pv-scia{position:absolute;left:0;top:0;z-index:2;pointer-events:none;background:var(--row-hover);transition:transform .17s var(--esce),width .17s var(--esce),height .17s var(--esce),opacity .14s ease}
+  .pv-scia.ferma{transition:opacity .14s ease}
+  .pv-scia.spenta{opacity:0}
+  .pv-scia.di-pericolo{background:var(--danger-soft)}
+  html[data-theme="dark"] .pv-scia{background:rgba(168,200,230,.055)}
+  html[data-theme="dark"] .pv-scia.di-pericolo{background:var(--danger-soft)}
+  html.con-scia .ord-riga:not(.is-aperta):hover,html.con-scia .queue-card.lavoro:hover{background:var(--surface)}
+  html.con-scia .tavola tbody tr:not(.ft-dentro):not(.pv-altri):not(.is-aperta):hover,
+  html.con-scia :is(.pv-fil-menu-item,.pv-popover-item):hover{background:transparent}
+
+  /* il menu a sinistra risponde al passaggio */
+  .sidebar-nav .nav-item:hover svg.ico{transform:translateY(-2px)}
+  .sidebar-nav .nav-item[data-view="settings"]:hover svg.ico{transform:rotate(45deg)}
+  .btn-cta-new:active{scale:.94}
+
+  /* i pulsanti cedono appena, e tornano con la molla */
+  .btn{transition:background-color var(--t1) ease,border-color var(--t1) ease,color var(--t1) ease,box-shadow var(--t1) ease,scale var(--t2) var(--molla)}
+  .btn:active:not(:disabled){scale:.965;transition-duration:var(--t1),var(--t1),var(--t1),var(--t1),.08s}
+  .conta-t:active:not(:disabled){scale:.84;transition:scale .08s}
+  .conta-t{transition:scale var(--t2) var(--molla),background-color var(--t1) ease}
+
+  .pv-verso-storico{position:fixed;z-index:2000;margin:0;pointer-events:none;box-shadow:0 14px 30px -10px rgba(0,8,18,.5)}
+}
+@media (prefers-reduced-motion:reduce){.pv-fil-menu{transition:none}}

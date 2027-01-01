@@ -48,7 +48,7 @@ const QRCodeGen = (() => {
     return rem;
   }
 
-  // Version table for ECC Level M (single or dual blocks, Versions 1..6)
+  // Version table for ECC Level M (Versions 1..10)
   // { ver, size, totalData, ecPerBlock, blocks: [dataLen1, dataLen2...], align: [] }
   const VERSIONS_M = [
     { ver: 1, size: 21, totalData: 16, ecPerBlock: 10, blocks: [16], align: [] },
@@ -56,8 +56,14 @@ const QRCodeGen = (() => {
     { ver: 3, size: 29, totalData: 44, ecPerBlock: 26, blocks: [44], align: [6, 22] },
     { ver: 4, size: 33, totalData: 64, ecPerBlock: 18, blocks: [32, 32], align: [6, 26] },
     { ver: 5, size: 37, totalData: 86, ecPerBlock: 24, blocks: [43, 43], align: [6, 30] },
-    { ver: 6, size: 41, totalData: 108, ecPerBlock: 16, blocks: [27, 27, 27, 27], align: [6, 34] }
+    { ver: 6, size: 41, totalData: 108, ecPerBlock: 16, blocks: [27, 27, 27, 27], align: [6, 34] },
+    // Dalla 11: i link della vetrina senza link corto superano i 106 caratteri
+    { ver: 7, size: 45, totalData: 124, ecPerBlock: 18, blocks: [31, 31, 31, 31], align: [6, 22, 38] },
+    { ver: 8, size: 49, totalData: 154, ecPerBlock: 22, blocks: [38, 38, 39, 39], align: [6, 24, 42] },
+    { ver: 9, size: 53, totalData: 182, ecPerBlock: 22, blocks: [36, 36, 36, 37, 37], align: [6, 26, 46] },
+    { ver: 10, size: 57, totalData: 216, ecPerBlock: 26, blocks: [43, 43, 43, 43, 44], align: [6, 28, 50] }
   ];
+  const MASSIMO = 213; // caratteri che stanno nella versione 10
 
   // Format information bits for ECC Level M (00) and masks 0..7 (precomputed BCH + XOR 0x5412)
   const FORMAT_BITS_M = [
@@ -70,9 +76,9 @@ const QRCodeGen = (() => {
       for (let i = len - 1; i >= 0; i--) bits.push((val >>> i) & 1);
     };
 
-    // Byte mode indicator (0100) + 8-bit length (for V1..V9)
+    // Byte mode indicator (0100) + length: 8 bit fino alla versione 9, 16 dalla 10
     pushBits(0b0100, 4);
-    pushBits(bytes.length, 8);
+    pushBits(bytes.length, vInfo.ver < 10 ? 8 : 16);
     for (let i = 0; i < bytes.length; i++) pushBits(bytes[i], 8);
 
     const maxBits = vInfo.totalData * 8;
@@ -221,8 +227,8 @@ const QRCodeGen = (() => {
   }
 
   function encodeMatrix(text) {
-    const bytes = new TextEncoder().encode(String(text || '')).slice(0, 106);
-    const vInfo = VERSIONS_M.find((v) => bytes.length + 2 <= v.totalData) || VERSIONS_M[VERSIONS_M.length - 1];
+    const bytes = new TextEncoder().encode(String(text || '')).slice(0, MASSIMO);
+    const vInfo = VERSIONS_M.find((v) => bytes.length + (v.ver < 10 ? 2 : 3) <= v.totalData) || VERSIONS_M[VERSIONS_M.length - 1];
     const size = vInfo.size;
     const stream = buildDataCodewords(bytes, vInfo);
 
@@ -254,6 +260,20 @@ const QRCodeGen = (() => {
     base[size - 8][8] = 2; isFunc[size - 8][8] = 1;
     for (let i = 0; i <= 8; i++) { isFunc[8][i] = 1; isFunc[i][8] = 1; }
     for (let i = 0; i < 8; i++) { isFunc[8][size - 1 - i] = 1; isFunc[size - 1 - i][8] = 1; }
+
+    // Dalla versione 7 il numero di versione si scrive due volte, accanto ai mirini
+    if (vInfo.ver >= 7) {
+      let resto = vInfo.ver;
+      for (let i = 0; i < 12; i++) resto = (resto << 1) ^ ((resto >>> 11) * 0x1f25);
+      const cifre = (vInfo.ver << 12) | resto;
+      for (let i = 0; i < 18; i++) {
+        const v = ((cifre >>> i) & 1) ? 2 : 1;
+        const a = size - 11 + (i % 3);
+        const b = Math.floor(i / 3);
+        base[a][b] = v; isFunc[a][b] = 1;
+        base[b][a] = v; isFunc[b][a] = 1;
+      }
+    }
 
     // Place data bits in zig-zag
     let bitIdx = 0;
@@ -337,6 +357,7 @@ const QRCodeGen = (() => {
 
   return {
     encodeMatrix,
+    MASSIMO,
     createSvgElement
   };
 })();

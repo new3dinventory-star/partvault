@@ -1116,6 +1116,9 @@ window.PVSpoolRecognizer = (() => {
     if (st.onClose) { try { st.onClose(); } catch { /* gestito da chi ha aperto */ } }
   }
 
+  // Schermo bloccato: fotocamera spenta. Quello che si stava già scrivendo resta, e si ritrova dopo la password.
+  document.addEventListener('pv:bloccato', () => { if (st.fase === 'esito' || st.fase === 'mano') spegni(); else close(); });
+
   if (window.__pvProva) window.__pvStato = st;
   return { open, close, isOpen: () => st.aperto, writeNfcSpoolTag };
 })();

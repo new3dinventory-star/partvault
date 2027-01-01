@@ -4,6 +4,356 @@ Le versioni, dalla più recente. Come si installa e si aggiorna è nel [README](
 
 ---
 
+# PartVault Studio v11.6.1: costi, due Titolari, testo che non si perde
+
+## Novità v11.6.1 (script Google: **non cambia**, resta il `v11.4.1`)
+
+**Il costo conta sempre il filamento**
+- Scrivendo il peso e il tempo senza scegliere la bobina, il costo prendeva solo corrente e usura: 85 g e 3 ore costavano 1,34 € invece di 3,21 €, e ×4 proponeva 5,36 € invece di 12,84 €. Ora si ricalcola a ogni modifica di peso, tempo, piatto o tariffa, in qualunque ordine.
+- Sotto al prezzo c'è scritto cosa c'è dentro: "Filamento 1,87 €, corrente 0,14 €, usura 1,20 €". Se manca il peso lo dice.
+- Un costo scritto a mano non si tocca. Si vede quanto verrebbe col calcolo, e con un tocco ci si torna.
+- **I progetti già salvati**: il costo è giusto da subito, anche senza riaprirli. I prezzi nati da quel conto compaiono in Dashboard, in *Prezzi da controllare*: si vede il prezzo di adesso e quello corretto, e decidi tu quali cambiare. Gli ordini già fatti restano come sono.
+
+**Due Titolari non si annullano più le impostazioni**
+- C'era una data sola per tutte le voci comuni: chi cambiava WhatsApp da un dispositivo non ancora sincronizzato riportava indietro anche il costo del filamento. Ora ogni voce ha la sua data. Sulla stessa voce vince l'ultima modifica.
+- Vale tra dispositivi aggiornati. Un Titolare rimasto a una versione precedente manda ancora tutto insieme: aggiornali tutti.
+
+**Il testo non si perde se la pagina si ricarica**
+- Un campo delle Impostazioni ancora aperto si salva anche con F5.
+- Una versione nuova non ricarica più l'app se l'hai già toccata: compare *Nuova versione pronta*. Aggiornando si torna nella sezione di prima, non in Dashboard.
+
+**Computer**
+- Aprendo un ordine lo sfondo della riga non finisce più sopra il dettaglio.
+- Chiudendo un menu ⋯ con Esc la tastiera torna sul suo pulsante, e la finestra sotto resta aperta.
+- In Ordini e Storico si apre una riga dal nome del cliente, che è un vero pulsante: prima c'erano pulsanti dentro un pulsante, e i lettori di schermo si confondevano.
+
+**Impostazioni**
+- L'orario di officina accetta i turni di notte, per esempio dalle 22 alle 6.
+- WhatsApp, telefono ed email della vetrina si controllano prima di salvarli.
+- La ricerca perdona gli errori di battitura: "pasword" trova la password.
+- *Stampanti*: su un tablet i pulsanti sono alti 44 px. Un Collaboratore le vede, segna la manutenzione fatta e mette il codice sul suo computer. Aggiungerle, modificarle ed eliminarle spetta ai Titolari.
+
+**Per chi modifica il codice**
+- Le voci comuni si salvano con `DriveSync.toccaComuni(settings, [voci])` e si uniscono con `mergeStudioSettings`. File nuovo: `costi.js`. Prove nuove: `tests/e2e_costi.js`.
+
+---
+
+# PartVault Studio v11.6.0: le Impostazioni
+
+## Novità v11.6.0 (script Google: **non cambia**, resta il `v11.4.1`)
+
+**Una pagina per argomento**
+- Da 5 pagine miste a 9 pagine, in tre gruppi: *Per tutto il team*, *Collegamento e sicurezza*, *Solo qui*. Si capisce subito cosa tocca anche gli altri.
+- Sotto ogni voce dell'indice c'è com'è messa adesso: "Aggiornato oggi alle 9:12", "Nessuna password". Quello che manca è in arancione.
+- Ogni riga ha il nome, una spiegazione in parole semplici e il comando a destra. Sono spariti "zero-setup", "cache media", "Bridge", "LAN", "Cloud Drive & Sheets".
+
+**Si salva da solo**
+- Via i quattro pulsanti *Salva* diversi. Esci dal campo e accanto compare *Salvato*. Prima, cambiando pagina senza premere il pulsante, la modifica si perdeva in silenzio.
+- Un valore sbagliato lo dice sotto la voce.
+- Una sincronizzazione che arriva mentre scrivi non cancella più quello che stai scrivendo.
+- Solo cartella, indirizzo e chiave di Drive si confermano con un pulsante: salvarli a metà staccherebbe il dispositivo.
+
+**Si trova**
+- Nelle Impostazioni la barra in alto cerca un'impostazione, anche con altre parole ("bolletta", "gdpr", "bip"), e ti porta sulla riga giusta. Quello che cercavi in Progetti resta lì.
+- Gli avvisi dell'app aprono la pagina giusta.
+
+**Google Drive**
+- Da scollegato: il codice invito, oppure tre passi in ordine con il pulsante *Collega*, che prova e sincronizza subito.
+- Da collegato: stato, ultima sincronizzazione, versione dello script. Il collegamento resta piegato in fondo.
+
+**Altre voci spostate**
+- *Costi* ha un esempio con i conti fatti, che cambia mentre scrivi.
+- Il nome del dispositivo era in fondo a Drive, sotto "Avanzate": ora è in *Questo dispositivo*.
+- I pulsanti che cancellano stanno in *Assistenza → Cancellare*, chiusi.
+
+**Telefono**
+- Un elenco con righe grandi. Ogni voce apre la sua pagina, e la freccia o il tasto Indietro tornano all'elenco.
+
+**Difetti corretti**
+- Un Collaboratore poteva scrivere nei campi delle richieste e della privacy, ma le modifiche non valevano. Ora tutte le voci comuni sono in sola lettura, e c'è scritto perché.
+- Cambiare il permesso della vetrina ora chiede conferma: i link già mandati smettono di funzionare.
+
+**Per chi modifica il codice**
+- File nuovi: `impostazioni_vista.js` e `impostazioni.css`. Una voce nuova è una riga in `index.html` e una in `CAMPI`. Tolti gli stili che nessuno usava più. Prove: `tests/e2e_impostazioni.js`.
+
+---
+
+# PartVault Studio v11.5.0: il computer
+
+## Novità v11.5.0 (script Google: **non cambia**, resta il `v11.4.1`)
+
+Riguarda gli schermi da 1181 px in su. Sul telefono cambiano solo i formati e i segni disegnati.
+
+**Animazioni**
+- **La riga scelta ha un filo d'oro**, come il menu, e il filo scorre dalla riga vecchia alla nuova. Il dettaglio cambia dal lato giusto, senza lampeggiare.
+- **Lo sfondo sotto il mouse segue la riga** invece di accendersi e spegnersi, negli elenchi e nei menu.
+- I menu crescono dal pulsante premuto e, chiudendosi, escono.
+- Un ordine consegnato vola nello *Storico*. I numeri delle giacenze girano anche nella tabella dei pezzi. I pulsanti cedono appena quando li premi.
+
+**Tastiera**
+- Le frecce passano da una riga all'altra in Ordini, Pezzi, Bobine e Progetti, e scorrono le voci dei menu.
+
+**Sezioni**
+- **Testata:** la ricerca sta ferma. Prima si spostava a ogni cambio di sezione, perché seguiva la lunghezza del titolo.
+- **Dashboard:** due colonne vere, senza il vuoto in mezzo. La coda per stampante mostra i nomi dei pezzi e le ore senza nessuno in officina. *Prossime stampe* ne mostra quattro.
+- **Progetti:** il codice è sulla foto e il nome dell'attrezzo si legge intero. In tabella la riga aperta è segnata.
+- **Ordini:** clienti allineati in *Da stampare*. Su schermi larghi cliente e pezzi stanno in due colonne.
+- **Magazzino:** movimenti in colonne, con "restano" davanti alla giacenza. I filtri si distinguono dalle schede.
+- **Archivio:** testata più bassa, foto libere dalle scritte, tabelle come le altre.
+- **Impostazioni:** indice di fianco. I menu lunghi si leggono interi.
+- **Scheda del progetto:** testata, schede, campi e pulsanti partono dallo stesso punto. *Stampa e costi* ha meno riquadri.
+
+**Difetti corretti**
+- **Dopo aver aggiunto un file 3D l'app poteva bloccarsi** mentre preparava le immagini per la vetrina: un paio di secondi con un pezzo grande, molto di più su un PC senza scheda video. Ora il lavoro si fa fuori dalla finestra e le immagini sono le stesse. Dove ci vorrebbero più di 20 secondi non parte da solo: resta *Crea le immagini*, in Dashboard e in Impostazioni → Vetrina.
+- Con tre o quattro stampe insieme, o su un portatile, il tempo rimasto finiva sotto i pulsanti *Fallita* e *Stampa finita*.
+- Su schermi alti 720 px il lucchetto in fondo al menu era tagliato.
+- In *Da stampare* il pulsante d'oro consigliava il primo lavoro anche con la bobina finita. Ora consiglia il primo che ha filamento a sufficienza.
+- L'ultimo blocco della coda usciva dalla sua riga.
+- "Urgente" colorava di rosso la data, come se fosse scaduta.
+- Ore, chili, euro e KB si scrivono in un modo solo: 3 h 30 min, 1,08 kg, 1.204,00 €, 28,2 KB.
+
+**Per chi modifica il codice**
+- File nuovi: `computer.css`, `computer.js` e `resa_motore.js` (crea le immagini 3D in un lavoro separato). Prove: `tests/e2e_computer.js`, su 1200, 1440 e 1920 px.
+- `e2e_two_devices.js` cadeva una volta su sette per il blocco delle immagini 3D: ora passa sempre.
+
+---
+
+# PartVault Studio v11.4.1: si salva sempre, e gli allarmi arrivano
+
+## Novità v11.4.1 (script Google da ripubblicare: `v11.4.1`)
+
+**Corretto**
+- ***Salva progetto* a volte non salvava e non diceva niente.** Succedeva con una bobina da 24,90 €/kg o una stampante da 135 W: due campi chiusi accettavano solo multipli di 0,50 € e di 10 W, e il browser fermava il salvataggio in silenzio. Il difetto c'era anche nelle versioni precedenti.
+  - Tutti i campi con soldi, grammi, watt, ore e millimetri accettano qualsiasi numero.
+  - Se un giorno un campo nascosto non andasse bene, si apre da solo, oppure un avviso dice quale controllare.
+- **Tocchi veloci su + e −:** un avviso solo per pezzo, che si aggiorna. *Annulla* toglie tutti i tocchi, non solo l'ultimo. Prima se ne accumulavano fino a coprire i pulsanti. Avvisi diversi: al massimo tre insieme.
+- **Nuovo progetto dal telefono:** *Aggiungi altro adesso* non lo porta più a *Definitivo*. In vetrina ci va solo quando lo segni tu. La marca non è più già scritta: entra nel codice e nell'etichetta, quindi si sceglie.
+- **Fotocamera:** si spegne se l'app si blocca mentre inquadri, anche per il colore e per la bobina nuova.
+- **Ordini sul telefono:** quando un ordine sarà pronto si legge intero, ora compresa.
+
+**Script Google**
+- *Password cambiata*, *email di recupero cambiata* e *codice di riserva usato* hanno un conteggio loro. Prima chi sbagliava apposta poteva consumare le 10 email al giorno e non farle arrivare.
+- Google manda al massimo 100 email al giorno. Le ultime 15 restano a questi allarmi e ai codici di recupero: le richieste della vetrina non le toccano. Le richieste arrivano comunque in PartVault.
+
+**Per chi modifica il codice**
+- La prova della pesata cadeva a caso: scriveva la tara nei 35 millisecondi in cui l'app porta il cursore sul peso, e il numero finiva nell'altro campo. Era la prova, non l'app.
+- `tests/moduli.test.js` rifiuta i campi numerici con un passo come `step="10"`.
+
+---
+
+# PartVault Studio v11.4.0: il telefono in officina
+
+## Novità v11.4.0 (script Google: **non cambia**, resta il `v11.3.1`)
+
+**Scansione**
+- Inquadrando un'etichetta si apre una **scheda breve con i pulsanti**, non più il modulo di modifica.
+  - Pezzo: −1 e +1, posto a scaffale, ordini che lo aspettano con *Avvia*, *Finita* o *Consegna*, *Stampa*, *Nuovo ordine*.
+  - Bobina: grammi rimasti, *Pesa*, *Usa questa*.
+- **La fotocamera resta accesa** sotto la scheda: si passa da un'etichetta all'altra senza riaprirla. La stessa etichetta non si riapre finché resta davanti.
+- Un'etichetta stampata prima di un cambio di codice trova il pezzo giusto e propone di ristamparla. Un codice sconosciuto lo dice.
+- Senza il permesso per la fotocamera il messaggio si legge tutto, con *Riprova*. Prima finiva sotto il campo del codice.
+
+**Nuovo progetto dal telefono**
+- Comincia dalla foto, poi nome e marca. *Aggiungi altro adesso* apre il modulo completo.
+- Resta *In revisione*: i clienti non lo vedono finché non è completo. Da computer non cambia niente.
+
+**Elenchi**
+- Il "+" è nella testata, uguale in ogni sezione. Quello che galleggiava in basso copriva *Consegna* e le altre azioni degli ordini.
+- Su uno schermo piccolo (360×640) si vedono 3 ordini interi invece di uno, e 4 bobine invece di nessuna.
+- Le azioni di ogni sezione stanno nel menu in alto: prima c'erano due menu "…" nella stessa schermata.
+- Archivio: righe compatte, filtri raccolti in un pulsante.
+
+**Dashboard sul telefono**
+- Lunga la metà. In alto stampe, consegne e scadenze, ogni elenco si ferma a tre. Stampanti e grafici sono in fondo, chiusi.
+
+**Difetti trovati lavorandoci**
+- Il pulsante dei filtri in *Magazzino → Bobine* non apriva niente.
+- *Indietro* ed *Esc* non chiudevano le finestre *Progetti eliminati*, *Richiesta* e *Invia al cliente*.
+
+**Per chi modifica il codice**
+- File nuovi: `inquadra.js` e `telefono.css`. Prove: `tests/e2e_telefono.js`, con una fotocamera finta che mostra etichette vere.
+
+---
+
+# PartVault Studio v11.3.1: permessi più stretti
+
+## Novità v11.3.1 (script Google `v11.3.1`: **da ripubblicare**, anche se hai già pubblicato quello della 11.3.0)
+
+**Permessi**
+- **Collaboratore**: poteva far sparire dei progetti segnandoli come "spostati" su un altro codice. Ora lo script accetta il cambio solo verso una scheda nuova, e una scheda nuova ne sostituisce una sola. Vale anche per i file su Drive, e per un Titolare fa scattare la conferma delle tante eliminazioni.
+- **Una cartella sola**: se `ALLOWED_FOLDER_ID` era vuoto, un dispositivo collegato poteva leggere altre cartelle dello stesso Drive conoscendone l'ID. Ora lo script si ferma alla prima cartella usata.
+- *Copia script* usa il link appena incollato, anche se non è ancora salvato, e senza link non copia. Era il motivo per cui `ALLOWED_FOLDER_ID` restava vuoto.
+
+**Cambio di codice**
+- Se lo faceva un Collaboratore, i file su Drive restavano nella cartella vecchia finché non passava un Titolare, e l'app ci riprovava a ogni sincronizzazione.
+- Cambiando codice due volte prima di sincronizzare, la prima scheda finiva tra i *Progetti eliminati*, oppure ricompariva se il dispositivo era di un Collaboratore.
+
+**Avvisi e privacy**
+- L'informativa dice che con gli avvisi accesi una copia arriva per email e non si cancella da sola, e che le richieste cancellate restano 30 giorni nel cestino. Se ne hai scritta una tua, controllala.
+- Se le email smettono di partire l'app avvisa un Titolare e mostra il motivo nelle Impostazioni.
+
+**Ritocchi**
+- *Magazzino* sul telefono: il "+" sta nella barra in alto e non copre più il "+" di una riga.
+- Vetrina su computer: senza immagini dal 3D, in scena c'è la foto di copertina.
+- iPhone e iPad: il gesto dal bordo sinistro lo fa solo il sistema. Prima potevano partire tutti e due insieme.
+- Lettori di schermo: ogni sezione dichiara il suo contenuto principale.
+
+---
+
+# PartVault Studio v11.3.0: password dimenticata e dispositivi allineati
+
+## Novità v11.3.0 (script Google `v11.3.0`: **da ripubblicare**)
+
+Se vieni dalla 11.1 o prima esegui una volta la funzione `autorizzaEmail` dall'editor di Google prima di pubblicarlo: i passaggi sono nel [README](README.md#aggiornare). Se salti la 11.2, basta pubblicare questo.
+
+**Password dimenticata**
+- **Codice per email**: 8 cifre, valide 10 minuti e una volta sola, all'indirizzo scelto in *Impostazioni → Accesso → Recupero*. È separato da quello degli avvisi dei clienti, perché chi legge quella casella può cambiare la password.
+- **8 codici di riserva** da stampare, salvare o copiare. Ognuno vale una volta. Funzionano anche senza Drive.
+- Resta la `SECRET_KEY`. La schermata adesso spiega dove trovarla.
+- Dopo aver creato la password, l'app propone subito di impostare il recupero.
+
+**Password sbagliata più volte**
+- Le attese si allungano: da 30 secondi a un'ora sul dispositivo, da 15 minuti a un'ora sullo script. Prima lo script si fermava sempre 15 minuti, e per la `SECRET_KEY` non c'era nessun limite.
+- **Email di allarme** quando qualcuno sbaglia troppe volte, quando la password cambia e quando si usa un codice di riserva.
+- I dati non si cancellano mai per troppi errori.
+
+**Dispositivi allineati alla password**, quattro casi che prima restavano indietro:
+- un dispositivo collegato prima che esistesse la password non la chiedeva mai;
+- con *Mai* non veniva chiesta quella nuova;
+- chi aveva l'app chiusa durante il cambio apriva ancora con quella vecchia;
+- con la `SECRET_KEY` cambiata compariva solo un avviso che spariva. Ora si rientra con la password.
+
+Mentre si lavora la richiesta aspetta una pausa. In *Impostazioni → Accesso* si vede chi manca. Chi non si allinea entro 3 giorni smette di sincronizzare finché non scrive la password; i suoi dati restano sul dispositivo.
+
+**Script nuovo per tutti**
+- L'indirizzo dello script impostato su un dispositivo Titolare passa agli altri alla prima sincronizzazione. Con lo stesso progetto Google non viene chiesto niente, con un progetto nuovo si scrive la password una volta.
+- Il deployment vecchio va lasciato attivo finché *Impostazioni → Accesso* dice "Tutti allineati".
+
+**Per chi modifica il codice**
+- File nuovi: `allinea.js` e `recupero.js`. Prove: `tests/e2e_credenziali.js` e tre sezioni in `tests/bridge.test.js`.
+
+> **Aggiorna tutti i dispositivi.** Quelli con un'app vecchia continuano a funzionare, ma non si allineano da soli. E dopo un cambio di password, passati 3 giorni, smettono di sincronizzare finché non li aggiorni.
+
+---
+
+# PartVault Studio v11.2.0: più veloce, più chiusa, più utile in negozio
+
+## Novità v11.2.0 (script Google `v11.2.0`: **da ripubblicare**)
+
+Prima di pubblicarlo esegui una volta la funzione `autorizzaEmail` dall'editor di Google: i passaggi sono nel [README](README.md#aggiornare). `SECRET_KEY` non serve riscriverla.
+
+**Difetti corretti**
+- **Link corto**: dove PartVault era già stata aperta, `vetrina.html` mostrava l'officina invece della vetrina.
+- **"Pronto, lo prendi subito"** compariva anche se tutti i pezzi a scaffale erano già di un ordine. Ora conta i pezzi liberi, in negozio e online.
+- **Collaboratore**: una persona esperta poteva sostituire o togliere il catalogo passando dal caricamento dei file, e riscrivere le impostazioni comuni. Lo script ora lo rifiuta. Un Collaboratore non butta più neanche le copie di sicurezza.
+- **Blocco dello schermo**: con Tab e Invio si premevano i pulsanti dietro la password. Ora sotto il blocco è tutto fermo, e gli avvisi con i nomi dei clienti non si leggono.
+
+**Prima apertura più veloce**
+- I file dell'app si scaricano insieme e non uno alla volta. Con un 4G lento simulato la prima apertura passa da circa 14 a 5 secondi, con uno buono da 6 a 2.
+
+**Richieste dei clienti**
+- **Avviso per email** per ogni richiesta dalla vetrina online, con pezzi, messaggio e contatto: rispondendo scrivi al cliente. Al massimo 40 al giorno. Se l'email non parte, la richiesta arriva lo stesso in PartVault.
+- **Informativa privacy** pronta accanto al pulsante di invio. Si completa in *Impostazioni → Vetrina → Richieste e privacy*, oppure si scrive la propria.
+- **Durata**: le richieste già chiuse si possono cancellare da sole dopo 6, 12 o 24 mesi. Se non scegli niente restano, come prima.
+
+**Vista Cliente**
+- Se nessuno tocca lo schermo chiede "Ci sei ancora?" e poi ricomincia da capo, così il nome e la richiesta di un cliente non restano per il prossimo. Dopo 3 minuti a chi guarda, dopo 8 a chi sta scrivendo.
+- Le marche sono pulsanti anche a vederle.
+
+**Ritocchi**
+- *Magazzino* sul telefono: righe compatte, circa il doppio dei pezzi per schermata. Il resto si apre toccando la riga.
+- Con il telefono di traverso si vedono tutte le voci del menu.
+- La ricerca non fa più differenza tra "32mm" e "32 mm", "60x40" e "60 × 40", "28,5" e "28.5".
+- *Ordini*: "in lavorazione" conta anche gli ordini in ritardo già avviati, e la riga dice *In stampa*.
+- *Nuovo progetto*: *Salva* sta a destra come in *Modifica*.
+- Immagini e scorciatoie d'installazione aggiornate.
+
+**Per chi modifica il codice**
+- Gli script in `index.html` e `catalogo.html` hanno `defer`: `tests/moduli.test.js` lo controlla. Per aspettare la pagina si usa `document.readyState !== 'complete'`.
+- Lo script Google conserva le impostazioni comuni che un'app più vecchia non conosce, invece di perderle.
+- Prove: `tests/e2e_dettagli.js`, più quelle nuove in `tests/bridge.test.js`.
+
+> **Si può aggiornare un dispositivo alla volta.** Con lo script vecchio l'app funziona, ma i limiti del Collaboratore, gli avvisi e il "Pronto" online restano quelli di prima.
+
+---
+
+# PartVault Studio v11.1.0: animazioni
+
+## Novità v11.1.0 (script Google invariato: resta la `v11.0.0`, **non va ripubblicato**)
+
+**Su computer e telefono**
+- Cambiando sezione il contenuto arriva riga per riga, dal lato della voce scelta.
+- Il dettaglio di ordini, progetti e bobine ora esce, invece di sparire di colpo, e l'elenco si allarga insieme a lui.
+- Quando filtri, cerchi o chiudi un ordine, chi resta scivola al posto nuovo e chi se ne va svanisce dov'era.
+- Le finestre si aprono dal punto in cui hai premuto.
+
+**Sul telefono**
+- Finestre e schede dal basso **seguono il dito**: si trascinano anche dal contenuto, non solo dall'intestazione. Un colpetto verso il basso le chiude, un trascinamento corto le fa tornare su.
+- Dal bordo sinistro si torna indietro trascinando: la finestra segue il dito e puoi cambiare idea.
+- Se c'è qualcosa di non salvato la finestra torna al suo posto e chiede conferma.
+
+**Vetrina, in negozio e online**
+- Toccando un pezzo, la sua foto cresce fino a diventare la scheda. Chiudendo torna nella griglia.
+- Scegliendo una marca cambia il pezzo in primo piano, e le misure si disegnano contando.
+- Il pezzo gira con più passaggi intermedi e continua per slancio quando lo lanci.
+- Aggiungendo un pezzo lo si vede andare nella richiesta, che ora resta a portata di mano anche scorrendo in basso.
+
+**Correzioni**
+- Sul telefono, aprendo un ordine o un progetto, le righe dietro si stringevano come se il dettaglio fosse di fianco.
+- Nella vetrina online, chiudendo la scheda di un pezzo si perdeva il punto a cui si era arrivati.
+
+*Impostazioni → Animazioni* resta com'era: complete, essenziali o spente, dispositivo per dispositivo. La vetrina online segue l'impostazione del telefono di chi la guarda.
+
+**Per chi modifica il codice**
+- Nuovo `moto.js`, gli strumenti comuni di app e vetrina: spostamento degli elenchi, uscite, fogli che seguono il dito. `motion.js` dice dove si usano. Prove: `tests/e2e_gesti.js`, con un dito vero.
+
+---
+
+# PartVault Studio v11.0.0: la vetrina, i clienti, niente più progetti persi
+
+## Novità v11.0.0 (script Google `v11.0.0`: **da ripubblicare**)
+
+Quando lo ripubblichi riscrivi per l'ultima volta `SECRET_KEY` (e gli altri valori messi a mano, come la chiave Gemini): da questa versione lo script li ricorda da solo.
+
+**Vetrina nuova, uguale in negozio e online**
+- Parte da una domanda: **Che macchina hai?** Si sceglie marca e modello e restano i pezzi che vanno bene.
+- **Le immagini si creano dai file 3D**: stessa luce e stesso angolo per tutti, nel colore del filamento. Il cliente gira il pezzo con un dito e vede le misure disegnate sopra. Il file 3D non esce mai da PartVault.
+- **Non lo trovi? Lo facciamo.** Il cliente manda foto e misure di quello che non c'è.
+- La Vista Cliente non mostra più l'avviso sui "dati sensibili oscurati".
+- Nuova pagina *Impostazioni → Vetrina*: chi siete, contatti, indirizzo, immagini. La vetrina online si attiva con un pulsante, senza più copiare un permesso nello script.
+
+**Invia al cliente**
+- Da *Progetti → Altro*, dalla scheda di un progetto o dai progetti selezionati: tutta la vetrina, i ricambi di una macchina o pezzi scelti, con il suo nome e un messaggio.
+- Si manda con WhatsApp, email o copiando il link. C'è anche una **cartolina** con i pezzi e il QR, da mandare come immagine o da far inquadrare.
+- Con due file da caricare una volta su GitHub il link diventa corto e su WhatsApp compare con foto e nome dell'officina.
+- I link mandati si vedono in elenco e si possono togliere.
+
+**Le richieste arrivano in Ordini**
+- Quelle online e quelle fatte in negozio stanno in cima agli Ordini e in Dashboard, con foto e contatti: si risponde su WhatsApp, al telefono o per email con un tocco.
+- *Crea ordine* apre l'ordine già compilato e chiude la richiesta. Un pezzo su misura diventa un progetto nuovo, con le foto dentro.
+
+**Eliminare non cancella più**
+- Un progetto eliminato va nella cartella **Progetti eliminati** su Drive, con file, scheda, chi e quando. Anche un file tolto o sostituito finisce lì.
+- *Progetti → Altro → Eliminati* li elenca e li ripristina. PartVault non svuota mai quella cartella.
+- **Copia completa sul computer** (app desktop): in *Documenti/PartVault* una cartella per progetto con file, foto e scheda. Si aggiorna da sola e non cancella mai.
+- Corretto un errore: cambiando codice a un progetto, un file presente solo su Drive poteva finire nel cestino.
+
+**Sicurezza**
+- **Titolare e Collaboratore**: un Collaboratore lavora su tutto, ma non elimina progetti e non cambia ruoli, password e impostazioni comuni. Lo fa rispettare lo script Google. I dispositivi già collegati restano Titolari finché non li cambi in *Impostazioni → Accesso*.
+- **Freno**: se un dispositivo sta per eliminare molti progetti insieme, lo script si ferma e chiede la password.
+- **Scollega** può anche cancellare i dati dal dispositivo, alla prima volta che si riapre con internet.
+- Dopo l'ingresso con la password l'app propone impronta o volto, se il dispositivo li ha.
+
+**Correzioni**
+- I QR con più di 106 caratteri uscivano sbagliati. Ora arrivano a 213.
+
+**Per chi modifica il codice**
+- Nuovi `vetrina.js` e `vetrina.css` (la vetrina, usata da `showroom.js` e `catalogo.js`), `giro.js` (il pezzo che gira), `resa3d.js` e `immagini.js` (dal file 3D alle immagini), `invio.js`, `richieste.js`, `eliminati.js`, `drive_archivio.js`, `copia_pc.js` e `src-tauri/src/copia.rs`. Prove: `tests/e2e_archivio.js`, `tests/e2e_vetrina.js`.
+
+> **Si può aggiornare un dispositivo alla volta**, ma ripubblica lo script per primo. Chi resta alla 10.0 continua a lavorare, e quello che elimina finisce comunque nell'archivio. Se però da un dispositivo rimasto alla 10.0 si salvano le preferenze comuni, i contatti spariscono dalla vetrina online: basta premere di nuovo *Salva la vetrina*.
+
+---
+
 # PartVault Studio v10.0.0: Ordini, Magazzino, Progetti
 
 ## Novità v10.0.0 (script Google invariato: resta la `v9.8.0`, **non va ripubblicato**)

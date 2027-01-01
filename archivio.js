@@ -390,7 +390,7 @@
 
       const bDel = document.createElement('button');
       bDel.type = 'button';
-      bDel.className = 'btn btn-xs btn-danger';
+      bDel.className = 'btn btn-xs btn-danger tasto-x';
       bDel.textContent = '×';
       bDel.title = 'Elimina foto (anche da Drive)';
       bDel.addEventListener('click', () => deleteSingleItemFromBundle(p.id, item));
@@ -682,6 +682,14 @@
       customLogoUpdatedAt: st.customLogoUpdatedAt || '',
       whatsappNumber: st.whatsappNumber || '',
       catalogSubtitle: st.catalogSubtitle || '',
+      vetrinaChi: st.vetrinaChi || '',
+      vetrinaCitta: st.vetrinaCitta || '',
+      vetrinaTelefono: st.vetrinaTelefono || '',
+      vetrinaEmail: st.vetrinaEmail || '',
+      vetrinaTitolare: st.vetrinaTitolare || '',
+      vetrinaPrivacy: st.vetrinaPrivacy || '',
+      richiesteMesi: st.richiesteMesi || '',
+      avvisiEmail: st.avvisiEmail || '',
       idFormat: st.idFormat || 'dec-seq',
       defaultFilamentRate: st.defaultFilamentRate ?? 22,
       defaultPrinterWear: st.defaultPrinterWear ?? 1.2,
@@ -697,7 +705,7 @@
     };
     return {
       app: 'PartVault',
-      version: '10.0.0',
+      version: '11.6.1',
       format,
       exportedAt: new Date().toISOString(),
       studioPrefs,
@@ -1049,7 +1057,7 @@
         state.settings.sheetsLastSyncAt = null;
         if (data.studioPrefs && typeof data.studioPrefs === 'object') {
           Object.assign(state.settings, data.studioPrefs);
-          state.settings.studioSettingsUpdatedAt = new Date().toISOString();
+          DriveSync.toccaComuni(state.settings, Object.keys(data.studioPrefs).filter((k) => k in DriveSync.extractTeamStudioSettings(state.settings)));
           if (state.settings.customLogo) state.settings.customLogoUpdatedAt = state.settings.studioSettingsUpdatedAt;
         }
         state.settings.hasPendingSync = true;

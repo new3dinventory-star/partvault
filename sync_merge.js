@@ -33,9 +33,9 @@
   /* global require */
   const MOV = (typeof window !== 'undefined' && window.PVMovimenti) || (typeof require === 'function' ? require('./movimenti.js') : null);
 
-  // Campi nati con la 9.6 e la 9.7. Una versione precedente salva la scheda senza riportarli: se mancano del tutto
+  // Campi nati con la 9.6, la 9.7 e la 11. Una versione precedente salva la scheda senza riportarli: se mancano del tutto
   // non sono stati svuotati, si sono persi per strada, e si riprendono dall'altra copia.
-  const CAMPI_NUOVI = ['compat', 'platePieces', 'plateMinutes', 'misure'];
+  const CAMPI_NUOVI = ['compat', 'platePieces', 'plateMinutes', 'misure', 'giro'];
 
   // ---------- utilità ----------
   function ts(v) {
@@ -386,6 +386,8 @@
     for (const k of CAMPI_NUOVI) {
       if (W[k] === undefined && O[k] !== undefined) { merged[k] = O[k]; ripresi = true; }
     }
+    // Immagini della vetrina: valgono le ultime create, anche se la scheda più recente porta ancora quelle di prima
+    if (W.giro && O.giro && ts(O.giro.at) > ts(W.giro.at)) merged.giro = O.giro;
     // un istante più avanti: così anche il dispositivo con la versione precedente prende questa copia
     if (ripresi) merged.updatedAt = new Date(Math.max(lTime, rTime) + 1).toISOString();
 

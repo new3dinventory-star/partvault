@@ -115,7 +115,7 @@
 
   function formatGramsShort(g) {
     if (!g || g <= 0) return '';
-    return g >= 1000 ? `${(g / 1000).toFixed(2).replace(/\.00$/, '')} kg` : `${Math.round(g)} g`;
+    return g >= 1000 ? `${(g / 1000).toLocaleString('it-IT', { maximumFractionDigits: 2 })} kg` : `${Math.round(g)} g`;
   }
 
   // Ripristinato dalla v9.3.14 (andato perso nel redesign 9.3.15: "Avvia stampa" andava in errore)
@@ -583,7 +583,7 @@
       if (reqG > 0 && fil) {
         const spM = A.getFilamentGroupMetrics(fil);
         const short = spM.remaining < reqG;
-        wEl.textContent = `${formatGramsShort(reqG)} / ${Math.round(spM.remaining)}g`;
+        wEl.textContent = `${formatGramsShort(reqG)} / ${Math.round(spM.remaining)} g`;
         wEl.classList.toggle('is-warn', short);
       } else {
         wEl.textContent = reqG > 0 ? formatGramsShort(reqG) : '—';

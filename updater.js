@@ -4,7 +4,7 @@
 // Flusso: controllo silenzioso 20 s dopo l'avvio e poi ogni 6 ore (l'app resta aperta nel tray
 // per giorni). Se c'è una versione nuova compare il banner "Aggiornamento disponibile" con
 // "Installa ora": download con barra di avanzamento, verifica firma, installazione e riavvio.
-// In Impostazioni → Generale c'è la scheda "App Desktop & aggiornamenti" con il controllo manuale.
+// In Impostazioni → Assistenza c'è il controllo manuale.
 (() => {
   const T = window.__TAURI__;
   if (!T || !T.core || typeof T.core.invoke !== 'function') return;
@@ -156,12 +156,10 @@
   function ensureCard() {
     let card = document.getElementById('pv-desktop-update-card');
     if (card) return card;
-    const general = document.querySelector('#view-settings [data-settings-panel="general"]');
-    if (!general || !general.parentNode) return null;
-    card = el('div', { id: 'pv-desktop-update-card', class: 'studio-panel', 'data-settings-panel': 'general' });
-    card.style.gridColumn = '1 / -1';
-    if (general.classList.contains('hidden')) card.classList.add('hidden');
-    general.parentNode.insertBefore(card, general.nextSibling);
+    const dove = document.getElementById('imp-versione');
+    if (!dove) return null;
+    card = el('div', { id: 'pv-desktop-update-card' });
+    dove.prepend(card);
     return card;
   }
 
@@ -171,15 +169,10 @@
     card.replaceChildren();
     const info = st.info;
 
-    const heading = el('div', { class: 'panel-heading' }, [
-      el('span', { class: 'panel-step' }, [el('span', { class: 'step-num', text: 'APP' }), 'App Desktop & aggiornamenti'])
-    ]);
-    card.appendChild(heading);
-
     const body = el('div', { class: 'pv-upd-card' });
     const ver = info ? info.currentVersion : '';
     body.appendChild(el('div', { class: 'pv-upd-line' }, [
-      'Versione installata: ', el('strong', { text: ver ? 'v' + ver : '—' })
+      el('strong', { text: 'App per computer ' + (ver || '') })
     ]));
 
     const status = el('div', { class: 'pv-upd-line pv-upd-status' });
@@ -198,7 +191,7 @@
       status.appendChild(el('strong', { text: `Disponibile la versione ${info.version}` }));
       if (info.dateMs) status.appendChild(document.createTextNode(` (pubblicata il ${fmtWhen(info.dateMs)})`));
     } else if (info) {
-      status.textContent = 'PartVault è aggiornato all\'ultima versione.';
+      status.textContent = 'È l\'ultima versione.';
     } else {
       status.textContent = 'Stato aggiornamenti non ancora controllato.';
     }
@@ -212,7 +205,7 @@
     actions.appendChild(el('button', {
       type: 'button',
       class: 'btn btn-sm',
-      text: st.checking ? 'Controllo…' : 'Controlla aggiornamenti',
+      text: st.checking ? 'Controllo…' : 'Cerca aggiornamenti',
       disabled: st.checking || st.installing || !configured,
       onclick: () => checkNow(true)
     }));
@@ -229,7 +222,7 @@
         schedule();
       }
     });
-    actions.appendChild(el('label', { class: 'pv-upd-auto', for: autoId }, [autoBox, 'Controlla in automatico all\'avvio e ogni 6 ore']));
+    actions.appendChild(el('label', { class: 'pv-upd-auto', for: autoId }, [autoBox, 'Cerca da solo all\'avvio e ogni 6 ore']));
     body.appendChild(actions);
 
     if (info && info.available && info.notes) {
@@ -335,6 +328,6 @@
 
   window.PVDesktopUpdater = { check: () => checkNow(true), install: installNow };
 
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
+  if (document.readyState !== 'complete') document.addEventListener('DOMContentLoaded', start);
   else start();
 })();

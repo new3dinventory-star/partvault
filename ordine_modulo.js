@@ -57,25 +57,25 @@
    * apriOrdine({ pezzi: [{partId, qty}], magazzino })   con qualcosa già dentro
    * apriOrdine({ riga: idRiga })          l'ordine di cui fa parte quella riga
    */
-  function apriOrdine({ riga = '', pezzi = [], magazzino: perScorta = false } = {}) {
+  function apriOrdine({ riga = '', pezzi = [], magazzino: perScorta = false, cliente = '', nota = '', richiesta = '' } = {}) {
     if (!state.parts.length) { showToast('Prima serve almeno un progetto: è il pezzo da ordinare.', 'info'); return; }
     const o = riga ? OR.diRiga(state.printQueue, riga) : null;
     if (riga && !o) { showToast('Questo ordine non c\'è più.', 'info'); return; }
     const mie = new Set(o ? o.righe.map((j) => j.id) : []);
     bozza = {
       riga: o ? o.righe[0].id : '', orderId: o ? o.righe[0].orderId || randomFileId('ord') : randomFileId('ord'), note: o ? mie : new Set(),
-      magazzino: o ? o.magazzino : perScorta, presi: OR.impegnati(state.printQueue, mie), linee: [], kit: []
+      magazzino: o ? o.magazzino : perScorta, richiesta, presi: OR.impegnati(state.printQueue, mie), linee: [], kit: []
     };
     if (o) Object.assign(bozza, daRighe(o));
     else bozza.linee = pezzi.filter((x) => parte(x.partId)).map((x) => lineaNuova(x.partId, { qty: intero(x.qty || 1, 1) }));
 
     $('ord-titolo').textContent = o ? 'Modifica ordine' : 'Nuovo ordine';
-    $('ord-client').value = o ? o.cliente : '';
+    $('ord-client').value = o ? o.cliente : cliente;
     $('ord-ref').value = o && o.ref ? o.ref : window.PVSigle.ordine(state.printQueue);
     $('ord-rif-cliente').value = o ? o.rifCliente : '';
     $('ord-data').value = o ? o.consegna : '';
-    $('ord-nota').value = o ? o.nota : '';
-    $('ord-altro').open = !!(o && (o.rifCliente || o.nota));
+    $('ord-nota').value = o ? o.nota : nota;
+    $('ord-altro').open = !!(nota || (o && (o.rifCliente || o.nota)));
     scegliPriorita(o ? o.priorita : 'normale');
     $('ord-cerca').value = '';
     $('ord-trovati').classList.add('hidden');
@@ -249,6 +249,7 @@
 
   function disegna() {
     const ul = $('ord-linee');
+    const sposta = window.PVMotion && !$('ordine-modal').classList.contains('hidden') ? window.PVMotion.flip(ul, '.linea', ['pezzo']) : null;
     const sciolte = bozza.linee.filter((l) => !l.kit);
     ul.replaceChildren(
       ...bozza.kit.flatMap((k) => [disegnaKit(k), ...bozza.linee.filter((l) => l.kit === k.id).map(disegnaLinea)]),
@@ -257,6 +258,7 @@
     $('ord-vuoto').classList.toggle('hidden', bozza.linee.length > 0);
     $('btn-ord-kit').classList.toggle('hidden', sciolte.length < 2 || sciolte.some((l) => l.fissi));
     aggiornaTotali();
+    if (sposta) sposta();
   }
 
   function aggiornaTotali() {
@@ -432,6 +434,7 @@
       await A.salvaComeKit(bozza.linee.filter((l) => l.kit === k.id).map((l) => ({ partId: l.partId, qty: l.qty, filamentId: l.filamentId, printerId: l.printerId })), k.nome.trim(), { quanti: k.qty, prezzo: k.prezzo });
     }
     closeModal('ordine-modal');
+    if (bozza.richiesta) await A.chiudiRichiesta(bozza.richiesta);
     const conto = { scaffale: linee.reduce((n, l) => n + l.scaffale, 0), stampa: linee.reduce((n, l) => n + l.stampa, 0) };
     showToast(`Ordine ${t.orderRef}${t.client ? ` per ${t.client}` : ''} ${bozza.riga ? 'salvato' : 'creato'}${comeSiFa(conto) ? `: ${comeSiFa(conto)}` : ''}.`, 'success',
       mostra || !primo ? undefined : { label: 'Vedi', onClick: () => A.vediOrdine(primo) });
