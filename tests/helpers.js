@@ -36,21 +36,34 @@ async function waitFor(fn, { timeout = 15000, every = 120, what = 'condizione' }
 
 const PASSWORD = 'boccola verde 12';
 
-// Primo avvio: l'app propone di creare una password ("Più tardi"). Se c'è già, si scrive quella.
+// Senza password non si entra (dalla 11.7). Qui se ne mette una già pronta, con pochi giri perché sia svelta, e poi si scrive.
+const IMPRONTA = (() => {
+  const sale = '00112233445566778899aabbccddeeff';
+  const hash = require('crypto').pbkdf2Sync(PASSWORD.normalize('NFKC').trim(), Buffer.from(sale, 'hex'), 1000, 32, 'sha256').toString('hex');
+  return { v: 1, sale, giri: 1000, hash, id: 'prova0000000', dal: '2026-01-01T00:00:00.000Z' };
+})();
 async function unlock(page, password = PASSWORD) {
   await page.waitForFunction(() => document.body.dataset.pvAppReady === '1', null, { timeout: 20000 });
   await page.waitForTimeout(150);
-  await page.evaluate((pwd) => {
+  await page.evaluate(async ({ pwd, impronta }) => {
+    const prima = document.getElementById('pwd-dopo'); // fino alla 11.6 si poteva rimandare, con PV_APP_DIR
     const invito = document.getElementById('pwd-modal');
-    if (invito && !invito.classList.contains('hidden')) document.getElementById('pwd-dopo').click();
+    const porta = document.getElementById('lock-porta');
+    if (!porta && invito && !invito.classList.contains('hidden')) prima.click();
     const ls = document.getElementById('lock-screen');
     if (!ls || ls.classList.contains('hidden')) return;
+    if (porta && !porta.classList.contains('hidden')) {
+      window.PVInterno.closeModal('pwd-modal');
+      window.PVApp.state.settings.pwd = impronta;
+      await window.PVInterno.saveSettings();
+      window.PVAccesso.mostra('avvio');
+    }
     const vecchio = document.getElementById('lock-pin-input'); // versioni fino alla 9.7, con PV_APP_DIR
     const campo = vecchio || document.getElementById('lock-pwd-input');
     campo.readOnly = false;
     campo.value = vecchio ? '1234' : pwd;
     document.getElementById('lock-form').requestSubmit();
-  }, password);
+  }, { pwd: password, impronta: IMPRONTA });
   await page.waitForFunction(() => document.getElementById('lock-screen').classList.contains('hidden'), null, { timeout: 8000 });
 }
 
@@ -100,4 +113,4 @@ function createFakeBridge({ delay = 0 } = {}) {
   return { drive, attach };
 }
 
-module.exports = { APP_DIR, BRIDGE_URL, FOLDER_URL, startServer, waitFor, unlock, sleep, createFakeBridge, PASSWORD };
+module.exports = { APP_DIR, BRIDGE_URL, FOLDER_URL, startServer, waitFor, unlock, sleep, createFakeBridge, PASSWORD, IMPRONTA };

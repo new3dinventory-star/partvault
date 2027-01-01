@@ -40,14 +40,6 @@ const vt = (p, sel) => p.evaluate((s) => [...document.querySelectorAll(s)].map((
 
   await section('1. Schermo bloccato: non si passa neanche con la tastiera', async (apri) => {
     const p = await apri();
-    await p.evaluate(() => document.getElementById('btn-lock-now').click());
-    await p.waitForSelector('#pwd-modal:not(.hidden)');
-    await p.fill('#pwd-nuova', H.PASSWORD);
-    await p.fill('#pwd-ripeti', H.PASSWORD);
-    await p.click('#pwd-salva');
-    await p.waitForSelector('#pwd-modal', { state: 'hidden', timeout: 15000 });
-    await p.waitForTimeout(300);
-    if (await p.evaluate(() => !document.getElementById('rec-modal').classList.contains('hidden'))) await p.click('#rec-dopo');
     await p.evaluate(() => { PVApp.switchView('dashboard'); document.getElementById('btn-lock-now').click(); });
     await p.waitForTimeout(400);
     check(await bloccato(p), 'bloccato');
@@ -202,7 +194,9 @@ const vt = (p, sel) => p.evaluate((s) => [...document.querySelectorAll(s)].map((
     await p.fill('.vt-cerca input', '32MM');
     await p.waitForTimeout(700);
     check((await vt(p, '.vt-pezzo h3')).join() === 'Boccola 32 mm', 'vale anche nella vetrina');
-    await p.evaluate(() => { PVApp.exitClientMode(); PVApp.vaiOrdini('ordini'); });
+    await p.evaluate(() => PVApp.exitClientMode());
+    await H.unlock(p);
+    await p.evaluate(() => PVApp.vaiOrdini('ordini'));
     await p.waitForTimeout(400);
     const n = (await p.evaluate(() => document.getElementById('ord-numeri').innerText)).replace(/\s+/g, ' ');
     check(/1 in ritardo/.test(n) && /1 in lavorazione/.test(n), `un ordine in ritardo ma in stampa conta anche tra quelli in lavorazione (${n})`);

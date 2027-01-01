@@ -11,7 +11,9 @@ const errori = [];
 const check = (c, t, d = []) => { if (c) { ok++; console.log('  ✓ ' + t); } else { errori.push(t); console.log('  ✗ ' + t + '\n      ' + d.slice(0, 12).join('\n      ')); } };
 
 const script = [...leggi('index.html').matchAll(/<script(?: defer)? src="([\w.]+\.js)\?v=([\d.]+)"/g)];
-const file = script.map((m) => m[1]);
+// i file del sito di chi usa l'app non stanno nell'archivio: possono mancare
+const DEL_SITO = ['team_config.js', 'catalogo_config.js'].filter((f) => !fs.existsSync(path.join(ROOT, f)));
+const file = script.map((m) => m[1]).filter((f) => !DEL_SITO.includes(f));
 const interni = file.filter((f) => /window\.PVInterno/.test(leggi(f)));
 const cammina = (n, fai, padre) => { if (!n || typeof n !== 'object') return; if (Array.isArray(n)) { n.forEach((x) => cammina(x, fai, padre)); return; } if (n.type) fai(n, padre); for (const k in n) if (k !== 'loc') cammina(n[k], fai, n.type ? n : padre); };
 

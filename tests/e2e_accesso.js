@@ -29,7 +29,8 @@ const imp = (p, k) => p.evaluate((x) => PVApp.state.settings[x], k);
   async function dispositivo({ viewport = { width: 1280, height: 860 }, bridge = null, config = null, prima = null } = {}) {
     const ctx = await browser.newContext({ viewport, serviceWorkers: 'block', locale: 'it-IT', hasTouch: viewport === PHONE });
     if (bridge) await bridge.attacca(ctx, H.BRIDGE_URL);
-    if (config) await ctx.route('**/team_config.js*', (r) => r.fulfill({ contentType: 'text/javascript', body: 'const TEAM_CONFIG = ' + JSON.stringify(config) + ';' }));
+    // senza team_config.js un dispositivo vuoto non può cominciare un archivio: qui lo fa il titolare (e2e_ingresso.js)
+    await ctx.route('**/team_config.js*', (r) => r.fulfill({ contentType: 'text/javascript', body: 'const TEAM_CONFIG = ' + JSON.stringify(config || { prima: true }) + ';' }));
     const page = await ctx.newPage();
     page.on('pageerror', (e) => errori.push(String(e.message || e)));
     await page.goto(url);
@@ -50,7 +51,9 @@ const imp = (p, k) => p.evaluate((x) => PVApp.state.settings[x], k);
     await pronta(q);
     return q;
   };
-  const scrivi = async (p, pwd) => { await p.fill('#lock-pwd-input', pwd); await p.click('#lock-sblocca'); await p.waitForFunction(() => document.getElementById('lock-screen').classList.contains('hidden') || document.getElementById('lock-error').textContent, null, { timeout: 15000 }); await p.waitForTimeout(200); };
+  const scrivi = async (p, pwd) => { await p.fill('#lock-pwd-input', pwd); await p.click('#lock-sblocca'); await p.waitForFunction(() => document.getElementById('lock-screen').classList.contains('hidden') || !document.getElementById('lock-porta').classList.contains('hidden') || document.getElementById('lock-error').textContent, null, { timeout: 15000 }); await p.waitForTimeout(200); };
+  const porta = async (p) => await chiuso(p) && p.isVisible('#lock-porta'); // nessuna password: si entra solo creandola o con quella del team (e2e_ingresso.js)
+  const daZero = async (p) => { await p.click('#porta-nuovo'); await p.waitForTimeout(200); };
   const crea = async (p, pwd, attuale) => {
     if (attuale) await p.fill('#pwd-attuale', attuale);
     await p.fill('#pwd-nuova', pwd);
@@ -66,7 +69,8 @@ const imp = (p, k) => p.evaluate((x) => PVApp.state.settings[x], k);
   console.log('1. Password su un dispositivo solo');
   {
     let p = await dispositivo();
-    check(!await chiuso(p) && await aperto(p, 'pwd-modal'), 'primo avvio: niente PIN 1234, propone di creare la password');
+    check(await porta(p), 'primo avvio: niente PIN 1234, e senza password non si entra');
+    await daZero(p);
     for (const [prova, perche] of [['corta1', 'Servono almeno'], ['1234567890', 'Solo numeri'], ['password', 'troppo comune']]) {
       await crea(p, prova);
       check((await testo(p, 'pwd-errore')).includes(perche), `rifiuta "${prova}"`);
@@ -148,10 +152,12 @@ const imp = (p, k) => p.evaluate((x) => PVApp.state.settings[x], k);
   {
     const pin = crypto.createHash('sha256').update('482915').digest('hex');
     let p = await dispositivo({ prima: { pinHash: pin, pinUpdatedAt: '2026-05-01T00:00:00Z', lockOnStartup: true, autoLockMinutes: 15 } });
-    check(await chiuso(p) && (await testo(p, 'lock-subtitle')).includes('PIN un\'ultima volta'), 'il vecchio PIN vale un\'ultima volta');
+    check(await chiuso(p) && /PIN di prima.*un'ultima volta/.test(await testo(p, 'lock-subtitle')), 'il vecchio PIN vale un\'ultima volta');
     check(await imp(p, 'chiediPassword') === 15, 'chi aveva il blocco dopo 15 minuti lo ritrova');
     await scrivi(p, '482915');
-    check(!await chiuso(p) && await aperto(p, 'pwd-modal') && (await testo(p, 'pwd-testo')).includes('Prende il posto del PIN'), 'poi propone la password');
+    check(await porta(p), 'poi ci vuole una password');
+    await daZero(p);
+    check((await testo(p, 'pwd-testo')).includes('Prende il posto del PIN'), 'che prende il posto del PIN');
     await crea(p, PWD);
     check(await imp(p, 'pinHash') === '' && !!await imp(p, 'pwd'), 'creata la password, il PIN sparisce');
     await p.evaluate(() => document.getElementById('btn-lock-now').click());
@@ -159,7 +165,7 @@ const imp = (p, k) => p.evaluate((x) => PVApp.state.settings[x], k);
     check(await chiuso(p), 'il PIN non apre più');
     await p.context().close();
     p = await dispositivo({ prima: { pinHash: crypto.createHash('sha256').update('1234').digest('hex'), lockOnStartup: true, autoLockMinutes: 0 } });
-    check(!await chiuso(p) && await aperto(p, 'pwd-modal'), 'chi era rimasto a 1234: chiede subito una password vera');
+    check(await porta(p), 'chi era rimasto a 1234: chiede subito una password vera');
     await p.context().close();
   }
 
@@ -167,15 +173,18 @@ const imp = (p, k) => p.evaluate((x) => PVApp.state.settings[x], k);
   {
     const b = creaBridge({ vincolata: false });
     const pc = await dispositivo({ bridge: b });
-    await pc.click('#pwd-dopo');
-    await pc.evaluate(({ f, u, s }) => { Object.assign(PVApp.state.settings, { driveFolderUrl: f, bridgeUrl: u, bridgeSecret: s, syncEngine: 'bridge', autoSyncEnabled: false, companyName: 'Officina Rossi' }); localStorage.setItem('pv_device_label', 'PC Officina'); }, { f: H.FOLDER_URL, u: H.BRIDGE_URL, s: SECRET });
-    await pc.evaluate(async (d) => { await PartDB.savePartsBatch(d); await PVApp.syncNow({ silent: true }); }, A.seedData().parts);
-    await H.waitFor(async () => (await imp(pc, 'bridgeSecret')).startsWith('pvd1.'), { what: 'chiave propria' });
-    check(b.dispositivi().length === 1 && !!b.catalogo(), 'dopo la prima sync il PC usa una chiave sua, non più la SECRET_KEY');
-    await pc.evaluate(() => { PVApp.switchView('settings'); document.querySelector('[data-settings-tab="accesso"]').click(); });
-    await pc.waitForTimeout(600);
-    await pc.click('#btn-password');
+    await pc.evaluate(async ({ d, x }) => {
+      Object.assign(PVApp.state.settings, x);
+      localStorage.setItem('pv_device_label', 'PC Officina');
+      await PartDB.savePartsBatch(d);
+      await Platform.setStorage('settings', PVApp.state.settings);
+    }, { d: A.seedData().parts, x: { driveFolderUrl: H.FOLDER_URL, bridgeUrl: H.BRIDGE_URL, bridgeSecret: SECRET, syncEngine: 'bridge', autoSyncEnabled: false, companyName: 'Officina Rossi' } });
+    await ricarica(pc);
+    await pc.waitForSelector('#pwd-modal:not(.hidden)');
     await crea(pc, PWD);
+    await pc.evaluate(() => PVApp.syncNow({ silent: true }));
+    await H.waitFor(async () => (await imp(pc, 'bridgeSecret')).startsWith('pvd1.') && !!b.catalogo(), { what: 'chiave propria' });
+    check(b.dispositivi().length === 1, 'il PC usa una chiave sua, non più la SECRET_KEY');
     check(!!await imp(pc, 'teamPwdAt') && b.chiama({ action: 'ping', secret: SECRET }).teamPasswordSet, `la password creata sul PC vale per il team (${pc.esito})`);
     check(!JSON.stringify(b.log).includes(PWD) && !JSON.stringify(b.catalogo()).includes('"hash"'), 'la password non viaggia e non finisce sul catalogo');
     const invito = await pc.evaluate(() => DriveSync.encodeTeamInvite(PVApp.state.settings));
@@ -193,17 +202,18 @@ const imp = (p, k) => p.evaluate((x) => PVApp.state.settings[x], k);
     check(b.dispositivi().length === 2, 'giusta: entra, riceve i 4 ricambi e una chiave sua');
 
     const tre = await dispositivo({ bridge: b });
-    await tre.click('#pwd-dopo');
+    await daZero(tre);
+    await crea(tre, 'password di casa 5'); // un dispositivo già in uso per conto suo
     await tre.evaluate((c) => { PVApp.switchView('settings'); document.getElementById('s-invite-code-input').value = c; document.getElementById('btn-apply-invite').click(); }, invito);
     await tre.waitForTimeout(500);
-    check(await chiuso(tre), 'con il codice invito: chiede la password');
+    check(await chiuso(tre) && !await porta(tre), 'con il codice invito: chiede la password');
     await tre.click('#lock-cancel-btn');
     await tre.waitForTimeout(300);
     check(!await chiuso(tre) && await imp(tre, 'bridgeUrl') === '', 'Annulla rimette tutto com\'era');
     await tre.context().close();
 
     // Scollegare il telefono dal PC
-    await pc.evaluate(() => document.querySelector('[data-settings-tab="accesso"]').click());
+    await pc.evaluate(() => { PVApp.switchView('settings'); document.querySelector('[data-settings-tab="accesso"]').click(); });
     await pc.waitForSelector('#acc-lista li button');
     check((await testo(pc, 'acc-lista')).includes('PC Officina') && (await testo(pc, 'acc-lista')).includes('Questo dispositivo'), 'Impostazioni elenca i dispositivi collegati');
     await pc.click('#acc-lista li button');
@@ -274,8 +284,9 @@ const imp = (p, k) => p.evaluate((x) => PVApp.state.settings[x], k);
     b.scriviCatalogo({ parts: [], studioSecurity: { pinHash: pin, updatedAt: '2026-05-01T00:00:00.000Z' } });
     const p = await dispositivo({ bridge: b, config: { enabled: true, companyName: 'Rossi', driveFolderUrl: H.FOLDER_URL, bridgeUrl: H.BRIDGE_URL, bridgeSecret: '', autoSyncEnabled: false, syncMedia: 'cover' } });
     await scrivi(p, '482915');
-    check(!await chiuso(p) && await aperto(p, 'pwd-modal'), 'si entra col PIN e si passa subito alla password');
+    check(await chiuso(p) && await aperto(p, 'pwd-modal'), 'col PIN si arriva subito alla password da creare');
     await crea(p, PWD);
+    check(!await chiuso(p), 'creata, si entra');
     check(!b.chiama({ action: 'unlockWithPin', pinHash: pin }).ok, 'da quel momento il PIN è spento per tutti');
     await p.context().close();
   }
