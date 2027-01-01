@@ -515,6 +515,6 @@ location.replace('catalogo.html' + (/^\\?[A-Z0-9]{8}/.test(location.search) ? '?
   }
 
   // Per gli altri file
-  Object.assign(A, { apriInvio, eventiInvio, leggiAvvisi, leggiIndirizzo, leggiPermesso, mostraPosta, mostraVetrina });
+  Object.assign(A, { apriInvio, eventiInvio, leggiAvvisi, leggiIndirizzo, leggiPermesso, mostraPosta, mostraVetrina, sito });
   window.PVInvio = { ultimo: () => (fatto ? fatto.url : '') };
 })();

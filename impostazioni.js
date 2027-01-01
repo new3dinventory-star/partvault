@@ -209,6 +209,40 @@
     applyThemeAndBrand();
   }
 
+  /** Collega questo dispositivo al team di un link o di un codice. Se serve la password apre la schermata che la chiede. */
+  async function usaInvito(code) {
+    const cfg = DriveSync.decodeTeamInvite(code);
+    const casa = typeof TEAM_CONFIG !== 'undefined' && TEAM_CONFIG && TEAM_CONFIG.enabled === true ? DriveSync.parseFolderId(TEAM_CONFIG.driveFolderUrl) : '';
+    if (casa && DriveSync.parseFolderId(cfg.driveFolderUrl) !== casa) throw new Error('Questo codice è di un altro archivio: da questo sito si entra solo nel suo.');
+    if (!Platform.isExtension && cfg.syncEngine === 'oauth') {
+      throw new Error('Questo codice viene dalla vecchia estensione. Fattene mandare uno nuovo.');
+    }
+    const prevFolderId = DriveSync.parseFolderId(state.settings.driveFolderUrl);
+    const nextFolderId = DriveSync.parseFolderId(cfg.driveFolderUrl);
+    const prima = Object.assign({}, state.settings);
+    const stessoTeam = cfg.bridgeUrl === (state.settings.bridgeUrl || '').trim() && prevFolderId === nextFolderId;
+    if (!cfg.bridgeSecret && stessoTeam) cfg.bridgeSecret = state.settings.bridgeSecret || '';
+    Object.assign(state.settings, cfg);
+    if (!stessoTeam) Object.assign(state.settings, { teamPwdAt: '', teamPwdRemoto: '' });
+    if (!Platform.isExtension && DriveSync.normalizeSyncMediaMode(state.settings.syncMedia) === 'all') {
+      // Su PWA/mobile evita di scaricare automaticamente GB di .3mf/.stl/.f3d: usa Solo Copertine (modificabile in Impostazioni)
+      state.settings.syncMedia = 'cover';
+    }
+    if (prevFolderId && nextFolderId && prevFolderId !== nextFolderId) {
+      state.settings.lastRemoteModifiedTime = '';
+      state.settings.sheetsSpreadsheetId = '';
+      state.settings.sheetsLastSyncAt = null;
+      state.pendingDriveDeletions = [];
+      await Platform.setStorage('pendingDriveDeletions', []);
+      await DriveSync.resetLocalDriveFileLinks().catch((err) => window.PVRegistro.scrivi('Sincronizzazione', err));
+    }
+    await saveSettings();
+    A.populateSettingsForm({ forza: true });
+    A.setupAutoSyncScheduler();
+    if (Accesso.inSospeso()) Accesso.collega(prima);
+    return cfg;
+  }
+
   async function queueDriveFileDeletions(items) {
     if (!Array.isArray(items) || items.length === 0) return;
     for (const it of items) {
@@ -270,15 +304,6 @@
       if (servono) await markPendingSync();
     });
 
-    $('btn-copy-invite').addEventListener('click', async () => {
-      if (!DriveSync.isConfigured(state.settings)) { showToast('Prima collega Google Drive: il codice invito serve a entrare lì.', 'info', { label: 'Apri', onClick: () => A.switchSettingsTab('drive') }); return; }
-      try {
-        const code = DriveSync.encodeTeamInvite(state.settings);
-        await navigator.clipboard.writeText(code);
-        showToast(DriveSync.isDeviceKey(state.settings.bridgeSecret) ? 'Invito copiato. Chi lo riceve scrive la password del team: mandagliela a parte.' : 'Codice invito copiato: mandalo ai colleghi.', 'success');
-      } catch (err) { showToast(err.message, 'error'); }
-    });
-
     $('btn-export-team-config').addEventListener('click', async () => {
       if (!DriveSync.parseFolderId(state.settings.driveFolderUrl) || !(state.settings.bridgeUrl || '').trim()) {
         showToast('Prima collega Google Drive.', 'error', { label: 'Apri', onClick: () => A.switchSettingsTab('drive') });
@@ -302,37 +327,11 @@
 
     $('btn-apply-invite').addEventListener('click', async () => {
       const code = $('s-invite-code-input').value.trim();
-      if (!code) { showToast('Incolla prima il codice invito. Comincia con PVTEAM-1.', 'info'); return; }
+      if (!code) { showToast('Incolla prima il link o il codice.', 'info'); return; }
       try {
-        const cfg = DriveSync.decodeTeamInvite(code);
-        if (!Platform.isExtension && cfg.syncEngine === 'oauth') {
-          showToast('Questo codice viene dalla vecchia estensione. Fattene mandare uno nuovo.', 'error');
-          return;
-        }
-        const prevFolderId = DriveSync.parseFolderId(state.settings.driveFolderUrl);
-        const nextFolderId = DriveSync.parseFolderId(cfg.driveFolderUrl);
-        const prima = Object.assign({}, state.settings);
-        const stessoTeam = cfg.bridgeUrl === (state.settings.bridgeUrl || '').trim() && prevFolderId === nextFolderId;
-        if (!cfg.bridgeSecret && stessoTeam) cfg.bridgeSecret = state.settings.bridgeSecret || '';
-        Object.assign(state.settings, cfg);
-        if (!stessoTeam) Object.assign(state.settings, { teamPwdAt: '', teamPwdRemoto: '' });
-        if (!Platform.isExtension && DriveSync.normalizeSyncMediaMode(state.settings.syncMedia) === 'all') {
-          // Su PWA/mobile evita di scaricare automaticamente GB di .3mf/.stl/.f3d: usa Solo Copertine (modificabile in Impostazioni)
-          state.settings.syncMedia = 'cover';
-        }
-        if (prevFolderId && nextFolderId && prevFolderId !== nextFolderId) {
-          state.settings.lastRemoteModifiedTime = '';
-          state.settings.sheetsSpreadsheetId = '';
-          state.settings.sheetsLastSyncAt = null;
-          state.pendingDriveDeletions = [];
-          await Platform.setStorage('pendingDriveDeletions', []);
-          await DriveSync.resetLocalDriveFileLinks().catch((err) => window.PVRegistro.scrivi('Sincronizzazione', err));
-        }
-        await saveSettings();
-        A.populateSettingsForm({ forza: true });
-        A.setupAutoSyncScheduler();
+        const cfg = await usaInvito(code);
         $('s-invite-code-input').value = '';
-        if (Accesso.inSospeso()) { Accesso.collega(prima); return; }
+        if (Accesso.inSospeso()) return;
         showToast('Codice accettato. Scarico i dati del team…', 'success');
         await A.runDriveSyncFlow({ forcedEngine: cfg.syncEngine, silent: false, checkMetaFirst: false });
       } catch (err) { showToast(err.message, 'error'); }
@@ -481,6 +480,6 @@
   // Per gli altri file
   Object.assign(A, {
     appendPrintBrandBlock, applyThemeAndBrand, controllaCartella, eventiDrive, eventiPreferenze, loadSettings, queueDriveFileDeletions, saveSettings,
-    updateSyncStatusUI
+    updateSyncStatusUI, usaInvito
   });
 })();

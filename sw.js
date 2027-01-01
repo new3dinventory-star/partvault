@@ -1,8 +1,8 @@
-// PartVault Studio PWA — service worker v11.6.1
+// PartVault Studio PWA — service worker v11.7.1
 // Per pubblicare un aggiornamento incrementa VERSION.
 // L'installazione scarica i file scavalcando la cache HTTP del browser (GitHub Pages
 // la tiene 10 minuti): senza { cache: 'reload' } la nuova versione partiva con file vecchi.
-const VERSION = 'pv-studio-11.6.1-app1';
+const VERSION = 'pv-studio-11.7.1-app1';
 const SHARE_CACHE = 'pv-share-incoming-v1';
 const ASSETS = [
   './',
@@ -75,6 +75,7 @@ const ASSETS = [
   './eliminati.js',
   './richieste.js',
   './invio.js',
+  './ingresso.js',
   './costi.js',
   './impostazioni.js',
   './impostazioni_vista.js',

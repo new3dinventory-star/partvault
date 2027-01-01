@@ -186,7 +186,11 @@ window.PVAccesso = (() => {
   }
   function rinnova() {
     if (!daRinnovare() || !pronto) return;
-    if (chiuso()) { if (scopo === 'avvio' || scopo === 'cliente') $('lock-subtitle').textContent = motivo(); return; }
+    if (chiuso()) {
+      if (scopo === 'porta') { A.closeModal('pwd-modal'); mostra('avvio'); } // la password c'è già: si scrive quella
+      else if (scopo === 'avvio' || scopo === 'cliente') scritte();
+      return;
+    }
     if (A.state.clientMode) return;
     if (Date.now() - entratoAlle < 60000 && !A.state.editorDirty) mostra('avvio');
     else if (Date.now() - dettoAlle > 600000) { dettoAlle = Date.now(); A.showToast(`${motivo()} Te la chiedo alla prima pausa.`, 'info'); }
@@ -249,29 +253,46 @@ window.PVAccesso = (() => {
     cliente: ['Esci dalla Vista Cliente', 'Scrivi la password per tornare all\'officina.'],
     collega: ['Collega questo dispositivo', 'Scrivi la password del team: i dati arrivano da soli.'],
     scollegato: ['Dispositivo scollegato', 'Qualcuno del team ha tolto l\'accesso a questo dispositivo. Per rientrare serve la password del team.'],
-    recupero: ['Password dimenticata', '']
+    recupero: ['Password dimenticata', ''],
+    porta: ['', ''] // nessuna password: la disegna ingresso.js
   };
 
-  function mostra(perche = 'avvio', { suAnnulla = null } = {}) {
-    scopo = perche !== 'recupero' && perche !== 'scollegato' && inSospeso() ? 'collega' : perche;
-    annulla = suAnnulla;
-    if (scopo !== 'recupero') chiudi();
+  // Un telefono rimasto al PIN deve sapere dallo script se il team ha una password, prima di dire cosa scrivere
+  let chiedendo = false;
+  function scritte() {
     let [titolo, testo] = TESTI[scopo];
     if (scopo === 'collega' && S().companyName && S().companyName !== 'PartVault Studio') titolo = S().companyName;
+    let col = 'Password';
     if (scopo === 'avvio' || scopo === 'cliente') {
       if (daRinnovare()) testo = motivo();
-      else if (conPin()) testo = 'Scrivi il PIN un\'ultima volta: poi lo sostituisci con una password.';
+      else if (conPin() && chiedendo) testo = 'Controllo la password del team…';
+      else if (conPin()) {
+        col = 'PIN';
+        testo = collegabile() ? 'Scrivi il PIN di prima: poi lo sostituisci con una password.' : 'Questo dispositivo ha ancora il PIN di prima e non è collegato al team. Scrivilo un\'ultima volta: poi entri con la password.';
+      }
     }
+    if (scopo === 'recupero') col = 'Codice';
     $('lock-title').textContent = titolo;
     $('lock-subtitle').textContent = testo;
+    $('lock-pwd-input').placeholder = col;
+    $('lock-pwd-input').setAttribute('aria-label', col);
+  }
+
+  function mostra(perche = 'avvio', { suAnnulla = null } = {}) {
+    const conCodice = perche === 'codice'; // il sito sa di che team è, ma si vuole entrare con un codice più nuovo
+    scopo = conCodice ? 'porta' : perche !== 'recupero' && perche !== 'scollegato' && inSospeso() ? 'collega' : perche;
+    annulla = suAnnulla;
+    if (scopo !== 'recupero') chiudi();
+    chiedendo = (scopo === 'avvio' || scopo === 'cliente') && conPin() && collegabile() && navigator.onLine;
     $('lock-error').textContent = '';
     const campo = $('lock-pwd-input');
     campo.value = '';
     campo.type = scopo === 'recupero' ? 'text' : 'password';
     campo.setAttribute('autocomplete', scopo === 'recupero' ? 'one-time-code' : 'current-password');
     $('lock-occhio').classList.toggle('hidden', scopo === 'recupero');
-    campo.placeholder = scopo === 'recupero' ? 'Codice' : conPin() && scopo !== 'collega' && scopo !== 'scollegato' && !passwordCambiata() ? 'PIN' : 'Password';
-    campo.setAttribute('aria-label', campo.placeholder);
+    scritte();
+    $('lock-form').classList.toggle('hidden', scopo === 'porta');
+    $('lock-porta').classList.toggle('hidden', scopo !== 'porta');
     $('lock-occhio').setAttribute('aria-pressed', 'false');
     $('lock-cancel-btn').classList.toggle('hidden', !(scopo === 'cliente' || scopo === 'recupero' || annulla));
     $('lock-dimenticata').classList.toggle('hidden', scopo === 'recupero');
@@ -279,11 +300,16 @@ window.PVAccesso = (() => {
     document.dispatchEvent(new CustomEvent('pv:bloccato')); // chi tiene accesa la fotocamera la spegne
     A.setExtensionSessionUnlocked(false);
     A.mostraRecupero(scopo === 'recupero');
-    if (scopo === 'avvio' || scopo === 'cliente') A.controllaCredenziali(true);
+    $('lock-codice').classList.toggle('hidden', scopo !== 'collega' || !!annulla);
+    if (scopo === 'porta') { A.disegnaPorta(conCodice); return; }
+    if (scopo === 'avvio' || scopo === 'cliente') {
+      Promise.race([A.controllaCredenziali(true), new Promise((r) => setTimeout(r, 6000))]).then(() => { chiedendo = false; if (chiuso() && scopo !== 'porta') scritte(); });
+    }
     if (conMouse()) setTimeout(() => { if (chiuso() && !$('lock-screen').contains(document.activeElement)) campo.focus(); }, 40);
   }
 
   function nascondi() {
+    A.spegniPorta();
     $('lock-screen').classList.add('hidden');
     $('lock-pwd-input').value = '';
     $('lock-error').textContent = '';
@@ -295,7 +321,7 @@ window.PVAccesso = (() => {
   function agganciaBlocco() {
     const fermati = new Set();
     const lucchetto = $('lock-screen');
-    const ferma = (e) => { if (e !== lucchetto && e instanceof HTMLElement && !/^(SCRIPT|STYLE|LINK|TEMPLATE)$/.test(e.tagName) && !e.inert) { e.inert = true; fermati.add(e); } };
+    const ferma = (e) => { if (e !== lucchetto && !(scopo === 'porta' && e.id === 'pwd-modal') && e instanceof HTMLElement && !/^(SCRIPT|STYLE|LINK|TEMPLATE)$/.test(e.tagName) && !e.inert) { e.inert = true; fermati.add(e); } };
     const allinea = () => {
       if (chiuso()) { [...document.body.children].forEach(ferma); if (!lucchetto.contains(document.activeElement) && document.activeElement) document.activeElement.blur(); }
       else { fermati.forEach((e) => { e.inert = false; }); fermati.clear(); }
@@ -406,7 +432,7 @@ window.PVAccesso = (() => {
       // Intanto lo script dice se la password è ancora quella: si aspetta poco, senza rete vale quella di qui
       const [buona] = await Promise.all([sospeso ? false : giusta(testo), Promise.race([A.controllaCredenziali(), new Promise((r) => setTimeout(r, 5000))])]);
       const cambiata = daRinnovare();
-      if (!cambiata && buona) { entrato(); return; }
+      if (!cambiata && buona) { entrato(); perIlTeam(testo).catch((err) => window.PVRegistro.scrivi('Accesso', err)); return; }
       if (!collegabile()) { sbagliata(); errore(conPin() ? 'PIN errato.' : 'Password errata.'); return; }
       try {
         await entraDalTeam(testo);
@@ -432,12 +458,29 @@ window.PVAccesso = (() => {
     }
   }
 
+  // Password creata prima di collegare Drive, o con uno script vecchio: gli altri dispositivi non la conoscono e chiedono
+  // ancora il PIN, o niente. Appena la si scrive qui diventa quella di tutti (v11.7).
+  async function perIlTeam(testo) {
+    if (!S().pwd || S().teamPwdAt || !DriveSync.hasBridgeConfigured(S()) || !A.titolare() || !navigator.onLine) return;
+    const info = await DriveSync.getBridgeInfo(S(), { force: true });
+    if (!info.deviceKeys || info.teamPasswordSet) return;
+    await assicuraChiave();
+    const team = await DriveSync.setTeamPassword(S(), { newAuthKey: await chiaveTeam(testo, DriveSync.parseFolderId(S().driveFolderUrl)), authKey: '', reset: '', revokeOthers: false });
+    S().teamPwdAt = S().teamPwdRemoto = String(team.passwordAt || '');
+    await A.saveSettings();
+    await A.markPendingSync();
+    aggiornaPannello();
+    A.showToast('Da adesso la password vale per tutti i dispositivi del team.', 'success');
+  }
+  const soloQui = () => !!S().pwd && !S().teamPwdAt && DriveSync.hasBridgeConfigured(S());
+
   function entrato({ messaggio = '', sync = false, invita = true } = {}) {
     try { localStorage.removeItem(ERRORI); } catch { /* memoria non disponibile */ }
     const cliente = scopo === 'cliente' || A.state.clientMode;
     nascondi();
     A.setExtensionSessionUnlocked(true);
     if (cliente) A.setClientMode(false);
+    if (invita && conPin()) { mostra('porta'); return; }
     apri();
     A.broadcastDataChanged('unlock');
     A.scrubGlobalSearchAutofill();
@@ -445,8 +488,7 @@ window.PVAccesso = (() => {
     if (sync || (!cliente && S().autoSyncEnabled !== false && DriveSync.isConfigured(S()))) A.runDriveSyncFlow({ silent: !sync, checkMetaFirst: false });
     if (sync) A.setupAutoSyncScheduler();
     A.pvNotify();
-    if (invita && conPin()) apriFinestra('crea');
-    else if (invita && !cliente && window.PVImpronta) setTimeout(() => window.PVImpronta.proponi(), 1500);
+    if (invita && !cliente && window.PVImpronta) setTimeout(() => window.PVImpronta.proponi(), 1500);
   }
 
   // Impronta digitale / Face ID: la verifica l'ha già fatta il dispositivo.
@@ -495,6 +537,7 @@ window.PVAccesso = (() => {
       Object.assign(S(), prima);
       await A.saveSettings();
       A.populateSettingsForm({ forza: true });
+      if (!protetto() || conPin()) { mostra('porta'); return; }
       apri();
       nascondi();
       A.setExtensionSessionUnlocked(true);
@@ -527,7 +570,7 @@ window.PVAccesso = (() => {
   // ---------------------------------------------------------------------------
   // Finestra della password (Impostazioni)
   // ---------------------------------------------------------------------------
-  const RIMANDA = 'pv_password_dopo';
+  const daPorta = () => chiuso() && scopo === 'porta';
   let modo = 'crea';
   let daScollegare = null;
   let nuovoRuolo = '';
@@ -564,8 +607,11 @@ window.PVAccesso = (() => {
     ['pwd-attuale', 'pwd-nuova', 'pwd-ripeti'].forEach((id) => { $(id).value = ''; $(id).type = 'password'; });
     $('pwd-errore').textContent = '';
     $('pwd-salva').textContent = f.ok;
-    $('pwd-dopo').textContent = come === 'crea' ? 'Più tardi' : 'Annulla';
+    // Dalla porta si torna alla scelta; chi è già collegato a Drive può solo crearla
+    $('pwd-dopo').textContent = daPorta() ? 'Indietro' : 'Annulla';
+    $('pwd-dopo').classList.toggle('hidden', daPorta() && DriveSync.hasBridgeConfigured(S()));
     barra();
+    if (daPorta()) $('pwd-modal').inert = false;
     A.openModal('pwd-modal');
     if (conMouse()) setTimeout(() => { if (!$('pwd-modal').contains(document.activeElement)) $(f.attuale ? 'pwd-attuale' : 'pwd-nuova').focus(); }, 40); // se si sta già scrivendo, non si tocca
   }
@@ -578,9 +624,10 @@ window.PVAccesso = (() => {
   }
 
   function chiudiFinestra() {
-    if (modo === 'crea') { try { localStorage.setItem(RIMANDA, String(Date.now())); } catch { /* si riproporrà */ } }
+    if (daPorta() && DriveSync.hasBridgeConfigured(S())) return;
     if (modo === 'recupero') ripresa = {};
     A.closeModal('pwd-modal');
+    if (!protetto() && !daPorta()) mostra('porta'); // senza password non si resta dentro
   }
 
   async function assicuraChiave() {
@@ -669,6 +716,12 @@ window.PVAccesso = (() => {
   function finito(messaggio) {
     ripresa = {};
     A.closeModal('pwd-modal');
+    if (daPorta()) {
+      nascondi();
+      A.setExtensionSessionUnlocked(true);
+      try { sessionStorage.removeItem('pv_dati_tolti'); } catch { /* memoria non disponibile */ }
+      if (S().autoSyncEnabled !== false && DriveSync.isConfigured(S())) A.runDriveSyncFlow({ silent: true, checkMetaFirst: false });
+    }
     apri();
     aggiornaPannello();
     A.pvNotify();
@@ -681,12 +734,15 @@ window.PVAccesso = (() => {
   function aggiornaPannello() {
     if (!A.state || !$('acc-stato')) return;
     A.mostraStatoRecupero();
+    A.statoSito();
     const s = S();
     A.statiImpostazioni();
     $('acc-stato').textContent = s.pwd
       ? (s.teamPwdAt ? 'Attiva per tutto il team' : 'Attiva su questo dispositivo') + `, dal ${new Date(s.teamPwdAt || s.pwd.dal).toLocaleDateString('it-IT', { day: 'numeric', month: 'long', year: 'numeric' })}.`
       : conPin() ? 'Usi ancora il PIN: sostituiscilo con una password.' : 'Nessuna password: chiunque apra PartVault qui vede tutto.';
-    $('btn-password').textContent = s.pwd ? 'Cambia password' : 'Crea password';
+    if (soloQui()) $('acc-stato').textContent = 'Vale solo su questo dispositivo: gli altri non la conoscono. Attivala per tutto il team.';
+    $('acc-stato').classList.toggle('acc-manca', soloQui());
+    $('btn-password').textContent = soloQui() ? 'Attiva per il team' : s.pwd ? 'Cambia password' : 'Crea password';
     $('s-chiedi-password').value = String(minuti());
     $('s-chiedi-password').disabled = !protetto();
   }
@@ -822,7 +878,7 @@ window.PVAccesso = (() => {
     $('pwd-form').addEventListener('submit', salvaFinestra);
     $('pwd-dopo').addEventListener('click', chiudiFinestra);
     $('pwd-nuova').addEventListener('input', barra);
-    $('btn-password').addEventListener('click', () => apriFinestra(S().pwd ? 'cambia' : 'crea'));
+    $('btn-password').addEventListener('click', () => apriFinestra(soloQui() ? 'attiva' : S().pwd ? 'cambia' : 'crea'));
     $('btn-scollega-altri').addEventListener('click', () => apriFinestra('scollega'));
     $('s-chiedi-password').addEventListener('change', async (e) => {
       S().chiediPassword = Number(e.target.value);
@@ -835,6 +891,7 @@ window.PVAccesso = (() => {
     });
     setInterval(controlla, 15000);
     window.addEventListener('pv:dispositivo-scollegato', (e) => { scollegato(!!(e.detail && e.detail.cancella)); });
+    window.addEventListener('storage', (e) => { if (e.key === CHIAVE && daPorta()) location.reload(); }); // la password l'ha creata un'altra scheda
     window.addEventListener('pv:password-cambiata', (e) => { if (S().teamPwdRemoto === e.detail.at) rinnova(); else passwordDelTeam(e.detail.at); });
   }
 
@@ -842,19 +899,9 @@ window.PVAccesso = (() => {
   function avvio(giaSbloccato) {
     pronto = true;
     if (inSospeso() || ((!giaSbloccato || daRinnovare()) && scaduto())) { mostra('avvio'); return true; }
+    if (!protetto()) { mostra('porta'); A.controllaCredenziali(true); return true; }
     apri();
     A.controllaCredenziali(true);
-    if (protetto()) return false;
-    try {
-      if (sessionStorage.getItem('pv_dati_tolti')) {
-        sessionStorage.removeItem('pv_dati_tolti');
-        A.showConfirm({ title: 'Dispositivo scollegato', message: 'Questo dispositivo è stato scollegato dal team e i dati di PartVault sono stati tolti da qui. Per rientrare servono un invito e la password del team.', okText: 'Ho capito', hideCancel: true, danger: false });
-        return false;
-      }
-    } catch { /* memoria non disponibile */ }
-    let dopo = 0;
-    try { dopo = Number(localStorage.getItem(RIMANDA)) || 0; } catch { /* si propone di nuovo */ }
-    if (Date.now() - dopo > 7 * 86400000) apriFinestra('crea');
     return false;
   }
 
@@ -864,7 +911,7 @@ window.PVAccesso = (() => {
   }
 
   return {
-    adatta, daCatalogo, avvio, collegaPulsanti, daAltraScheda, dopoSync, mostraDispositivi, aggiornaPannello, chiudiFinestra,
+    adatta, apriFinestra, conPin, soloQui, daCatalogo, avvio, collegaPulsanti, daAltraScheda, dopoSync, mostraDispositivi, aggiornaPannello, chiudiFinestra,
     chiaveTeam, mostra, blocca, collega, vistaCliente, esciDaCliente, rientra, rinnova, passwordDelTeam, recuperaConChiave, riprendi, giusta, sbagliata, errore, collegabile, entraConImpronta, improntaValida, improntaAttuale,
     protetto, inSospeso, difetto, robustezza, pbkdf2, pbkdf2Js
   };

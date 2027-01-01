@@ -448,6 +448,15 @@
       <li><strong>${esc(l.name)}</strong><span>${l.jobs.length ? `${l.jobs.length} in coda, libera ${esc(fmtEnd(l.end))}` : 'Libera ora'}</span></li>`).join('')}</ul>${orarioNota(d)}</section>`;
   }
 
+  // Solo al Titolare, finché team_config.js non è sul sito (ingresso.js)
+  function sitoCard() {
+    return window.PVSito && window.PVSito.aperto() ? `<section class="pv-dash-card pv-dash-covers">
+      <h3>Chiudi il sito sul tuo archivio</h3>
+      <p>Scarica <code>team_config.js</code> e caricalo sul sito, accanto a <code>index.html</code>. Da quel momento si entra solo nel tuo archivio e solo con la password del team.</p>
+      <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;"><button type="button" class="btn btn-primary" data-go="sito">Scarica il file</button></div>
+    </section>` : '';
+  }
+
   function prezziCard() {
     const n = window.PVPrezzi ? window.PVPrezzi.daRivedere().length : 0;
     return n ? `<section class="pv-dash-card pv-dash-covers">
@@ -556,7 +565,7 @@
       ${scena.piatti}
       <div class="pv-dash-col pv-adesso">
         ${rowsRichieste(richieste)}
-        ${prezziCard()}
+        ${sitoCard()}${prezziCard()}
         ${rowsReady(pronti)}
         ${urgentCard}
         ${scena.poi}
@@ -587,7 +596,7 @@
       <div class="pv-dash-grid">
         <div class="pv-dash-col">
           ${rowsRichieste(richieste)}
-          ${prezziCard()}
+          ${sitoCard()}${prezziCard()}
           ${urgentCard}
           ${rowsReady(pronti)}
           <section class="pv-dash-card pv-dash-wide">
@@ -668,6 +677,7 @@
   function go(target) {
     const A = window.PVApp;
     if (target === 'filaments') { A.vaiMagazzino('bobine', 'reorder'); return; }
+    if (target === 'sito') { document.getElementById('btn-export-team-config').click(); return; }
     if (target === 'prezzi') { window.PVPrezzi.apri(); return; }
     if (target === 'ore') {
       A.switchView('settings');

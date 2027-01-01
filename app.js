@@ -1564,6 +1564,7 @@
     A.eventiRichieste();
     A.eventiInvio();
     A.eventiPrezzi();
+    A.eventiIngresso();
     eventiOrdini();
     eventiModuloOrdine();
     eventiRiga();

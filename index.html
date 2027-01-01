@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="robots" content="noindex, nofollow, noarchive">
   <title>PartVault Studio — officina 3D</title>
   <meta name="theme-color" content="#0C1824">
   <meta name="description" content="PartVault Studio: catalogo ricambi, bobine e coda di stampa dell'officina 3D, sincronizzati con Google Drive.">
@@ -24,14 +25,14 @@
   <meta name="format-detection" content="telephone=no">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://accounts.google.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' blob:; worker-src 'self' blob:; frame-src 'self' https://accounts.google.com; connect-src 'self' blob: data: https://script.google.com https://script.googleusercontent.com https://www.googleapis.com https://accounts.google.com https://generativelanguage.googleapis.com https://donkie.github.io https://world.openproductsfacts.org https://api.upcitemdb.com; object-src 'none'; base-uri 'self'; form-action 'self'">
   <link rel="preload" href="fonts/Archivo-Variable.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="app.css?v=11.6.1">
-  <link rel="stylesheet" href="look.css?v=11.6.1" media="screen">
-  <link rel="stylesheet" href="sezioni.css?v=11.6.1" media="screen">
-  <link rel="stylesheet" href="telefono.css?v=11.6.1" media="screen">
-  <link rel="stylesheet" href="computer.css?v=11.6.1" media="screen">
-  <link rel="stylesheet" href="impostazioni.css?v=11.6.1" media="screen">
-  <link rel="stylesheet" href="vetrina.css?v=11.6.1" media="screen">
-  <link rel="stylesheet" href="print.css?v=11.6.1" media="print">
+  <link rel="stylesheet" href="app.css?v=11.7.1">
+  <link rel="stylesheet" href="look.css?v=11.7.1" media="screen">
+  <link rel="stylesheet" href="sezioni.css?v=11.7.1" media="screen">
+  <link rel="stylesheet" href="telefono.css?v=11.7.1" media="screen">
+  <link rel="stylesheet" href="computer.css?v=11.7.1" media="screen">
+  <link rel="stylesheet" href="impostazioni.css?v=11.7.1" media="screen">
+  <link rel="stylesheet" href="vetrina.css?v=11.7.1" media="screen">
+  <link rel="stylesheet" href="print.css?v=11.7.1" media="print">
 </head>
 <body class="is-pwa">
 
@@ -62,7 +63,24 @@
         </button>
         <button type="button" id="lock-cancel-btn" class="btn hidden" style="width:100%; margin-top:8px;">Annulla</button>
         <button type="button" id="lock-dimenticata" class="lock-link">Password dimenticata?</button>
+        <button type="button" id="lock-codice" class="lock-link hidden">Ho un codice</button>
       </form>
+      <!-- Senza password non si entra, nemmeno su un dispositivo vuoto (ingresso.js) -->
+      <div id="lock-porta" class="lock-porta hidden">
+        <div id="porta-scelta">
+          <button type="button" id="porta-ho" class="btn porta-voce"><strong>Ho già un archivio</strong><small>Su un altro telefono o su un computer</small></button>
+          <button type="button" id="porta-nuovo" class="btn porta-voce"><strong>Comincio da zero</strong><small>Crei la password e sei dentro</small></button>
+        </div>
+        <form id="porta-entra" class="hidden" novalidate>
+          <div id="porta-occhio" class="porta-occhio hidden"><video id="porta-video" playsinline muted></video></div>
+          <button type="button" id="porta-inquadra" class="btn btn-primary">Inquadra il codice</button>
+          <input id="porta-codice" type="text" placeholder="Oppure incolla il link o il codice" aria-label="Link o codice" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-describedby="porta-errore">
+          <div id="porta-errore" class="lock-error" role="alert"></div>
+          <button type="submit" id="porta-vai" class="btn">Continua</button>
+          <details><summary>Dove trovo il codice?</summary><p>Dove PartVault funziona già: <em>Impostazioni → Accesso → Aggiungi un dispositivo</em>. Poi ti serve la password del team.</p></details>
+          <button type="button" id="porta-indietro" class="lock-link">Indietro</button>
+        </form>
+      </div>
     </div>
   </div>
 
@@ -78,7 +96,7 @@
         <div class="sidebar-brand-text" style="min-width:0; flex:1;">
           <div class="brand-name" id="brand-name-display">PartVault Studio</div>
           <div class="brand-meta">
-            <span class="ver-pill">v11.6.1</span>
+            <span class="ver-pill">v11.7.1</span>
             <span id="sidebar-operator-label" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">Operatore</span>
           </div>
         </div>
@@ -873,9 +891,9 @@
 
             <section class="imp-carta" id="drv-invito" data-cerca="collega entra team collega dispositivo nuovo PVTEAM" data-titolo="Entra con un codice invito">
               <h3>Il tuo team usa già PartVault?</h3>
-              <p class="imp-sotto">Incolla il codice invito che ti ha mandato un collega, poi scrivi la password del team. Non serve altro.</p>
+              <p class="imp-sotto">Incolla il link o il codice che ti ha mandato un collega, poi scrivi la password del team. Non serve altro.</p>
               <div class="input-row">
-                <input id="s-invite-code-input" class="form-control" type="text" placeholder="PVTEAM-1-…" aria-label="Codice invito" autocomplete="off" spellcheck="false">
+                <input id="s-invite-code-input" class="form-control" type="text" placeholder="Link o codice" aria-label="Link o codice" autocomplete="off" spellcheck="false">
                 <button type="button" id="btn-apply-invite" class="btn btn-primary">Entra</button>
               </div>
             </section>
@@ -985,14 +1003,13 @@
                 <button type="button" id="btn-scollega-altri" class="btn hidden">Scollega tutti gli altri</button>
               </div>
               <div class="imp-riga" data-cerca="collega invita persona nuovo telefono computer codice PVTEAM">
-                <div class="imp-testo"><strong>Aggiungi un dispositivo</strong><p>Copia il codice e mandalo. Chi lo riceve lo incolla in Impostazioni, Google Drive, e scrive la password del team.</p></div>
-                <button type="button" id="btn-copy-invite" class="btn">Copia il codice invito</button>
+                <div class="imp-testo"><strong>Aggiungi un dispositivo</strong><p>Un telefono nuovo, un collega, o uno di prima rimasto vuoto: inquadra un codice e scrive la password del team.</p></div>
+                <button type="button" id="btn-aggiungi-dispositivo" class="btn">Mostra il codice</button>
               </div>
-              <details class="imp-piega" data-cerca="sito github zero setup team_config password" data-titolo="Entrare dal sito senza codice">
-                <summary>Entrare dal sito senza codice</summary>
-                <p>Scarica <code>team_config.js</code> e caricalo sul tuo sito al posto di quello che c'è. Da lì chiunque abbia la password del team entra subito. Il file non contiene chiavi.</p>
+              <div class="imp-riga" data-cerca="sito github team_config password cache svuotata privato estranei altri usano">
+                <div class="imp-testo"><strong>Chiudere il sito sul tuo archivio</strong><p id="sito-stato"></p></div>
                 <button type="button" id="btn-export-team-config" class="btn">Scarica team_config.js</button>
-              </details>
+              </div>
             </section>
           </div>
 
@@ -3175,10 +3192,30 @@
           <p id="pwd-errore" class="pwd-errore" role="alert"></p>
         </div>
         <div class="modal-footer" style="justify-content:flex-end;">
-          <button type="button" id="pwd-dopo" class="btn">Più tardi</button>
+          <button type="button" id="pwd-dopo" class="btn">Annulla</button>
           <button type="submit" id="pwd-salva" class="btn btn-primary">Crea password</button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- Far entrare un altro dispositivo (ingresso.js) -->
+  <div id="disp-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="disp-titolo">
+    <div class="modal modal-sm" style="max-width:420px;">
+      <div class="modal-header"><h3 class="modal-title" id="disp-titolo">Aggiungi un dispositivo</h3><button type="button" class="modal-close" data-close-modal="disp-modal" aria-label="Chiudi">×</button></div>
+      <div class="modal-body">
+        <div id="disp-qr" class="disp-qr"></div>
+        <ol class="disp-passi">
+          <li>Sul dispositivo nuovo apri PartVault.</li>
+          <li>Inquadra questo codice. Su un computer incolla il link.</li>
+          <li>Scrivi la password del team. Quando il sito è chiuso sul tuo archivio, la chiede subito: il codice non serve.</li>
+        </ol>
+        <p class="form-hint">Il codice non contiene la password né chiavi: da solo non apre niente.</p>
+      </div>
+      <div class="modal-footer" style="justify-content:flex-end;">
+        <button type="button" id="btn-disp-codice" class="btn">Copia il codice</button>
+        <button type="button" id="btn-disp-link" class="btn btn-primary">Copia il link</button>
+      </div>
     </div>
   </div>
 
@@ -3376,68 +3413,69 @@
   <div id="toast-container" class="toast-container"></div>
 
   <!-- External MV3 Scripts -->
-  <script defer src="registro.js?v=11.6.1"></script>
-  <script defer src="platform.js?v=11.6.1"></script>
-  <script defer src="db.js?v=11.6.1"></script>
-  <script defer src="combobox.js?v=11.6.1"></script>
-  <script defer src="parser3mf.js?v=11.6.1"></script>
-  <script defer src="viewer3d.js?v=11.6.1"></script>
-  <script defer src="giro.js?v=11.6.1"></script>
-  <script defer src="resa3d.js?v=11.6.1"></script>
-  <script defer src="qrcode.js?v=11.6.1"></script>
-  <script defer src="fuzzy_search.js?v=11.6.1"></script>
-  <script defer src="movimenti.js?v=11.6.1"></script>
-  <script defer src="sigle.js?v=11.6.1"></script>
-  <script defer src="conti_ordini.js?v=11.6.1"></script>
-  <script defer src="attrezzi.js?v=11.6.1"></script>
-  <script defer src="pezzi_ricette.js?v=11.6.1"></script>
-  <script defer src="piatti.js?v=11.6.1"></script>
-  <script defer src="sync_merge.js?v=11.6.1"></script>
-  <script defer src="drive_sync.js?v=11.6.1"></script>
-  <script defer src="drive_archivio.js?v=11.6.1"></script>
-  <script defer src="spool_codes.js?v=11.6.1"></script>
-  <script defer src="spoolmandb.js?v=11.6.1"></script>
-  <script defer src="team_config.js?v=11.6.1"></script>
-  <script defer src="accesso.js?v=11.6.1"></script>
-  <script defer src="moto.js?v=11.6.1"></script>
-  <script defer src="base.js?v=11.6.1"></script>
-  <script defer src="stampanti.js?v=11.6.1"></script>
-  <script defer src="studio3d.js?v=11.6.1"></script>
-  <script defer src="documenti.js?v=11.6.1"></script>
-  <script defer src="ricambi.js?v=11.6.1"></script>
-  <script defer src="ordini.js?v=11.6.1"></script>
-  <script defer src="ordini_vista.js?v=11.6.1"></script>
-  <script defer src="ordine_modulo.js?v=11.6.1"></script>
-  <script defer src="filamenti.js?v=11.6.1"></script>
-  <script defer src="magazzino_vista.js?v=11.6.1"></script>
-  <script defer src="archivio.js?v=11.6.1"></script>
-  <script defer src="scheda.js?v=11.6.1"></script>
-  <script defer src="comandi.js?v=11.6.1"></script>
-  <script defer src="eliminati.js?v=11.6.1"></script>
-  <script defer src="richieste.js?v=11.6.1"></script>
-  <script defer src="invio.js?v=11.6.1"></script>
-  <script defer src="costi.js?v=11.6.1"></script>
-  <script defer src="allinea.js?v=11.6.1"></script>
-  <script defer src="recupero.js?v=11.6.1"></script>
-  <script defer src="inquadra.js?v=11.6.1"></script>
-  <script defer src="impostazioni.js?v=11.6.1"></script>
-  <script defer src="impostazioni_vista.js?v=11.6.1"></script>
-  <script defer src="app.js?v=11.6.1"></script>
-  <script defer src="magazzino.js?v=11.6.1"></script>
-  <script defer src="pezzi.js?v=11.6.1"></script>
-  <script defer src="copie.js?v=11.6.1"></script>
-  <script defer src="copia_pc.js?v=11.6.1"></script>
+  <script defer src="registro.js?v=11.7.1"></script>
+  <script defer src="platform.js?v=11.7.1"></script>
+  <script defer src="db.js?v=11.7.1"></script>
+  <script defer src="combobox.js?v=11.7.1"></script>
+  <script defer src="parser3mf.js?v=11.7.1"></script>
+  <script defer src="viewer3d.js?v=11.7.1"></script>
+  <script defer src="giro.js?v=11.7.1"></script>
+  <script defer src="resa3d.js?v=11.7.1"></script>
+  <script defer src="qrcode.js?v=11.7.1"></script>
+  <script defer src="fuzzy_search.js?v=11.7.1"></script>
+  <script defer src="movimenti.js?v=11.7.1"></script>
+  <script defer src="sigle.js?v=11.7.1"></script>
+  <script defer src="conti_ordini.js?v=11.7.1"></script>
+  <script defer src="attrezzi.js?v=11.7.1"></script>
+  <script defer src="pezzi_ricette.js?v=11.7.1"></script>
+  <script defer src="piatti.js?v=11.7.1"></script>
+  <script defer src="sync_merge.js?v=11.7.1"></script>
+  <script defer src="drive_sync.js?v=11.7.1"></script>
+  <script defer src="drive_archivio.js?v=11.7.1"></script>
+  <script defer src="spool_codes.js?v=11.7.1"></script>
+  <script defer src="spoolmandb.js?v=11.7.1"></script>
+  <script defer src="team_config.js?v=11.7.1"></script>
+  <script defer src="accesso.js?v=11.7.1"></script>
+  <script defer src="moto.js?v=11.7.1"></script>
+  <script defer src="base.js?v=11.7.1"></script>
+  <script defer src="stampanti.js?v=11.7.1"></script>
+  <script defer src="studio3d.js?v=11.7.1"></script>
+  <script defer src="documenti.js?v=11.7.1"></script>
+  <script defer src="ricambi.js?v=11.7.1"></script>
+  <script defer src="ordini.js?v=11.7.1"></script>
+  <script defer src="ordini_vista.js?v=11.7.1"></script>
+  <script defer src="ordine_modulo.js?v=11.7.1"></script>
+  <script defer src="filamenti.js?v=11.7.1"></script>
+  <script defer src="magazzino_vista.js?v=11.7.1"></script>
+  <script defer src="archivio.js?v=11.7.1"></script>
+  <script defer src="scheda.js?v=11.7.1"></script>
+  <script defer src="comandi.js?v=11.7.1"></script>
+  <script defer src="eliminati.js?v=11.7.1"></script>
+  <script defer src="richieste.js?v=11.7.1"></script>
+  <script defer src="invio.js?v=11.7.1"></script>
+  <script defer src="ingresso.js?v=11.7.1"></script>
+  <script defer src="costi.js?v=11.7.1"></script>
+  <script defer src="allinea.js?v=11.7.1"></script>
+  <script defer src="recupero.js?v=11.7.1"></script>
+  <script defer src="inquadra.js?v=11.7.1"></script>
+  <script defer src="impostazioni.js?v=11.7.1"></script>
+  <script defer src="impostazioni_vista.js?v=11.7.1"></script>
+  <script defer src="app.js?v=11.7.1"></script>
+  <script defer src="magazzino.js?v=11.7.1"></script>
+  <script defer src="pezzi.js?v=11.7.1"></script>
+  <script defer src="copie.js?v=11.7.1"></script>
+  <script defer src="copia_pc.js?v=11.7.1"></script>
   <!-- v9.3.13 Instant App: qr_decoder, barcode1d, color_matcher, spool_recognizer, client_card_share caricati on-demand da PVLazy -->
-  <script defer src="indietro.js?v=11.6.1"></script>
-  <script defer src="pwa.js?v=11.6.1"></script>
-  <script defer src="layout_v8.js?v=11.6.1"></script>
-  <script defer src="bambu_bridge.js?v=11.6.1"></script>
-  <script defer src="updater.js?v=11.6.1"></script>
-  <script defer src="dashboard.js?v=11.6.1"></script>
-  <script defer src="immagini.js?v=11.6.1"></script>
-  <script defer src="vetrina.js?v=11.6.1"></script>
-  <script defer src="showroom.js?v=11.6.1"></script>
-  <script defer src="motion.js?v=11.6.1"></script>
-  <script defer src="computer.js?v=11.6.1"></script>
+  <script defer src="indietro.js?v=11.7.1"></script>
+  <script defer src="pwa.js?v=11.7.1"></script>
+  <script defer src="layout_v8.js?v=11.7.1"></script>
+  <script defer src="bambu_bridge.js?v=11.7.1"></script>
+  <script defer src="updater.js?v=11.7.1"></script>
+  <script defer src="dashboard.js?v=11.7.1"></script>
+  <script defer src="immagini.js?v=11.7.1"></script>
+  <script defer src="vetrina.js?v=11.7.1"></script>
+  <script defer src="showroom.js?v=11.7.1"></script>
+  <script defer src="motion.js?v=11.7.1"></script>
+  <script defer src="computer.js?v=11.7.1"></script>
 </body>
 </html>

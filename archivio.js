@@ -705,7 +705,7 @@
     };
     return {
       app: 'PartVault',
-      version: '11.6.1',
+      version: '11.7.1',
       format,
       exportedAt: new Date().toISOString(),
       studioPrefs,

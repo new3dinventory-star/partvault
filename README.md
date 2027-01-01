@@ -6,14 +6,24 @@ Funziona su telefono, tablet e computer, anche senza rete. I dati stanno sul dis
 
 Le novità di ogni versione sono nel [CHANGELOG](CHANGELOG.md).
 
-## Si parte in tre passi
+## Solo per te e per chi decidi tu
+
+PartVault è un'app privata. Un dispositivo vuoto non può cominciare un archivio suo: entra solo nel tuo, con il codice di un dispositivo già dentro e la password del team.
+
+**Chiudi il sito, una volta sola:** sul dispositivo Titolare apri *Impostazioni → Accesso → Chiudere il sito sul tuo archivio*, scarica `team_config.js` e caricalo accanto a `index.html`. Da quel momento chi apre l'indirizzo trova soltanto la richiesta della password del team, e un codice di un altro archivio viene rifiutato. Vale anche per l'app desktop, se il file è nel repository quando crei l'installer.
+
+**Cosa questo non può impedire.** I file di un sito pubblico si possono scaricare: chi sa programmare può farsene una copia e modificarla per sé. Non vedrebbe comunque niente di tuo, perché i dati li dà solo lo script Google a chi ha la password. Per chiudere anche i file serve un servizio che chieda di identificarsi prima di mostrare il sito.
+
+## Si parte in quattro passi
 
 1. **Metti i file online.** Crea un repository su GitHub, carica tutto il contenuto di questa cartella e attiva *Settings → Pages*. L'app è all'indirizzo che ti dà GitHub.
    Dal browser GitHub accetta al massimo 100 file per volta e qui sono di più: carica prima i file sciolti, poi le cartelle.
-2. **Installala.** Apri l'indirizzo e scegli *Installa* (Chrome, Edge, Android) oppure *Condividi → Aggiungi a Home* (iPhone, iPad).
-3. **Crea la password** quando l'app te la propone.
-
-Per usarla da solo basta questo.
+2. **Di' che sei tu.** Solo per il primo avvio, crea nel repository un file `team_config.js` con dentro questa riga:
+   ```js
+   const TEAM_CONFIG = { prima: true };
+   ```
+3. **Crea la password.** Apri l'indirizzo, scegli *Installa* (Chrome, Edge, Android) oppure *Condividi → Aggiungi a Home* (iPhone, iPad), e premi *Comincio da zero*.
+4. **Togli quella riga.** Se colleghi Google Drive, sostituisci il file con quello vero, come scritto sopra. Se usi PartVault su un dispositivo solo, eliminalo.
 
 ## Lavorare in più persone
 
@@ -27,7 +37,9 @@ Serve una cartella di Google Drive e uno script gratuito che fa da ponte.
 6. In *Impostazioni → Accesso* crea la password: da ora vale per tutto il team.
 7. Subito dopo l'app ti propone il **recupero**: un'email per il codice e 8 codici di riserva da stampare. Fallo adesso, quando la password la ricordi.
 
-**Aggiungere un collega o un dispositivo:** in *Impostazioni → Accesso* premi *Copia il codice invito* e mandalo. Chi lo riceve lo incolla in *Impostazioni → Google Drive*. Oppure, una volta per tutte, scarica `team_config.js` e caricalo sul sito. In tutti e due i casi si scrive la password del team, che va detta a parte.
+**Aggiungere un collega o un dispositivo**, o far rientrare un telefono a cui si sono cancellati i dati: in *Impostazioni → Accesso → Aggiungi un dispositivo* compare un codice QR. Sull'altro si apre PartVault, si inquadra il codice e si scrive la password del team. Su un computer si incolla il link. Su iPhone inquadralo da PartVault, non dalla fotocamera: quella apre Safari, che ha una memoria separata dall'app sulla Home.
+
+Con `team_config.js` sul sito il codice non serve: basta la password del team, anche a browser appena pulito.
 
 **Togliere un collega:** *Impostazioni → Accesso → Scollega*. Per sicurezza cambia anche la password. Con *Cancella anche i dati* il suo dispositivo si svuota alla prima volta che si riapre con internet.
 
@@ -76,12 +88,12 @@ Le richieste dei clienti arrivano in cima agli *Ordini*.
 
 ## Aggiornare
 
-> **Non sovrascrivere `team_config.js` e `catalogo_config.js`** se li hai personalizzati: quelli in questo archivio sono vuoti.
+> `team_config.js` e `catalogo_config.js` sono i file del tuo sito e dalla 11.7 non sono più in questo archivio. Se li hai già caricati, lasciali dove sono.
 
 1. Carica i file nuovi sul repository. I dispositivi mostrano *Nuova versione pronta*.
 2. Se il CHANGELOG dice che lo script Google va ripubblicato: copialo di nuovo da *Impostazioni → Google Drive*, incollalo al posto di quello vecchio, riscrivi `SECRET_KEY` e gli altri valori che avevi messo a mano (dalla 11.0 lo script li ricorda e non serve più), poi *Gestisci deployment → Modifica → Nuova versione*. L'indirizzo resta lo stesso.
 
-**Dalla 11.4.1, dalla 11.5 o dalla 11.6.0 alla 11.6.1:** carica i file. Lo script Google non cambia. Aggiorna tutti i dispositivi Titolari: uno rimasto indietro, cambiando un'impostazione comune, riporta anche le altre a come le aveva lui. Poi guarda in Dashboard se ci sono *prezzi da controllare*.
+**Dalla 11.4.1 o successive alla 11.7.1:** carica i file. Lo script Google non cambia. Aggiorna tutti i dispositivi Titolari: uno rimasto indietro, cambiando un'impostazione comune, riporta anche le altre a come le aveva lui. Poi guarda in Dashboard se ci sono *prezzi da controllare*.
 
 **Dalla 11.3.1 o dalla 11.4.0 alla 11.4.1 o successive:** carica i file e ripubblica lo script Google, con i passi qui sotto. Finché non lo fai tutto continua a funzionare: cambia solo quali email di allarme partono.
 
@@ -183,6 +195,7 @@ cd src-tauri && cargo test        # la parte desktop
 | `base.js` | stato e funzioni comuni. In cima spiega come si parlano i file |
 | `ordini.js` `ordini_vista.js` `ordine_modulo.js` `magazzino_vista.js` `filamenti.js` `ricambi.js` `scheda.js` `stampanti.js` `archivio.js` `documenti.js` `studio3d.js` `comandi.js` `impostazioni.js` `impostazioni_vista.js` | una parte dell'app ciascuno |
 | `app.js` | avvio, navigazione e sincronizzazione |
+| `ingresso.js` | dispositivo nuovo o svuotato, codice QR per aggiungerne uno |
 | `accesso.js` `indietro.js` `registro.js` | password e blocco, tasto Indietro, registro dei problemi |
 | `allinea.js` `recupero.js` | dispositivi allineati a password e script, password dimenticata |
 | `inquadra.js` | la scheda breve dopo aver inquadrato un'etichetta |

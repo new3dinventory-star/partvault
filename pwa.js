@@ -1,4 +1,4 @@
-// PartVault Studio v11.6.1 — Desktop App (Tauri v2), Orders Redesign & Instant PWA
+// PartVault Studio v11.7.1 — Desktop App (Tauri v2), Orders Redesign & Instant PWA
 // Non modifica app.js: mantiene 100% compatibilità con l'estensione Chrome.
 // Novità v4.3.7-app:
 //  - Condivisione nativa Foto + Scheda su WhatsApp (navigator.share con File)

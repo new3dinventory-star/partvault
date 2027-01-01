@@ -119,7 +119,7 @@
     const vecchio = versioneScript && !versioneScript.upToDate;
     di('drive', !collegato() ? 'Non collegato' : vecchio ? 'Script da aggiornare' : s.lastSyncAt ? `Aggiornato ${quando(s.lastSyncAt)}` : 'Collegato', !collegato() || vecchio);
     const senzaRecupero = state.recupero && !state.recupero.email && !state.recupero.codici && A.titolare();
-    di('accesso', !s.pwd ? (Accesso.protetto() ? 'PIN da sostituire' : 'Nessuna password') : senzaRecupero ? 'Recupero da impostare' : 'Password attiva', !s.pwd || senzaRecupero);
+    di('accesso', !s.pwd ? (Accesso.protetto() ? 'PIN da sostituire' : 'Nessuna password') : Accesso.soloQui() ? 'Password solo qui' : A.sitoAperto() ? 'Sito da chiudere' : senzaRecupero ? 'Recupero da impostare' : 'Password attiva', !s.pwd || Accesso.soloQui() || A.sitoAperto() || senzaRecupero);
     const spente = s.copieAutomatiche === false;
     di('copie', spente ? 'Spente' : s.ultimaCopiaAuto ? `Ultima ${quando(s.ultimaCopiaAuto, false)}` : 'Ancora nessuna', spente);
     di('dispositivo', [getDeviceLabel(), s.operatorName && !/^Operatore/.test(s.operatorName) ? s.operatorName : ''].filter(Boolean).join(', '));

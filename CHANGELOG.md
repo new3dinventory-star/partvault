@@ -4,6 +4,43 @@ Le versioni, dalla più recente. Come si installa e si aggiorna è nel [README](
 
 ---
 
+# PartVault Studio v11.7.1: un'app privata
+
+## Novità v11.7.1 (script Google: **non cambia**, resta il `v11.4.1`)
+
+- **Nessun altro può usarla per sé.** La 11.7.0 offriva *Comincio da zero* a chiunque aprisse l'indirizzo. Ora un dispositivo vuoto legge *App privata* ed entra solo con il codice di un dispositivo già autorizzato e la password del team.
+- **Il sito si chiude sul tuo archivio.** Con `team_config.js` caricato si arriva direttamente alla password del team, e un codice di un altro archivio viene rifiutato. Finché il file manca, il Titolare lo legge in Dashboard e in *Accesso*, con il pulsante per scaricarlo.
+- Se l'indirizzo scritto sul sito è vecchio, dalla schermata della password si entra con *Ho un codice*.
+- Un archivio nuovo lo può cominciare solo chi ha in mano il sito, scrivendo `{ prima: true }` in `team_config.js` (vedi README).
+- L'app chiede ai motori di ricerca di non elencarla, e c'è un `LICENZA.txt` che ne riserva l'uso.
+
+---
+
+# PartVault Studio v11.7.0: senza password non si entra
+
+## Novità v11.7.0 (script Google: **non cambia**, resta il `v11.4.1`)
+
+**Un dispositivo vuoto non fa più entrare**
+- Aprendo PartVault su un telefono nuovo, o dopo aver pulito i dati del browser, bastava premere *Più tardi* per essere dentro, anche se vuota. Ora si sceglie: **Ho già un archivio** (codice e password del team) oppure **Comincio da zero** (si crea la password). *Più tardi* non c'è più.
+- Vale anche per chi usava l'app senza password: alla prima apertura la crea. I dati restano dove sono.
+
+**Rientrare in pochi secondi**
+- *Impostazioni → Accesso → Aggiungi un dispositivo* mostra un **codice QR**. Il telefono nuovo lo inquadra, si scrive la password del team e i dati arrivano da soli. Su un computer si incolla il link.
+- Il codice non contiene chiavi né password. I codici `PVTEAM-1` di prima valgono ancora.
+- **Con `team_config.js` sul sito non serve nemmeno il codice**: dopo una pulizia del browser si chiede subito la password del team. La pagina *Accesso* ora dice se il sito è a posto.
+
+**Basta con il PIN**
+- Un telefono fermo al vecchio PIN mostrava "PIN" nel campo anche quando il team aveva già una password. Ora chiede prima allo script che cosa vale, poi dice che cosa scrivere.
+- Se la password era stata creata senza Drive collegato, o con uno script vecchio, la conosceva solo quel dispositivo e gli altri continuavano a chiedere il PIN. Ora *Accesso* lo segnala in arancione, e appena la scrivi diventa quella di tutti.
+
+**Aggiornare è più semplice**
+- `team_config.js` e `catalogo_config.js` **non sono più nell'archivio**: carichi tutto senza il rischio di cancellare i tuoi.
+
+**Per chi modifica il codice**
+- File nuovo: `ingresso.js`. Prove nuove: `tests/e2e_ingresso.js`.
+
+---
+
 # PartVault Studio v11.6.1: costi, due Titolari, testo che non si perde
 
 ## Novità v11.6.1 (script Google: **non cambia**, resta il `v11.4.1`)

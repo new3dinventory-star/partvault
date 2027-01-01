@@ -1204,6 +1204,41 @@ html[data-theme="dark"] .cmd-dialog{background:linear-gradient(180deg,#182C3E,#1
 @media (max-width:400px){.rec-lista{gap:6px 14px;padding:14px 10px 14px 30px;font-size:14px;letter-spacing:0}}
 .rec-lista li::marker{color:var(--text-muted);font-weight:500;font-size:13px}
 .acc-dispositivi li small.acc-manca{color:var(--warning);font-weight:560}
+
+/* la porta: dispositivo nuovo o svuotato, oppure senza password (v11.7) */
+.lock-porta #porta-scelta,.lock-porta form{display:grid;gap:10px}
+.lock-porta .hidden{display:none !important}
+html body .lock-screen .lock-porta .porta-voce{display:grid;gap:3px;justify-items:start;justify-content:start;align-content:center;width:100%;min-height:72px;padding:14px 20px;border-radius:20px;text-align:left;white-space:normal}
+.porta-voce strong{font-size:16.5px;font-weight:640;line-height:1.25}
+.porta-voce small{font-size:14px;font-weight:480;line-height:1.35;opacity:.78}
+.lock-porta form .btn{width:100%;min-height:50px;font-size:15.5px}
+.lock-screen #porta-codice{width:100%;height:56px;padding:0 18px;border:0;border-radius:18px;background:rgba(4,10,18,.55);color:#fff;font:520 16px/1 var(--font);outline:none;box-shadow:inset 0 0 0 1px rgba(220,232,242,.16);text-overflow:ellipsis}
+.lock-screen #porta-codice::placeholder{color:var(--notte-muto)}
+.lock-screen #porta-codice:focus{box-shadow:inset 0 0 0 1.5px var(--oro),0 0 0 5px rgba(232,176,74,.2)}
+.lock-porta .lock-error{margin:0}
+.lock-porta details p{margin:0 0 6px;font-size:14px;line-height:1.5}
+.lock-porta summary{min-height:44px;display:flex;align-items:center;justify-content:center;cursor:pointer;list-style:none;color:var(--notte-muto);font-size:14px}
+.lock-porta summary::-webkit-details-marker{display:none}
+.lock-porta summary:hover{color:#fff}
+.lock-porta .lock-link{width:100%;margin:0}
+.porta-occhio{position:relative;overflow:hidden;aspect-ratio:1;border-radius:24px;background:#02060b}
+.porta-occhio video{width:100%;height:100%;object-fit:cover}
+.porta-occhio::after{content:"";position:absolute;inset:14%;border-radius:18px;box-shadow:0 0 0 2px var(--oro),0 0 0 100vmax rgba(2,6,11,.35)}
+/* con la fotocamera aperta, o su uno schermo basso, il marchio lascia il posto */
+.lock-card.con-occhio > :is(img,.pv-lock-mark),.lock-card.con-occhio :is(#porta-inquadra,#porta-codice,#porta-vai,details){display:none !important}
+.lock-card.con-occhio h2{margin-top:0}
+/* su uno schermo basso, o col telefono girato, la schermata scorre: prima i pulsanti in fondo non si raggiungevano */
+.lock-screen{overflow:clip}
+html body .lock-screen .lock-card{box-sizing:border-box;width:min(100%,364px);max-height:100%;padding-inline:12px;overflow:hidden auto;overscroll-behavior:contain;scrollbar-width:none}
+.porta-occhio{max-height:58vh;margin-inline:auto;max-width:100%}
+@media (max-height:480px){.lock-card > :is(img,.pv-lock-mark){display:none !important}.lock-card h2{margin-top:6px}}
+@media (max-height:640px){.lock-card:has(#porta-entra:not(.hidden)):has(#lock-porta:not(.hidden)) > :is(img,.pv-lock-mark){display:none !important}}
+#sito-stato.acc-manca,#acc-stato.acc-manca{color:var(--warning)}
+.lock-screen:not(.hidden) ~ #pwd-modal{z-index:250}
+/* il codice per far entrare un altro dispositivo: sempre nero su bianco, anche col tema scuro */
+.disp-qr{display:grid;place-items:center;width:min(100%,292px);margin:0 auto 18px;padding:12px;border-radius:20px;background:#fff;box-shadow:0 0 0 1px var(--riga)}
+.disp-qr svg{display:block;width:100%;height:auto}
+.disp-passi{display:grid;gap:8px;margin:0 0 14px;padding-left:22px;font-size:15px;line-height:1.45}
 .pwd-campo{position:relative}
 .pwd-campo .form-control{padding-right:50px}
 .pwd-occhio{position:absolute;right:4px;top:50%;display:grid;place-items:center;width:44px;height:44px;margin-top:-22px;padding:0;border:0;border-radius:14px;background:transparent;color:var(--text-muted);cursor:pointer}

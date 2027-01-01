@@ -1,0 +1,8 @@
+PartVault Studio — uso privato
+
+Questo programma è riservato al titolare di questo repository e alle persone che ha autorizzato.
+Tutti i diritti sono riservati. Senza il suo permesso scritto non si può usare, copiare, modificare,
+pubblicare o distribuire, per intero o in parte. Il fatto che il codice sia leggibile online serve solo
+a farlo funzionare: non è una licenza d'uso.
+
+Le librerie di altri autori comprese nell'archivio restano soggette alle loro licenze.

@@ -448,10 +448,21 @@ const DriveSync = (() => {
     return INVITE_PREFIX + b64;
   }
 
+  // Dalla 11.7: solo cartella e script, senza chiavi, così sta in un QR che si legge bene. Il resto arriva con la prima sync
+  const CODICE_BREVE = /PVTEAM-2-([\w-]{10,})\.([\w-]{20,})(?:\.([\w.-]+))?$/;
+  function codiceBreve(settings) {
+    const m = /^https:\/\/script\.google\.com\/(?:a\/(?:macros\/)?([\w.-]+)\/)?(?:macros\/)?s\/([\w-]+)\/exec$/.exec(String(settings.bridgeUrl || '').trim());
+    if (!m) return encodeTeamInvite(settings);
+    return `PVTEAM-2-${parseFolderId(settings.driveFolderUrl)}.${m[2]}${m[1] ? `.${m[1]}` : ''}`;
+  }
+
   function decodeTeamInvite(codeStr) {
-    const clean = String(codeStr || '').trim();
+    const scritto = String(codeStr || '').trim();
+    const breve = CODICE_BREVE.exec(scritto);
+    if (breve) return { driveFolderUrl: `https://drive.google.com/drive/folders/${breve[1]}`, syncEngine: 'bridge', bridgeUrl: `https://script.google.com/${breve[3] ? `a/macros/${breve[3]}` : 'macros'}/s/${breve[2]}/exec`, bridgeSecret: '' };
+    const clean = scritto.slice(Math.max(0, scritto.indexOf(INVITE_PREFIX))); // anche un link intero
     if (!clean.startsWith(INVITE_PREFIX)) {
-      throw new Error('Codice Invito Team non valido (deve iniziare con PVTEAM-1-).');
+      throw new Error('Questo non è un codice di PartVault. Comincia con PVTEAM.');
     }
     const b64 = clean.slice(INVITE_PREFIX.length).replace(/-/g, '+').replace(/_/g, '/');
     const pad = b64.length % 4 ? '='.repeat(4 - (b64.length % 4)) : '';
@@ -463,10 +474,10 @@ const DriveSync = (() => {
       const unmixed = xorBytes(bytes, OBF_KEY);
       obj = JSON.parse(new TextDecoder().decode(unmixed));
     } catch {
-      throw new Error('Codice Invito Team corrotto o incompleto.');
+      throw new Error('Il codice è incompleto: copialo di nuovo.');
     }
     if (!obj || !obj.f || !parseFolderId(obj.f)) {
-      throw new Error('Il Codice Invito non contiene una cartella Google Drive valida.');
+      throw new Error('Il codice è incompleto: copialo di nuovo.');
     }
     return {
       companyName: obj.c || 'PartVault Studio',
@@ -1316,7 +1327,7 @@ const DriveSync = (() => {
   const renameDevice = (settings, deviceName) => callBridge(settings, { action: 'renameDevice', deviceName });
   const listDevices = (settings) => callBridge(settings, { action: 'listDevices' });
   const revokeDevices = (settings, { ids = [], others = false, cancella = false, authKey }) => callBridge(settings, { action: 'revokeDevices', ids, others, cancella, authKey });
-  const setTeamPassword = (settings, { newAuthKey, authKey = '', revokeOthers = false, reset = '' }) => callBridge(settings, Object.assign({ action: 'setTeamPassword', newAuthKey, authKey, revokeOthers }, reset ? { reset } : {}));
+  const setTeamPassword = (settings, { newAuthKey, authKey = '', revokeOthers = false, reset = '' }) => callBridge(settings, Object.assign({ action: 'setTeamPassword', newAuthKey, authKey, revokeOthers }, reset ? { reset } : {})).then((r) => { _bridgeInfoCache = null; return r; }); // da adesso lo script una password ce l'ha
 
   async function analyzeSpoolWithBridge(settings, imageBase64, model = 'gemini-3.8-flash', extra = {}) {
     const payload = {
@@ -2651,6 +2662,7 @@ const DriveSync = (() => {
     SUB_PROGETTI,
     APPS_SCRIPT_TEMPLATE,
     buildAppsScriptForSettings,
+    codiceBreve,
     extractTeamStudioSettings,
     mergeStudioSettings,
     normalizeGeminiModel,
